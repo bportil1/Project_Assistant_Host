@@ -277,20 +277,25 @@ Browser-only presentation preferences such as pane sizes and collapsed state are
 
 ## Modules
 
-PAH keeps its specialized applications as separate Git submodules:
+PAH is an **orchestrator**, not a parent Git repository for its applications.
+Specialized applications live in independently managed sibling repositories:
 
 ```text
-modules/
-├── code_analyzer/       → Code Repository Cataloguer
-├── pypique/             → pyPIQUE
-├── hsqa_dbn/            → HSQA_DBN / EBM-DBN Analysis Lab
-├── tech_documents/      → Research Document Workbench
-└── reference_manager/   → Research Paper Repository Manager
-    └── modules/
-        └── paper_searcher/  → Research Search
+research-checkouts/
+├── Project_Assistant_Host/           # PAH Core only
+├── PAH_Shared/                       # optional shared graph views
+├── Code_Repository_Cataloguer/
+├── pyPIQUE/
+├── HSQA_DBN/
+├── ML_Lab/
+├── Research_Document_Workbench/
+└── Research_Paper_Repository_Manager/
 ```
 
-The three primary modules remain independently runnable and maintain their own repositories, tests, and interfaces. PAH coordinates them rather than copying their implementations into the host.
+Each module owns its internal projects, datasets, models, papers, and result
+storage. PAH launches, routes, and monitors public interfaces. A PAH-only
+checkout is a valid installation and does **not** need a `modules/` directory.
+Optional companion Research Search remains owned by Reference Manager.
 
 ## Goal-oriented labs
 
@@ -346,11 +351,32 @@ embedded contents to a timestamped sibling recovery directory and stages
 only the host Git's legacy gitlink removals. It **never** edits or deletes the
 standalone repositories. Commit the Git removals separately after review.
 
-Run the setup script:
+Run the setup script from an unpacked PAH-only checkout:
 
 ```bash
 ./scripts/setup.sh
 ```
+
+Setup installs the PAH Core into `.venv` and best-effort installs whichever
+standalone sibling repositories are actually present. Missing/broken optional
+modules are shown in Doctor but **do not abort PAH Core setup**. There is no
+`git submodule update`, remote Git checkout, or implicit module-source sync.
+Python packaging still requires access to compatible Python dependencies via
+your pip configuration or local wheel cache; offline environments must provide
+them before setup. The `pah-shared>=0.4,<0.5` graph contract is optional for
+PAH Core; it is required only by modules/features that declare it.
+
+To opt in to browser asset provisioning or optional Graphviz/Quarto installation:
+
+```bash
+./scripts/setup.sh --with-assets
+./scripts/setup.sh --with-system-tools
+```
+
+These opt-ins may download assets or request system installation permissions.
+Ordinary `./scripts/setup.sh` does neither. A Core-only installation may show
+limited editor/terminal or graph views until corresponding local assets and
+optional packages are installed. See `docs/PAH_FRESH_INSTALL_STANDALONE_MODULES.md`.
 
 For source checkouts that do not already contain the pinned browser assets, populate the local browser dependencies once. PAH uses Ace and xterm.js; the Document Workbench uses Ace and Reveal.js for notebook editing/presentation.
 
@@ -404,7 +430,7 @@ first run `python3 scripts/retire_embedded_modules.py` (read-only preview), then
 worktrees in a sibling recovery directory and stage the gitlink removals. Never
 clean, hard-reset, or delete those directories before reviewing their changes.
 
-`Project_Assistant_Host/modules/` is an ignored, empty source placeholder;
+`Project_Assistant_Host/modules/` is ignored and never a module source;
 module runtime state lives separately under the per-instance runtime directory.
 
 ## Tests
@@ -436,7 +462,7 @@ The result is a workspace in which code, graphs, documents, notebooks, diagrams,
 
 ## Component versions and dependency status
 
-PAH exposes **Tools → Component Versions** for managed submodules. Local refreshes are read-only and never contact remotes. The panel distinguishes the revision recorded by the parent repository, the currently checked-out revision, and the latest cached/fetched remote revision. Remote fetch/update actions are explicit. Updates use fast-forward-only Git operations, reinstall affected editable Python packages, and can run compatibility tests before the new gitlinks are recorded. **Record Component Versions** creates local parent Git commits only; it never pushes.
+PAH exposes **Tools → Component Versions** for standalone sibling repositories. Local refreshes are read-only and never contact remotes. The panel distinguishes the revision recorded by the parent repository, the currently checked-out revision, and the latest cached/fetched remote revision. Remote fetch/update actions are explicit. Updates use fast-forward-only Git operations, reinstall affected editable Python packages, and can run compatibility tests before the new gitlinks are recorded. **Record Component Versions** creates local parent Git commits only; it never pushes.
 
 
 

@@ -27,15 +27,16 @@ def test_registry_targets_only_standalone_source_owners(tmp_path: Path):
     assert "paper_searcher" not in {item.key for item in GIT_COMPONENTS}
 
 
-def test_missing_standalone_checkout_fails_before_installs(tmp_path: Path, monkeypatch):
+def test_missing_standalone_checkout_is_optional_for_host(tmp_path: Path, monkeypatch):
     host = tmp_path / "Project_Assistant_Host"
     host.mkdir()
     (host / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
     calls = []
-    monkeypatch.setattr(lifecycle, "_run", lambda *args, **kw: calls.append(args))
-    with pytest.raises(lifecycle.LifecycleError, match="Code Analyzer"):
-        lifecycle.install_python_components(host, Path("/unused/python"))
-    assert calls == []
+    monkeypatch.setattr(lifecycle, "_run", lambda args, **kw: calls.append([str(x) for x in args]))
+    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
+    lifecycle.install_python_components(host, Path("/unused/python"))
+    assert any("-e" in args and args[-1] == "." for args in calls)
+    assert not any("Code_Repository_Cataloguer" in " ".join(args) for args in calls)
 
 
 def test_forged_standalone_symlink_back_to_host_is_refused(tmp_path: Path, monkeypatch):

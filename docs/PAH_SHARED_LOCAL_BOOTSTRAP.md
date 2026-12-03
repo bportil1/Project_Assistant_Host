@@ -1,3 +1,11 @@
+> **Current setup contract (December 2026):** This document records earlier
+> local bootstrap behavior. PAH Core now declares Flask as its only required
+> runtime package; `pah-shared>=0.4,<0.5` is an optional graph extra. The
+> checked-in vendor/PAH_Shared 0.3 snapshot is **not** a compatible source for
+> current 0.4 graph views. Core-only setup continues without the separate
+> checkout, while optional scientific integrations may remain unavailable.
+> See `PAH_FRESH_INSTALL_STANDALONE_MODULES.md`.
+
 # PAH_Shared — local-first setup bootstrap
 
 The PAH and pyPIQUE distributions can require `pah-shared>=0.3,<0.4`, even

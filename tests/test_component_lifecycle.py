@@ -464,6 +464,9 @@ def test_setup_orchestrates_full_chain_and_optional_tool_failure_is_nonfatal(mon
     monkeypatch.setattr(lifecycle, "print_doctor", lambda report: None)
 
     assert lifecycle.setup(tmp_path) == 0
+    assert calls == ["venv", "python", "doctor"]
+    calls.clear()
+    assert lifecycle.setup(tmp_path, skip_assets=False, skip_system_tools=False) == 0
     assert calls == ["venv", "python", "assets", "system-tools", "doctor"]
 
 

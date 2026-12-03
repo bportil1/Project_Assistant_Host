@@ -118,26 +118,30 @@ def ensure_submodules(root: Path) -> None:
 
 
 def preflight_standalone_sources(root: Path) -> None:
-    """Fail before pip changes the venv when a required source is missing."""
+    """Validate source ownership, not availability of optional modules.
+
+    Absent sibling repositories are normal for a PAH-only installation.
+    Refuse symlinks into PAH or nested module checkouts to avoid installing
+    unowned legacy source. No Git commands are used here.
+    """
     missing = []
+    resolved_root = root.resolve()
     for component in PYTHON_COMPONENTS:
-        source = (root / component.path).resolve()
-        if component.key != "pah" and (source == root.resolve() or root.resolve() in source.parents):
-            missing.append(f"{component.label}: source must not resolve inside PAH: {source}")
-        elif component.key != "pah" and source.parent != root.resolve().parent:
-            missing.append(f"{component.label}: source must be a sibling checkout of PAH: {source}")
+        if component.key == "pah":
+            if component.required and not _component_present(root, component):
+                missing.append(f"{component.label}: {root}")
+            continue
+        source = root / component.path
+        resolved = source.resolve()
+        if resolved == resolved_root or resolved_root in resolved.parents:
+            missing.append(f"{component.label}: source must not resolve inside PAH: {resolved}")
+        elif resolved.parent != resolved_root.parent:
+            missing.append(f"{component.label}: source must be a sibling checkout of PAH: {resolved}")
         elif component.required and not _component_present(root, component):
-            missing.append(f"{component.label}: {source}")
-    # A previously installed PAH_Shared wheel is not authoritative source.
-    if declared_constraints(root) and not any(
-        _source_version(source) and not (source.resolve() == root.resolve()
-          or root.resolve() in source.resolve().parents)
-        for source in _sources(root)
-    ):
-        missing.append(f"PAH_Shared: {root.parent / 'PAH_Shared'}")
+            missing.append(f"{component.label}: {resolved}")
     if missing:
         raise LifecycleError(
-            "Missing standalone source checkout(s); refusing stale embedded modules:\n  - "
+            "Invalid or missing required standalone source checkout(s):\n  - "
             + "\n  - ".join(missing)
         )
 
@@ -245,41 +249,53 @@ def preserve_legacy_code_analyzer_shadow(root: Path) -> Path | None:
 
 
 def install_python_components(root: Path, python: Path) -> None:
+    """Install PAH Core, then best-effort locally available sibling modules.
+
+    PAH itself is an independently installable application. Missing or broken
+    optional scientific checkouts never prevent it from being installed. The
+    optional module owns its dependencies and scientific project state.
+    """
     print("\n== Python components ==")
     preflight_standalone_sources(root)
-    # Build backends must be usable inside this same venv.  PIP_NO_INDEX=1
-    # will only select locally installed/cached distributions here.
+    # Reuse this environment's build backend for editable installs. This pip
+    # invocation may use the user's configured index/cache, not a Git remote.
     _run([python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel"], cwd=root)
-    # Install local, version-compatible PAH_Shared before PAH or pyPIQUE extras.
-    # The 0.4 graph-view contract requires source assets; the old 0.3 vendor
-    # snapshot is not a compatible fallback. A local checkout is reinstalled.
-    try:
-        bootstrap_pah_shared(root, python, run=_run)
-    except SharedBootstrapError as exc:
-        raise LifecycleError(str(exc)) from exc
+
+    # PAH_Shared is an optional graph-view contract for PAH Core. Modules that
+    # need it should use their own compatible standalone PAH_Shared checkout.
+    # Never install the obsolete, bundled vendor/PAH_Shared 0.3.x snapshot.
+    shared_ready = True
+    if declared_constraints(root):
+        try:
+            bootstrap_pah_shared(root, python, run=_run)
+        except SharedBootstrapError as exc:
+            shared_ready = False
+            print(f"! Optional PAH_Shared integration unavailable: {exc}")
+
     for component in PYTHON_COMPONENTS:
         if not _component_present(root, component):
             if component.required:
-                raise LifecycleError(
-                    f"{component.label} is missing or not installable at {component.path}. "
-                    "Use the standalone repository checkout adjacent to PAH."
-                )
+                raise LifecycleError(f"Required PAH component missing: {component.label} at {component.path}")
+            print(f"- Optional {component.label}: standalone source not present; skipped")
             continue
-        if component.key == "code_analyzer":
-            # Keep stale namespace imports out of the *running* PAH interpreter.
-            # This handles worktree directories left after SRC-02 removed their
-            # tracked files; Git cannot clean untracked content on its own.
-            preserve_legacy_code_analyzer_shadow(root)
-        print(f"Installing {component.label} from standalone source: {(root / component.path).resolve()}")
-        _run(_editable_install_command(python, component.install_spec), cwd=root)
-        if component.key == "code_analyzer":
-            api_ok, api_error = _code_analyzer_api_status(python, root=root)
-            if not api_ok:
-                raise LifecycleError(
-                    "Code Analyzer was installed but its public API is not usable "
-                    f"in PAH's virtual environment: {api_error}. "
-                    "Check for a conflicting code_analyzer import or incomplete checkout."
-                )
+        try:
+            if component.key == "code_analyzer":
+                preserve_legacy_code_analyzer_shadow(root)
+            print(f"Installing {component.label} from source: {(root / component.path).resolve()}")
+            _run(_editable_install_command(python, component.install_spec), cwd=root)
+            if component.key == "code_analyzer":
+                api_ok, api_error = _code_analyzer_api_status(python, root=root)
+                if not api_ok:
+                    raise LifecycleError(
+                        "Code Analyzer was installed, but its public API is unavailable: "
+                        f"{api_error}"
+                    )
+        except (LifecycleError, subprocess.CalledProcessError, OSError) as exc:
+            if component.required:
+                raise
+            print(f"! Optional {component.label} unavailable: {exc}")
+    if not shared_ready:
+        print("  PAH Core remains usable; PAH_Shared-dependent graph features may be unavailable.")
 
 
 def provision_assets(root: Path, python: Path, *, force: bool = False) -> list[str]:
@@ -564,7 +580,9 @@ def _entry_point_status(
 
 def doctor_report(root: Path) -> dict:
     venv_python = _venv_python(root)
-    submodules = _submodule_state(root)
+    # Installed modules are standalone siblings. Do not query legacy Git
+    # submodule metadata during setup/doctor, even in an older worktree.
+    submodules: dict[str, str] = {}
     report: dict = {
         "root": str(root),
         "ok": True,
@@ -586,7 +604,8 @@ def doctor_report(root: Path) -> dict:
 
     # Explicit shared-runtime readiness. Installed version metadata alone does
     # not guarantee the graph renderer is present in this interpreter.
-    shared = {"ok": False, "version": None, "missing_assets": [], "error": None}
+    # Optional module requirements are reported but never gate PAH Core.
+    shared = {"ok": False, "required": False, "version": None, "missing_assets": [], "error": None}
     if venv_python.is_file():
         try:
             shared["version"] = _installed_version(venv_python, root)
@@ -596,12 +615,12 @@ def doctor_report(root: Path) -> dict:
                 shared["missing_assets"] = list(_installed_missing_graph_assets(venv_python, root))
             shared["ok"] = valid and not shared["missing_assets"]
             if not valid:
-                shared["error"] = "PAH_Shared is missing or violates " + ", ".join(constraints)
+                shared["error"] = ("PAH_Shared is not installed" if not shared["version"]
+                                   else "PAH_Shared does not satisfy " + ", ".join(constraints))
         except SharedBootstrapError as exc:
             shared["error"] = str(exc)
     report["shared"] = shared
-    if not shared["ok"]:
-        report["ok"] = False
+    # Shared graph assets are an optional integration in a core-only checkout.
 
     for component in PYTHON_COMPONENTS:
         present = _component_present(root, component)
@@ -700,7 +719,7 @@ def print_doctor(report: dict) -> None:
     shared = report.get("shared", {})
     detail = shared.get("error") or ("missing assets: " + ", ".join(shared.get("missing_assets", []))
                                      if shared.get("missing_assets") else "")
-    print(f"{_status_mark(shared.get('ok', False))} PAH_Shared "
+    print(f"{_status_mark(shared.get('ok', False), optional=True)} Optional PAH_Shared "
           f"{shared.get('version') or 'not installed'}" + (f" — {detail}" if detail else ""))
 
     print("\nCOMPONENTS")
@@ -1047,9 +1066,9 @@ def setup(
     root: Path,
     *,
     skip_submodules: bool = False,
-    skip_assets: bool = False,
+    skip_assets: bool = True,
     force_assets: bool = False,
-    skip_system_tools: bool = False,
+    skip_system_tools: bool = True,
 ) -> int:
     if not _python_ok():
         raise LifecycleError(
@@ -1060,12 +1079,16 @@ def setup(
     # touches PAH-owned Git submodule worktrees.
     python = ensure_venv(root)
     install_python_components(root, python)
-    if not skip_assets:
+    if not skip_assets or force_assets:
         failures = provision_assets(root, python, force=force_assets)
         if failures:
-            print("\nAsset provisioning reported problems; doctor will identify the missing pieces.")
+            print("\nAsset provisioning reported problems; optional features may be unavailable.")
+    else:
+        print("\n== Browser assets ==\nOptional provisioning skipped (use --with-assets).")
     if not skip_system_tools:
         provision_system_tools(root)
+    else:
+        print("\n== System tools ==\nOptional installation skipped (use --with-system-tools).")
     print("\n== Readiness ==")
     report = doctor_report(root)
     print_doctor(report)
@@ -1226,9 +1249,11 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     setup_parser = sub.add_parser("setup", help="Install sibling source repositories, assets, and readiness")
-    setup_parser.add_argument("--skip-submodules", action="store_true")
-    setup_parser.add_argument("--skip-assets", action="store_true")
-    setup_parser.add_argument("--force-assets", action="store_true")
+    setup_parser.add_argument("--skip-submodules", action="store_true", help="Compatibility flag; submodule sync never runs")
+    setup_parser.add_argument("--skip-assets", action="store_true", help="Compatibility flag; assets are skipped by default")
+    setup_parser.add_argument("--with-assets", action="store_true", help="Opt in to browser asset provisioning")
+    setup_parser.add_argument("--force-assets", action="store_true", help="Reprovision browser assets; implies --with-assets")
+    setup_parser.add_argument("--with-system-tools", action="store_true", help="Opt in to Graphviz/Quarto system installation")
     setup_parser.add_argument(
         "--skip-system-tools",
         action="store_true",

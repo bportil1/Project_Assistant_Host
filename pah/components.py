@@ -66,6 +66,7 @@ PYTHON_COMPONENTS = (
     ),
     PythonComponent(
         key="code_analyzer",
+        required=False,
         label="Code Analyzer",
         path="../Code_Repository_Cataloguer",
         install_spec="../Code_Repository_Cataloguer[web]",
@@ -73,6 +74,7 @@ PYTHON_COMPONENTS = (
     ),
     PythonComponent(
         key="pypique",
+        required=False,
         label="pyPIQUE",
         path="../pyPIQUE",
         install_spec="../pyPIQUE[full]",
@@ -82,6 +84,7 @@ PYTHON_COMPONENTS = (
     ),
     PythonComponent(
         key="hsqa_dbn",
+        required=False,
         label="HSQA_DBN",
         path="../HSQA_DBN",
         install_spec="../HSQA_DBN[visual]",
@@ -91,6 +94,7 @@ PYTHON_COMPONENTS = (
     ),
     PythonComponent(
         key="ml_lab",
+        required=False,
         label="ML Lab",
         path="../ML_Lab",
         install_spec="../ML_Lab[ui]",
@@ -100,6 +104,7 @@ PYTHON_COMPONENTS = (
     ),
     PythonComponent(
         key="tech_documents",
+        required=False,
         label="Document Workbench",
         path="../Research_Document_Workbench",
         install_spec="../Research_Document_Workbench[web]",
@@ -114,6 +119,7 @@ PYTHON_COMPONENTS = (
     ),
     PythonComponent(
         key="reference_manager",
+        required=False,
         label="Reference Manager",
         path="../Research_Paper_Repository_Manager",
         install_spec="../Research_Paper_Repository_Manager[web]",
@@ -130,17 +136,20 @@ PYTHON_COMPONENTS = (
 GIT_COMPONENTS = (
     GitComponent(
         key="code_analyzer",
+        required=False,
         label="Code Analyzer",
         path="../Code_Repository_Cataloguer",
     ),
     GitComponent(
         key="pypique",
+        required=False,
         label="pyPIQUE",
         path="../pyPIQUE",
         repository_url="git@github.com:bportil1/pyPIQUE.git",
     ),
     GitComponent(
         key="hsqa_dbn",
+        required=False,
         label="HSQA_DBN",
         path="../HSQA_DBN",
         repository_url="git@github.com:bportil1/HSQA_DBN.git",
@@ -148,16 +157,19 @@ GIT_COMPONENTS = (
     ),
     GitComponent(
         key="ml_lab",
+        required=False,
         label="ML Lab",
         path="../ML_Lab",
     ),
     GitComponent(
         key="tech_documents",
+        required=False,
         label="Document Workbench",
         path="../Research_Document_Workbench",
     ),
     GitComponent(
         key="reference_manager",
+        required=False,
         label="Reference Manager",
         path="../Research_Paper_Repository_Manager",
     ),
@@ -169,6 +181,7 @@ GIT_COMPONENTS = (
 BROWSER_ASSETS = (
     BrowserAsset(
         key="pah_ace",
+        required=False,
         label="Ace editor",
         owner="PAH",
         script="scripts/vendor_ace.py",
@@ -176,6 +189,7 @@ BROWSER_ASSETS = (
     ),
     BrowserAsset(
         key="pah_xterm",
+        required=False,
         label="xterm.js + fit addon",
         owner="PAH",
         script="scripts/vendor_xterm.py",
@@ -187,6 +201,7 @@ BROWSER_ASSETS = (
     ),
     BrowserAsset(
         key="workbench_ace",
+        required=False,
         label="Ace notebook editor",
         owner="Document Workbench",
         script="../Research_Document_Workbench/scripts/vendor_ace.py",
@@ -194,6 +209,7 @@ BROWSER_ASSETS = (
     ),
     BrowserAsset(
         key="workbench_reveal",
+        required=False,
         label="Reveal.js",
         owner="Document Workbench",
         script="../Research_Document_Workbench/scripts/vendor_reveal.py",
@@ -207,10 +223,10 @@ BROWSER_ASSETS = (
 SYSTEM_TOOLS = (
     SystemTool(
         key="git",
+        required=False,
         label="Git",
         command="git",
-        affects="repository and submodule lifecycle",
-        required=True,
+        affects="optional repository lifecycle",
     ),
     SystemTool(
         key="graphviz",

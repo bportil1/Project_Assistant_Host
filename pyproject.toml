@@ -7,12 +7,13 @@ name = "project-assistant-host"
 version = "0.9.15"
 description = "Local host workspace for modular Python project assistance"
 requires-python = ">=3.10"
-dependencies = ["Flask>=3.0,<4", "pah-shared>=0.4,<0.5"]
+dependencies = ["Flask>=3.0,<4"]
 
 [project.scripts]
 pah = "pah.cli:main"
 
 [project.optional-dependencies]
+graph = ["pah-shared>=0.4,<0.5"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]

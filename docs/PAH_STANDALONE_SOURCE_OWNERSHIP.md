@@ -1,3 +1,11 @@
+> **Current setup contract (December 2026):** PAH Core is now separately
+> installable. The original strict source-preflight requirement below applied
+> to full scientific deployments, not to the core-only setup command.
+> Missing optional sibling repositories or `PAH_Shared` source no longer block
+> PAH Core installation. A module that requires PAH_Shared still needs a
+> compatible source/package and graph assets to provide its full functionality.
+> See `PAH_FRESH_INSTALL_STANDALONE_MODULES.md` for current installer behavior.
+
 # Standalone source ownership for PAH setup/update
 
 PAH's `modules/` Git submodule worktrees are **legacy snapshots**, not edit or
