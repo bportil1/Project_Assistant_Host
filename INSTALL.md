@@ -1,0 +1,196 @@
+# PAH — Installation Guide
+
+**PREPARED & AUTHORED BY BRYAN PORTILLO**
+
+*Project Assistant Host · External installation reference · December 2026*
+
+> **Installation modes.** PAH Core can be installed by itself. Independently maintained analysis, scientific, document, and reference applications can be installed separately and integrated when desired. A successful Core installation does not assert that every optional tool is ready.
+
+## 1. Requirements
+
+| Component | Requirement |
+| --- | --- |
+| Python | **3.10 or newer** |
+| Operating system | POSIX-style environment recommended for integrated PTY terminal (Linux is the primary example) |
+| Packaging | Python `venv`, `pip`, a compatible `setuptools` build backend, and packages available from an approved source or local wheel cache |
+| Browser | Modern browser; local Ace/xterm assets for the full editor and terminal interface |
+| Git | Used for Git workspace workflows and standalone source revision operations |
+| Optional | PAH_Shared for shared graph capabilities; Graphviz, Quarto, TeX, notebook libraries, and module-specific dependencies as needed |
+
+### Source layout
+
+Do **not** place or edit scientific module sources inside `Project_Assistant_Host/modules/`. PAH discovers standalone applications by their installed packages and public entry points. The expected sibling-checkout layout for the integrated installer is:
+
+```text
+research-checkouts/
+├── Project_Assistant_Host/
+├── ML_Lab/                       # optional
+├── pyPIQUE/                       # optional
+├── HSQA_DBN/                      # optional
+├── Code_Repository_Cataloguer/   # optional
+├── Research_Document_Workbench/  # optional
+├── Research_Paper_Repository_Manager/  # optional
+└── PAH_Shared/                    # optional shared graph support
+```
+
+Other deployment layouts may work if compatible distributions and adapters are installed, but the setup script's automatic sibling discovery uses these paths.
+
+## 2. Install PAH Core alone
+
+Download or clone the PAH source into `Project_Assistant_Host` and open a terminal in that directory.
+
+```bash
+cd /path/to/Project_Assistant_Host
+./scripts/setup.sh
+```
+
+The setup script creates or uses `.venv`, installs PAH Core, checks the environment, and reports unavailable optional components. It does **not** require embedded Git submodules and does not automatically fetch missing scientific source checkouts.
+
+If your Python package index is unavailable or you are working offline, provide all required build/runtime wheels through your local pip configuration first. The installer may invoke pip to prepare its build toolchain; offline success requires those packages to be cached or provided locally.
+
+Activate the environment and launch:
+
+```bash
+source .venv/bin/activate
+python run.py
+```
+
+To open a project immediately:
+
+```bash
+python run.py /path/to/project
+```
+
+PAH normally binds to `127.0.0.1:8765`; the port may differ for launcher-managed instances. Use `python run.py --no-browser` to suppress automatic browser opening.
+
+### Check readiness
+
+```bash
+python -m pah.lifecycle doctor
+```
+
+Doctor reports the Python environment, installed components, optional browser assets, and tool readiness. A warning about an absent optional module is not evidence that PAH Core failed to install. Use `python -m pah.lifecycle doctor --json` for structured diagnostics.
+
+## 3. Enable local browser assets and optional tools
+
+In the current setup, browser-asset and system-tool provisioning are **opt-in**:
+
+```bash
+./scripts/setup.sh --with-assets
+./scripts/setup.sh --with-system-tools
+```
+
+These options can require a network connection, downloaded archives, system package managers, or elevated permissions. Review the tools and use them only in an environment where those operations are allowed. If you need an offline install, prepackage the assets and dependencies locally instead.
+
+When the needed local browser assets are absent, the host may start but advanced editor/terminal features may be incomplete. Ace and xterm.js are loaded from PAH's local static assets when provisioned.
+
+PAH_Shared graph features are optional for Core in the rebased installer. To enable them, install a compatible standalone PAH_Shared distribution, following its independent setup instructions. Use a compatible independently maintained PAH_Shared installation, not an obsolete bundled copy.
+
+## 4. Add standalone research applications
+
+Each application maintains its **own source tree, configuration, project management, and installation guidance**. PAH does not initialize or update their Git repositories during ordinary setup.
+
+1. Place the desired source checkout beside PAH, using the directory names in [Section 1](#1-requirements).
+2. Read and satisfy that module's own prerequisites, including compatible local tools and scientific libraries.
+3. From PAH's root, rerun `./scripts/setup.sh` to install available optional sibling distributions into the host environment; alternatively, follow the application's independent instructions for its own environment.
+4. Run `python -m pah.lifecycle doctor` and open PAH to inspect module discovery and readiness.
+5. Enable installed modules for the intended research workspace in **Resources…**.
+
+An unavailable or failed optional module can be skipped while PAH Core remains installed. **It will not magically gain multi-instance support:** the installed module adapter must advertise the necessary independent process launch contract.
+
+### Integration capability matrix
+
+| Capability | Standalone application | With PAH, when supported |
+| --- | --- | --- |
+| Own projects, datasets, models, papers | Managed entirely by the application | Still owned by the application |
+| Core analysis or document features | Provided by the application | Accessible through the integrated application |
+| Cross-application workspace context | User-managed or application-specific | PAH resource mappings and context contracts |
+| Process management | Application-specific | PAH discovery, launch, inspection, and targeted shutdown for compatible adapters |
+| Central job view | Application-specific | PAH displays explicitly published telemetry |
+| Cross-module artifacts | Application-specific imports/exports | PAH can route validated references and supported handoffs |
+
+Do not assume that all rows are supported by every module. Use the installed UI's readiness and adapter capability information.
+
+## 5. Launch and manage multiple PAH sessions
+
+After activating PAH's environment:
+
+```bash
+pah list
+pah open WORKSPACE_ID
+pah open WORKSPACE_ID --new-instance
+```
+
+`pah open` reuses a running host instance for the workspace when possible; `--new-instance` opens another host process. This CLI controls **PAH host instances**, not arbitrary module jobs.
+
+To stop one host instance:
+
+```bash
+pah stop INSTANCE_ID
+```
+
+To stop all running PAH host instances associated with a workspace:
+
+```bash
+pah stop --workspace WORKSPACE_ID
+```
+
+Use `pah --help` and `pah list` before stopping an instance. The host's **Instances** dialog separately handles supported module-owned child processes.
+
+## 6. Updating or repairing an installation
+
+The host lifecycle includes setup, diagnostics, optional provisioning, and an explicit update path. Ordinary setup does not advance sibling repository revisions. Review changes in those standalone repositories independently before updating the installed distributions.
+
+Useful local diagnostics:
+
+```bash
+python -m pah.lifecycle doctor
+python -m pah.lifecycle doctor --json
+python -m pah.lifecycle --help
+```
+
+To re-run an installation from the checked-out source without requesting optional system provisioning:
+
+```bash
+./scripts/setup.sh
+```
+
+An advanced lifecycle update interface exists for intentional source updates. Avoid remote-update operations unless you have reviewed their effects and configured connectivity. Do not use historical embedded-submodule initialization commands as a substitute for installing standalone modules.
+
+### Existing installs from older layouts
+
+If you have a historical PAH checkout containing embedded module gitlinks, review their contents and uncommitted work **before** retiring them. PAH's migration helper can preview retirement, but it is not part of the normal fresh-install path:
+
+```bash
+python3 scripts/retire_embedded_modules.py
+```
+
+Do not delete potentially modified embedded worktrees or run recursive Git cleanup against them until the migration outcome has been reviewed.
+
+## 7. Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| `./scripts/setup.sh` reports a missing build backend | Install compatible pip/setuptools/wheel from your approved package source or local wheel cache; retry |
+| Missing optional sibling checkout | Confirm the expected sibling directory, or continue with PAH Core alone |
+| `pah-shared` unavailable | Core remains usable with the current installer; shared graph-dependent functions may be unavailable |
+| Empty editor or terminal panel | Verify required local Ace/xterm browser assets and reload |
+| Module is installed but not visible | Run Doctor; inspect module entry-point registration and workspace enabled state |
+| `New instance` is disabled | Module may lack the process-launch contract or be disabled for this workspace |
+| A service address is occupied | Check running PAH instances with `pah list`; review configured port or launch a separate managed instance |
+| Graph/LaTeX/notebook export fails | Verify the owning tool's optional packages and required local system executables |
+| Source appears to come from `modules/` | Stop and correct the installation layout; standalone checkouts should own source |
+
+## 8. Deployment and data boundaries
+
+By default, PAH stores its workspace catalog and runtime state under `~/.local/share/pah/`. A configured `PAH_STATE_DIR` or instance-level state selection can change that path. Application outputs remain under their owning module or the user's selected destination.
+
+Local-process isolation does not prevent simultaneous writers from modifying the same shared dataset, model results, database, or document. Use application-level controls and separate output roots when independent writable state is required.
+
+PAH runs local programs with the current user's permissions. Avoid exposing the development server beyond the loopback interface unless you have deployed separate security and authentication controls.
+
+For the actual user workflow after installation, see the [PAH User Manual](USER_MANUAL.md). For the short feature overview, see the [README](README.md).
+
+---
+
+**Attribution.** Installation guide prepared and authored by **Bryan Portillo**. PAH Core is a host/orchestration application; the standalone modules it can launch and any third-party tools remain independently maintained components.
