@@ -106,10 +106,25 @@ An unavailable or failed optional module can be skipped while PAH Core remains i
 | Core analysis or document features | Provided by the application | Accessible through the integrated application |
 | Cross-application workspace context | User-managed or application-specific | PAH resource mappings and context contracts |
 | Process management | Application-specific | PAH discovery, launch, inspection, and targeted shutdown for compatible adapters |
-| Central job view | Application-specific | PAH displays explicitly published telemetry |
-| Cross-module artifacts | Application-specific imports/exports | PAH can route validated references and supported handoffs |
+| Central job view | Application-specific | PAH displays explicitly published telemetry; it does not infer unreported jobs |
+| Cross-module artifacts | Application-specific imports/exports | PAH can route validated references and supported handoffs when both participants implement the contract |
 
-Do not assume that all rows are supported by every module. Use the installed UI's readiness and adapter capability information.
+The following six standalone projects declare the `pah.runtimes` entry-point and an independent `process_launch_spec()` in their reviewed source snapshots. These are **source-contract observations**, not proof of successful launch on every operating system or installation.
+
+| Standalone source checkout | PAH module ID | Optional install specification used by PAH setup |
+| --- | --- | --- |
+| `Code_Repository_Cataloguer` | `code_analyzer` | `../Code_Repository_Cataloguer[web]` |
+| `pyPIQUE` | `pypique` | `../pyPIQUE[full]` |
+| `HSQA_DBN` | `hsqa_dbn` | `../HSQA_DBN[visual]` |
+| `ML_Lab` | `ml_lab` | `../ML_Lab[ui]` |
+| `Research_Document_Workbench` | `tech_documents` | `../Research_Document_Workbench[web]` |
+| `Research_Paper_Repository_Manager` | `reference_manager` | `../Research_Paper_Repository_Manager[web]` |
+
+These exact install specifications come from `pah/components.py`; PAH Core's ordinary setup attempts the available sibling installations on a best-effort basis. A missing optional dependency can leave the module unavailable even when PAH Core installs successfully. See each module's root `INSTALL.md` for its independently managed environment and requirements.
+
+**Supporting components have different roles.** `PAH_Shared` is an independently installed library, not a launched PAH module. Literature Review Collector (Research Search, `paper_searcher`) is independently runnable, but this snapshot has **no** `pah.runtimes` adapter or generic PAH multi-instance launch support. The Reference Manager's legacy Research Search button still expects `modules/paper_searcher/run.py` within its own repository; a standalone Research Search checkout is **not** automatically discovered by that button. See the Reference Manager and Literature Review Collector installation guides for the current workaround and limitations.
+
+Do not assume every integration capability is available for every module. Verify readiness, instance launch, UI health, job reporting and artifact handoffs separately on the installed deployment. A separate process does not automatically prevent concurrent writes to the same application-owned data.
 
 ## 5. Launch and manage multiple PAH sessions
 
