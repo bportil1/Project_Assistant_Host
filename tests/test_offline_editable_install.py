@@ -49,7 +49,7 @@ def test_setup_reuses_venv_build_backend_for_every_sibling(tmp_path, monkeypatch
     assert all('--no-build-isolation' in cmd for cmd in editable)
     assert all('--no-deps' not in cmd for cmd in editable)
     assert all(not any('/modules/' in part for part in cmd) for cmd in editable)
-    assert any('setuptools>=68' in cmd for cmd in calls)
+    assert any('-c' in cmd and 'setuptools>=68' in ' '.join(cmd) for cmd in calls)
 
 
 def test_developer_extra_uses_same_backend(monkeypatch, tmp_path):

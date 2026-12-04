@@ -19,7 +19,7 @@
 
 ### Source layout
 
-Do **not** place or edit scientific module sources inside `Project_Assistant_Host/modules/`. PAH discovers standalone applications by their installed packages and public entry points. The expected sibling-checkout layout for the integrated installer is:
+Do **not** place or edit scientific module sources inside `Project_Assistant_Host/modules/`. PAH discovers standalone applications by their installed packages and public entry points. The default sibling-checkout layout for the integrated installer is:
 
 ```text
 research-checkouts/
@@ -33,7 +33,26 @@ research-checkouts/
 └── PAH_Shared/                    # optional shared graph support
 ```
 
-Other deployment layouts may work if compatible distributions and adapters are installed, but the setup script's automatic sibling discovery uses these paths.
+**The sibling layout is only a default.** PAH setup, component version status, explicit Git updates and compatibility checks now use one shared standalone-source locator. Paths can be configured for repositories elsewhere on your computer, and existing editable Python installations can be recognized locally through their recorded source metadata. An extracted ZIP may be installed but is **not** a Git checkout and cannot receive a Git update.
+
+### Configure a non-sibling source before setup
+
+From the standalone PAH repository root, use its offline source-location CLI (requires no Flask server):
+
+```bash
+python3 -m pah.source_locations list
+python3 -m pah.source_locations set pypique /absolute/path/to/pyPIQUE
+python3 -m pah.source_locations set hsqa_dbn /absolute/path/to/HSQA_DBN
+python3 -m pah.source_locations set ml_lab /absolute/path/to/ML_Lab
+python3 -m pah.source_locations set code_analyzer /absolute/path/to/Code_Repository_Cataloguer
+python3 -m pah.source_locations set tech_documents /absolute/path/to/Research_Document_Workbench
+python3 -m pah.source_locations set reference_manager /absolute/path/to/Research_Paper_Repository_Manager
+python3 -m pah.source_locations set pah_shared /absolute/path/to/PAH_Shared
+```
+
+Configure only directories that exist; you may omit absent optional sources. Paths are stored in the ignored local file `.pah/source_locations.json`, not in Git. Use `python3 -m pah.source_locations reset pypique` to restore a component's default. For a temporary override, use `PAH_SOURCE_PYPIQUE=/absolute/path` (other keys follow `PAH_SOURCE_<KEY>`), or `PAH_SHARED_SOURCE` for PAH_Shared. Environment overrides take precedence over saved paths.
+
+The selected directory must be an independent installable Python project outside PAH and outside `modules/` paths. Git updates require an independent Git root with a configured tracking branch; static ZIP extractions are eligible for local installation and compatible tests only.
 
 ## 2. Install PAH Core alone
 
@@ -46,7 +65,7 @@ cd /path/to/Project_Assistant_Host
 
 The setup script creates or uses `.venv`, installs PAH Core, checks the environment, and reports unavailable optional components. It does **not** require embedded Git submodules and does not automatically fetch missing scientific source checkouts.
 
-If your Python package index is unavailable or you are working offline, provide all required build/runtime wheels through your local pip configuration first. The installer may invoke pip to prepare its build toolchain; offline success requires those packages to be cached or provided locally.
+If your Python package index is unavailable or you are working offline, provide all required build/runtime wheels through your local pip configuration first. The installer now checks whether compatible build tools already exist and avoids an unnecessary pip upgrade. When prerequisites are missing, offline success requires appropriate packages to be cached or provided locally. Set `PIP_NO_INDEX=1` to prevent pip from contacting package indexes during setup.
 
 Activate the environment and launch:
 
@@ -90,9 +109,9 @@ PAH_Shared graph features are optional for Core in the rebased installer. To ena
 
 Each application maintains its **own source tree, configuration, project management, and installation guidance**. PAH does not initialize or update their Git repositories during ordinary setup.
 
-1. Place the desired source checkout beside PAH, using the directory names in [Section 1](#1-requirements).
+1. Place the desired standalone source checkout anywhere outside PAH, or register a ZIP-extracted installable source with the source-location CLI in [Section 1](#1-requirements).
 2. Read and satisfy that module's own prerequisites, including compatible local tools and scientific libraries.
-3. From PAH's root, rerun `./scripts/setup.sh` to install available optional sibling distributions into the host environment; alternatively, follow the application's independent instructions for its own environment.
+3. From PAH's root, rerun `./scripts/setup.sh` to install configured optional standalone distributions into the host environment; alternatively, follow the application's independent instructions for its own environment.
 4. Run `python -m pah.lifecycle doctor` and open PAH to inspect module discovery and readiness.
 5. Enable installed modules for the intended research workspace in **Resources…**.
 
@@ -120,7 +139,7 @@ The following six standalone projects declare the `pah.runtimes` entry-point and
 | `Research_Document_Workbench` | `tech_documents` | `../Research_Document_Workbench[web]` |
 | `Research_Paper_Repository_Manager` | `reference_manager` | `../Research_Paper_Repository_Manager[web]` |
 
-These exact install specifications come from `pah/components.py`; PAH Core's ordinary setup attempts the available sibling installations on a best-effort basis. A missing optional dependency can leave the module unavailable even when PAH Core installs successfully. See each module's root `INSTALL.md` for its independently managed environment and requirements.
+These are the default install specifications from `pah/components.py`. For configured external locations, PAH preserves the specified optional extras while using the selected absolute source paths. PAH Core setup installs available modules on a best-effort basis. A missing optional dependency can leave the module unavailable even when PAH Core installs successfully. See each module's root `INSTALL.md` for its independently managed environment and requirements.
 
 **Supporting components have different roles.** `PAH_Shared` is an independently installed library, not a launched PAH module. Literature Review Collector (Research Search, `paper_searcher`) is independently runnable, but this snapshot has **no** `pah.runtimes` adapter or generic PAH multi-instance launch support. The Reference Manager's legacy Research Search button still expects `modules/paper_searcher/run.py` within its own repository; a standalone Research Search checkout is **not** automatically discovered by that button. See the Reference Manager and Literature Review Collector installation guides for the current workaround and limitations.
 
@@ -187,7 +206,9 @@ Do not delete potentially modified embedded worktrees or run recursive Git clean
 | Symptom | Action |
 | --- | --- |
 | `./scripts/setup.sh` reports a missing build backend | Install compatible pip/setuptools/wheel from your approved package source or local wheel cache; retry |
-| Missing optional sibling checkout | Confirm the expected sibling directory, or continue with PAH Core alone |
+| Component Versions shows Source not found | Use **Locate source** in the UI or `python3 -m pah.source_locations set KEY /absolute/path`; this is independent of enabled/installed module status |
+| Component Versions shows Source available (no Git) | You can install or inspect an extracted source ZIP, but Git update requires a genuine standalone checkout and tracking branch |
+| Missing optional module source | Use the source-location CLI or continue with PAH Core alone; optional modules are not required |
 | `pah-shared` unavailable | Core remains usable with the current installer; shared graph-dependent functions may be unavailable |
 | Empty editor or terminal panel | Verify required local Ace/xterm browser assets and reload |
 | Module is installed but not visible | Run Doctor; inspect module entry-point registration and workspace enabled state |
@@ -205,6 +226,14 @@ Local-process isolation does not prevent simultaneous writers from modifying the
 PAH runs local programs with the current user's permissions. Avoid exposing the development server beyond the loopback interface unless you have deployed separate security and authentication controls.
 
 For the actual user workflow after installation, see the [PAH User Manual](USER_MANUAL.md). For the short feature overview, see the [README](README.md).
+
+### Updating repositories from the PAH panel
+
+Open **Tools → Component Versions**. Each row offers **Locate source** for choosing the exact standalone source directory. **Locate PAH_Shared** configures the independent shared-UI checkout. The controls never clone a source repository or alter existing files merely by saving a path.
+
+**Run Compatibility Checks** can inspect locally available sources, including ZIP extractions, provided the PAH virtual environment has compatible test dependencies. **Update Selected** and **Update All Repositories** only operate on detected independent Git checkouts. They require a clean worktree, an active branch with a configured upstream, and explicit user confirmation. PAH fetches and fast-forwards that tracked branch; it does not invent or change upstreams, switch branches, write inside `PAH/modules/`, or commit module revisions to PAH.
+
+If setup is run without access to package indexes, first ensure Flask, build tools, `pah-shared` (when required), and module-specific dependencies are available in the selected local environment. A source ZIP alone does not supply every Python dependency.
 
 ---
 

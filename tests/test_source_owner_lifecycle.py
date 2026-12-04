@@ -32,7 +32,7 @@ def test_missing_standalone_checkout_is_optional_for_host(tmp_path: Path, monkey
     host.mkdir()
     (host / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
     calls = []
-    monkeypatch.setattr(lifecycle, "_run", lambda args, **kw: calls.append([str(x) for x in args]))
+    monkeypatch.setattr(lifecycle, "_run", lambda args, **kw: (calls.append([str(x) for x in args]), SimpleNamespace(returncode=0))[1])
     monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
     lifecycle.install_python_components(host, Path("/unused/python"))
     assert any("-e" in args and args[-1] == "." for args in calls)
@@ -144,7 +144,7 @@ def test_nested_optional_source_is_refused_even_when_marked_optional(tmp_path: P
     )
     monkeypatch.setattr(lifecycle, "PYTHON_COMPONENTS", (PYTHON_COMPONENTS[0], fake_nested))
     monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
-    with pytest.raises(lifecycle.LifecycleError, match="source must be a sibling checkout"):
+    with pytest.raises(lifecycle.LifecycleError, match="modules/ directory"):
         lifecycle.preflight_standalone_sources(host)
 
 
@@ -176,6 +176,6 @@ def test_setup_installs_only_standalone_distributions_not_search_companion(tmp_p
     monkeypatch.setattr(lifecycle, "_run", fake_run)
     lifecycle.install_python_components(host, Path("/fake/python"))
     installs = [entry for entry in commands if "install" in entry]
-    assert len(installs) == len(PYTHON_COMPONENTS) + 1  # pip tools + each managed source
+    assert len(installs) == len(PYTHON_COMPONENTS)  # each source; ready build tools are not upgraded
     assert not any("paper_searcher" in " ".join(entry) for entry in installs)
     assert not any("/modules/" in " ".join(entry) for entry in installs)

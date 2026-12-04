@@ -522,3 +522,7 @@ body.pane-resizing-row * { cursor: row-resize !important; user-select: none !imp
 
 .terminal-panel.collapsed { overflow: hidden; }
 .terminal-panel.collapsed .terminal-emulator { display: none; }
+
+/* Standalone source-owner location controls (no Git/network operation). */
+.component-versions-source-help { font-size: 0.83rem; margin: 0.5rem 0 0.75rem; opacity: 0.9; }
+.component-source-locate { display: inline-block; margin-top: 0.3rem; font-size: 0.75rem; }

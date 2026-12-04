@@ -22,6 +22,8 @@ from .shared_bootstrap import (
     bootstrap_pah_shared, declared_constraints, satisfies_all,
 )
 
+from .source_locations import source_path, resolved_python_component, resolved_git_component, SourceLocationError
+
 from .components import (
     BROWSER_ASSETS,
     GIT_COMPONENTS,
@@ -74,7 +76,7 @@ def _installable(path: Path) -> bool:
 
 
 def _component_present(root: Path, component: PythonComponent) -> bool:
-    path = (root / component.path).resolve()
+    path = (root / resolved_python_component(root, component).path).resolve()
     return path.is_dir() and _installable(path)
 
 
@@ -118,32 +120,30 @@ def ensure_submodules(root: Path) -> None:
 
 
 def preflight_standalone_sources(root: Path) -> None:
-    """Validate source ownership, not availability of optional modules.
+    """Reject embedded or nested source owners; permit standalone sources anywhere.
 
-    Absent sibling repositories are normal for a PAH-only installation.
-    Refuse symlinks into PAH or nested module checkouts to avoid installing
-    unowned legacy source. No Git commands are used here.
+    Missing optional module checkouts never block core setup. A genuine
+    standalone Git checkout, or an installable extracted source ZIP, is valid.
     """
-    missing = []
-    resolved_root = root.resolve()
-    for component in PYTHON_COMPONENTS:
+    from .source_locations import _git_top, _not_embedded
+    errors = []
+    for original in PYTHON_COMPONENTS:
+        component = resolved_python_component(root, original)
         if component.key == "pah":
             if component.required and not _component_present(root, component):
-                missing.append(f"{component.label}: {root}")
+                errors.append(f"{component.label}: missing PAH source at {root}")
             continue
-        source = root / component.path
-        resolved = source.resolve()
-        if resolved == resolved_root or resolved_root in resolved.parents:
-            missing.append(f"{component.label}: source must not resolve inside PAH: {resolved}")
-        elif resolved.parent != resolved_root.parent:
-            missing.append(f"{component.label}: source must be a sibling checkout of PAH: {resolved}")
-        elif component.required and not _component_present(root, component):
-            missing.append(f"{component.label}: {resolved}")
-    if missing:
-        raise LifecycleError(
-            "Invalid or missing required standalone source checkout(s):\n  - "
-            + "\n  - ".join(missing)
-        )
+        source = (root / component.path).resolve()
+        if not _not_embedded(root, source):
+            errors.append(f"{component.label}: source must not resolve inside PAH or a modules/ directory: {source}")
+        elif source.is_dir() and _installable(source):
+            git_top = _git_top(source)
+            if git_top is not None and git_top != source:
+                errors.append(f"{component.label}: source is inside another Git checkout ({git_top}); choose its standalone root: {source}")
+        elif component.required:
+            errors.append(f"{component.label}: missing required source at {source}")
+    if errors:
+        raise LifecycleError("Invalid standalone source location(s):\n  - " + "\n  - ".join(errors))
 
 
 def ensure_venv(root: Path, *, python_executable: str = sys.executable) -> Path:
@@ -248,6 +248,35 @@ def preserve_legacy_code_analyzer_shadow(root: Path) -> Path | None:
     raise LifecycleError("Could not choose a unique Code Analyzer recovery path.")
 
 
+def ensure_build_tools(root: Path, python: Path) -> None:
+    """Do not contact package indexes just to upgrade tools already in the venv.
+
+    If build tools are missing or old, pip follows the caller's PIP_NO_INDEX/
+    index configuration. No source checkout is fetched or modified here.
+    """
+    probe = (
+        "from importlib.metadata import version; import re; "
+        "v=version('setuptools'); "
+        "parts=re.match(r'^(\\d+)', v); "
+        "assert parts and int(parts.group(1))>=68, "
+        "'setuptools>=68 required'; "
+        "version('pip'); version('wheel')"
+    )
+    result = _run([python, "-c", probe], cwd=root, check=False, capture=True)
+    if result.returncode == 0:
+        print("Build tooling already available in PAH .venv (pip, setuptools>=68, wheel).")
+        return
+    print("Installing required Python build tooling in PAH .venv.")
+    command = [python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel"]
+    attempt = _run(command, cwd=root, check=False)
+    if attempt.returncode != 0:
+        raise LifecycleError(
+            "PAH's virtual environment lacks required build tools (setuptools>=68/wheel), "
+            "and pip could not install them. With PIP_NO_INDEX=1, make compatible "
+            "packages available locally; no Git checkout update is needed."
+        )
+
+
 def install_python_components(root: Path, python: Path) -> None:
     """Install PAH Core, then best-effort locally available sibling modules.
 
@@ -257,9 +286,8 @@ def install_python_components(root: Path, python: Path) -> None:
     """
     print("\n== Python components ==")
     preflight_standalone_sources(root)
-    # Reuse this environment's build backend for editable installs. This pip
-    # invocation may use the user's configured index/cache, not a Git remote.
-    _run([python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel"], cwd=root)
+    # Existing compatible tooling needs no unnecessary pip index access.
+    ensure_build_tools(root, python)
 
     # PAH_Shared is an optional graph-view contract for PAH Core. Modules that
     # need it should use their own compatible standalone PAH_Shared checkout.
@@ -272,11 +300,12 @@ def install_python_components(root: Path, python: Path) -> None:
             shared_ready = False
             print(f"! Optional PAH_Shared integration unavailable: {exc}")
 
-    for component in PYTHON_COMPONENTS:
+    for original in PYTHON_COMPONENTS:
+        component = resolved_python_component(root, original)
         if not _component_present(root, component):
             if component.required:
                 raise LifecycleError(f"Required PAH component missing: {component.label} at {component.path}")
-            print(f"- Optional {component.label}: standalone source not present; skipped")
+            print(f"- Optional {component.label}: source not installable at {(root / component.path).resolve()}; skipped (configure with python3 -m pah.source_locations set {component.key} /absolute/source/path)")
             continue
         try:
             if component.key == "code_analyzer":
@@ -474,7 +503,7 @@ def provision_system_tools(root: Path) -> list[str]:
                 _install_quarto(manager=manager, cwd=root)
             else:
                 raise LifecycleError("no automatic installer is registered")
-        except (LifecycleError, subprocess.CalledProcessError) as exc:
+        except (LifecycleError, SourceLocationError, subprocess.CalledProcessError) as exc:
             message = f"{tool.label}: {exc}"
             failures.append(message)
             print(f"! {message}")
@@ -622,7 +651,8 @@ def doctor_report(root: Path) -> dict:
     report["shared"] = shared
     # Shared graph assets are an optional integration in a core-only checkout.
 
-    for component in PYTHON_COMPONENTS:
+    for original in PYTHON_COMPONENTS:
+        component = resolved_python_component(root, original)
         present = _component_present(root, component)
         item = {
             "key": component.key,
@@ -799,8 +829,9 @@ def _is_git_repo(repo: Path) -> bool:
 
 
 def git_component_snapshot(root: Path, component: GitComponent) -> dict:
+    component = resolved_git_component(root, component)
     repo = (root / component.path).resolve()
-    if not _is_git_repo(repo):
+    if not _is_git_repo(repo) or _git_output(repo, ["rev-parse", "--show-toplevel"], check=False) != str(repo):
         return {
             "key": component.key,
             "label": component.label,
@@ -849,7 +880,8 @@ def preflight_latest_modules(
     """Validate every managed module before the first repository is changed."""
     problems: list[str] = []
     snapshots: list[dict] = []
-    for component in components:
+    for original in components:
+        component = resolved_git_component(root, original)
         snap = git_component_snapshot(root, component)
         snapshots.append(snap)
         if not snap["ok"]:
@@ -861,18 +893,15 @@ def preflight_latest_modules(
         if snap["dirty"]:
             preview = "; ".join(snap["changes"][:4])
             problems.append(f"{component.label}: working tree is dirty ({preview})")
-        if snap["remote_url"] is None:
-            problems.append(f"{component.label}: remote '{component.remote}' is not configured")
-        elif component.repository_url and snap["remote_url"] != component.repository_url:
-            problems.append(
-                f"{component.label}: remote '{component.remote}' points to {snap['remote_url']!r}; "
-                f"expected {component.repository_url!r}"
-            )
-        if snap["branch"] not in {None, component.default_branch}:
-            problems.append(
-                f"{component.label}: currently on branch '{snap['branch']}', expected "
-                f"'{component.default_branch}' or a detached pinned submodule commit"
-            )
+        if snap["branch"] is None:
+            problems.append(f"{component.label}: detached HEAD; update this repository manually first")
+        elif not snap.get("upstream"):
+            problems.append(f"{component.label}: no upstream tracking branch; configure it in the standalone repository")
+        else:
+            tracking_remote = snap["upstream"].split("/", 1)[0]
+            repo = (root / component.path).resolve()
+            if not _git_output(repo, ["remote", "get-url", tracking_remote], check=False):
+                problems.append(f"{component.label}: remote '{tracking_remote}' is not configured")
     if problems:
         joined = "\n  - ".join(problems)
         raise LifecycleError(
@@ -896,40 +925,31 @@ def _checkout_development_branch(repo: Path, component: GitComponent) -> None:
 
 
 def _advance_one_git_component(root: Path, component: GitComponent) -> dict:
+    """Fast-forward the current tracked branch without switching branches."""
     repo = (root / component.path).resolve()
     before = _git_output(repo, ["rev-parse", "HEAD"])
-    target = component.default_branch
-    remote_ref = f"{component.remote}/{target}"
+    current_branch = _git_output(repo, ["symbolic-ref", "--short", "HEAD"], check=False)
+    upstream = _git_output(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], check=False)
+    if not current_branch or not upstream or "/" not in upstream:
+        raise LifecycleError(f"{component.label}: no checked-out branch with a remote upstream; refusing to change it.")
+    remote, remote_branch = upstream.split("/", 1)
     print(f"\n-- {component.label} --")
-    print(f"Path: {component.path}")
-    print(f"Fetching {component.remote}/{target}")
-    _run(["git", "fetch", "--prune", component.remote, target], cwd=repo)
-
-    branch_result = _run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=repo, check=False, capture=True)
-    current_branch = branch_result.stdout.strip() if branch_result.returncode == 0 else None
-    if current_branch is None:
-        print(f"Switching detached submodule checkout to {target}")
-        _checkout_development_branch(repo, component)
-    elif current_branch != target:
-        raise LifecycleError(
-            f"{component.label} changed branches after preflight ({current_branch}); refusing to continue."
-        )
-
-    _run(["git", "merge", "--ff-only", remote_ref], cwd=repo)
+    print(f"Path: {repo}")
+    print(f"Fetching configured upstream {upstream}")
+    _run(["git", "fetch", "--prune", remote, remote_branch], cwd=repo)
+    # A branch or upstream changed during fetch is a race; refuse to merge.
+    now = _git_output(repo, ["symbolic-ref", "--short", "HEAD"], check=False)
+    tracking = _git_output(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], check=False)
+    if now != current_branch or tracking != upstream:
+        raise LifecycleError(f"{component.label}: branch/upstream changed during fetch; refusing to merge.")
+    _run(["git", "merge", "--ff-only", upstream], cwd=repo)
     after = _git_output(repo, ["rev-parse", "HEAD"])
-    upstream_result = _run(
-        ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
-        cwd=repo,
-        check=False,
-        capture=True,
-    )
-    if upstream_result.returncode != 0:
-        _run(["git", "branch", "--set-upstream-to", remote_ref, target], cwd=repo)
     return {
         "key": component.key,
         "label": component.label,
         "path": component.path,
-        "branch": target,
+        "branch": current_branch,
+        "upstream": upstream,
         "old": before,
         "new": after,
         "changed": before != after,
@@ -952,7 +972,7 @@ def advance_latest_modules(
     print("\n== Latest managed modules ==")
     print("All managed repositories passed local-state preflight.")
     results: list[dict] = []
-    for component in sorted(components, key=lambda item: item.path.count("/")):
+    for component in sorted((resolved_git_component(root, item) for item in components), key=lambda item: item.path.count("/")):
         results.append(_advance_one_git_component(root, component))
 
     parent_changes: dict[str, list[str]] = {}
@@ -1008,7 +1028,7 @@ def run_component_tests(root: Path, python: Path) -> dict:
     print("\n== Compatibility tests ==")
     targets = [("PAH host", root, ("tests",))] + [
         (component.label, root / component.path, component.compatibility_tests)
-        for component in PYTHON_COMPONENTS
+        for component in (resolved_python_component(root, c) for c in PYTHON_COMPONENTS)
         if component.key != "pah"
     ]
     results: list[dict] = []
@@ -1108,12 +1128,12 @@ def advance_shared_checkout(root: Path) -> None:
     never use network, and we never fetch an arbitrary PAH_SHARED_SOURCE path
     or rewrite a dirty/detached checkout.
     """
-    if os.environ.get("PAH_SHARED_SOURCE"):
+    if os.environ.get("PAH_SHARED_SOURCE") or os.environ.get("PAH_SOURCE_PAH_SHARED"):
         raise LifecycleError(
             "--latest-shared does not pull PAH_SHARED_SOURCE overrides; "
             "update that explicitly selected checkout yourself."
         )
-    sources = (root.parent / "PAH_Shared",)
+    sources = (source_path(root, "pah_shared"),)
     checkout = next((p for p in sources if _source_version(p) is not None), None)
     if checkout is None or not _is_git_repo(checkout):
         raise LifecycleError(

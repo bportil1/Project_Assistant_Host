@@ -14,6 +14,8 @@ import re
 import subprocess
 from typing import Callable
 
+from .source_locations import source_path, resolved_python_component
+
 
 class SharedBootstrapError(RuntimeError):
     """An explicit PAH_Shared requirement cannot be satisfied locally."""
@@ -33,13 +35,12 @@ def declared_constraints(root: Path) -> tuple[str, ...]:
     constraints: list[str] = []
     # The standalone repositories own constraints. Never take requirements
     # from pinned or dirty PAH module snapshots.
-    sibling_projects = (
-        "pyPIQUE", "Code_Repository_Cataloguer", "ML_Lab", "HSQA_DBN",
-        "Research_Document_Workbench", "Research_Paper_Repository_Manager",
-    )
+    from .components import PYTHON_COMPONENTS
+    sources = {component.key: root / resolved_python_component(root, component).path
+               for component in PYTHON_COMPONENTS if component.key != "pah"}
     paths = [root / "pyproject.toml"]
-    paths += [root.parent / name / "pyproject.toml" for name in sibling_projects]
-    paths.append(root.parent / "Code_Repository_Cataloguer" / "requirements.txt")
+    paths += [location / "pyproject.toml" for location in sources.values()]
+    paths.append(sources["code_analyzer"] / "requirements.txt")
     for path in paths:
         if not path.is_file():
             continue
@@ -112,12 +113,8 @@ def _source_version(source: Path) -> str | None:
 
 
 def _sources(root: Path) -> tuple[Path, ...]:
-    override = os.environ.get("PAH_SHARED_SOURCE")
-    if override:
-        return (Path(override).expanduser().resolve(),)
-    # Fail closed when the authoritative standalone checkout is absent.
-    # Never silently install stale PAH-owned snapshots or vendored source.
-    return (root.parent / "PAH_Shared",)
+    # Fail closed rather than using PAH-owned vendored copies.
+    return (source_path(root, "pah_shared"),)
 
 
 def _installed_version(python: Path, root: Path) -> str | None:

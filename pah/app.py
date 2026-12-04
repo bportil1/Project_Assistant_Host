@@ -802,6 +802,13 @@ def create_app(
     def component_versions_status():
         return jsonify({"ok": True, **component_versions.snapshot()})
 
+    @app.post("/api/components/source")
+    def component_versions_source():
+        payload = request.get_json(silent=True) or {}
+        return jsonify({"ok": True, **component_versions.set_source_location(
+            str(payload.get("key") or ""), payload.get("path"),
+        )})
+
     @app.post("/api/components/fetch")
     def component_versions_fetch():
         payload = request.get_json(silent=True) or {}

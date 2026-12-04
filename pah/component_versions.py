@@ -14,6 +14,10 @@ import threading
 from typing import Iterable, Sequence
 
 from .components import GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
+from .source_locations import (
+    source_path, configure_source, resolved_git_component, resolved_python_component,
+    SourceLocationError,
+)
 from .lifecycle import (
     LifecycleError,
     _component_present,
@@ -39,7 +43,8 @@ _STATUS_LABELS = {
     "modified_worktree": "Modified working tree",
     "pinned_mismatch": "Pinned mismatch",
     "not_initialized": "Not initialized",
-    "missing": "Missing",
+    "missing": "Source not found",
+    "source_only": "Source available (no Git)",
     "conflict": "Conflict",
     "diverged": "Diverged",
     "remote_unknown": "Remote status unknown",
@@ -103,8 +108,9 @@ def _component_owner(root: Path, component: GitComponent) -> tuple[Path | None, 
     return owner, relative, pinned
 
 
-def _remote_head(repo: Path, component: GitComponent) -> str | None:
-    ref = f"refs/remotes/{component.remote}/{component.default_branch}"
+def _remote_head(repo: Path, component: GitComponent, upstream: str | None = None) -> str | None:
+    tracking = upstream or f"{component.remote}/{component.default_branch}"
+    ref = f"refs/remotes/{tracking}"
     result = subprocess.run(
         ["git", "rev-parse", "--verify", ref],
         cwd=repo,
@@ -189,6 +195,7 @@ def _status_for(
 
 def component_version_snapshot(root: Path, component: GitComponent) -> dict:
     root = root.resolve()
+    component = resolved_git_component(root, component)
     repo = (root / component.path).resolve()
     if not repo.exists():
         return {
@@ -196,6 +203,9 @@ def component_version_snapshot(root: Path, component: GitComponent) -> dict:
             "label": component.label,
             "path": component.path,
             "required": component.required,
+            "source_available": False,
+            "git_available": False,
+            "resolved_path": str(repo),
             "status": "missing",
             "status_label": _STATUS_LABELS["missing"],
             "ok": False,
@@ -210,10 +220,14 @@ def component_version_snapshot(root: Path, component: GitComponent) -> dict:
         }
     base = git_component_snapshot(root, component)
     if not base.get("ok"):
-        state = "not_initialized" if repo.is_dir() else "missing"
+        source_available = repo.is_dir() and ((repo / "pyproject.toml").is_file() or (repo / "setup.py").is_file())
+        state = "source_only" if source_available else "not_initialized" if repo.is_dir() else "missing"
         return {
             **base,
             "required": component.required,
+            "source_available": source_available,
+            "git_available": False,
+            "resolved_path": str(repo),
             "status": state,
             "status_label": _STATUS_LABELS[state],
             "checked_out": None,
@@ -225,7 +239,7 @@ def component_version_snapshot(root: Path, component: GitComponent) -> dict:
         }
 
     owner, owner_relative, pinned = _component_owner(root, component)
-    remote_head = _remote_head(repo, component)
+    remote_head = _remote_head(repo, component, base.get("upstream"))
     head = base.get("head") or ""
     ahead, behind = (0, 0)
     if head and remote_head:
@@ -240,6 +254,9 @@ def component_version_snapshot(root: Path, component: GitComponent) -> dict:
     return {
         **base,
         "required": component.required,
+        "source_available": True,
+        "git_available": True,
+        "resolved_path": str(repo),
         "checked_out": head or None,
         "checked_out_short": _short(head),
         "pinned": pinned,
@@ -291,7 +308,8 @@ def _install_selected(root: Path, components: Sequence[GitComponent]) -> list[di
     if not python.is_file():
         raise ComponentVersionError("PAH .venv is missing. Run ./scripts/setup.sh first.")
     results: list[dict] = []
-    for component in selected_python:
+    for original in selected_python:
+        component = resolved_python_component(root, original)
         if not _component_present(root, component):
             if component.required:
                 raise ComponentVersionError(f"{component.label} is not installable at {component.path}.")
@@ -317,7 +335,7 @@ def _test_targets(root: Path, components: Sequence[GitComponent]) -> list[tuple[
         python_component = python_by_key.get(component.key)
         if python_component is None:
             continue
-        repo = root / python_component.path
+        repo = root / resolved_python_component(root, python_component).path
         if any(existing.resolve() == repo.resolve() for _, existing in targets):
             continue
         targets.append((python_component.label, repo))
@@ -411,10 +429,11 @@ def _fetch_components(root: Path, components: Sequence[GitComponent]) -> list[di
                 raise ComponentVersionError(f"{component.label} is not a Git repository at {component.path}.")
             results.append({"key": component.key, "status": "skipped", "reason": "repository unavailable"})
             continue
-        if not snap.get("remote_url"):
-            raise ComponentVersionError(f"{component.label} has no {component.remote!r} remote.")
+        if not snap.get("upstream") or not snap.get("branch"):
+            raise ComponentVersionError(f"{component.label} has no checked-out tracking branch. Configure its upstream in the standalone repository first.")
+        remote, branch = snap["upstream"].split("/", 1)
         result = _run(
-            ["git", "fetch", "--prune", component.remote, component.default_branch],
+            ["git", "fetch", "--prune", remote, branch],
             cwd=repo,
             check=False,
             capture=True,
@@ -465,9 +484,21 @@ class ComponentVersionManager:
         self._last_fetch_at: str | None = None
         self._compatibility: dict = {"status": "unknown", "checked_at": None, "results": []}
 
+    def set_source_location(self, key: str, path: str | None) -> dict:
+        """Configure an explicit standalone source path without touching its contents."""
+        with self._lock:
+            if key not in self._by_key and key != "pah_shared":
+                raise ComponentVersionError(f"Unknown managed component {key!r}.")
+            try:
+                configure_source(self.root, key, path)
+            except (SourceLocationError, OSError) as exc:
+                raise ComponentVersionError(str(exc)) from exc
+            self._compatibility = {"status": "unknown", "checked_at": None, "results": []}
+            return self.snapshot()
+
     def _select(self, keys: Iterable[str] | None) -> tuple[GitComponent, ...]:
         if keys is None:
-            return self.components
+            return tuple(resolved_git_component(self.root, item) for item in self.components)
         normalized: list[GitComponent] = []
         seen: set[str] = set()
         for raw in keys:
@@ -478,7 +509,7 @@ class ComponentVersionManager:
             if component is None:
                 raise ComponentVersionError(f"Unknown managed component {key!r}.")
             seen.add(key)
-            normalized.append(component)
+            normalized.append(resolved_git_component(self.root, component))
         if not normalized:
             raise ComponentVersionError("Select at least one managed component.")
         return tuple(normalized)
@@ -494,8 +525,8 @@ class ComponentVersionManager:
                 if owner is None or owner == self.root:
                     continue
                 for candidate in self.components:
-                    if (self.root / candidate.path).resolve() == owner.resolve() and candidate.key not in selected:
-                        selected[candidate.key] = candidate
+                    if (self.root / resolved_git_component(self.root, candidate).path).resolve() == owner.resolve() and candidate.key not in selected:
+                        selected[candidate.key] = resolved_git_component(self.root, candidate)
                         changed = True
                         break
         order = {item.key: index for index, item in enumerate(self.components)}

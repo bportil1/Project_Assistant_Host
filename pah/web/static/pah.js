@@ -3564,7 +3564,7 @@
     const ids = [
       'componentVersionsRefresh', 'componentVersionsFetch', 'componentVersionsSelectAll',
       'componentVersionsClear', 'componentVersionsUpdateSelected', 'componentVersionsUpdateAll',
-      'componentVersionsTest',
+      'componentVersionsTest', 'componentVersionsSharedSource',
     ];
     for (const id of ids) {
       const button = $(id);
@@ -3579,6 +3579,8 @@
     if (item.dirty) details.push(`${(item.changes || []).length} working-tree change${(item.changes || []).length === 1 ? '' : 's'}`);
     if (Number(item.behind || 0) > 0) details.push(`${item.behind} behind remote`);
     if (Number(item.ahead || 0) > 0) details.push(`${item.ahead} ahead of remote`);
+    if (item.source_available && !item.git_available) details.push('installable source; Git update unavailable');
+    if (!item.source_available) details.push('set its standalone source directory to enable inspection');
     if (item.detached) details.push('detached');
     else if (item.branch) details.push(item.branch);
     return details.join(' · ');
@@ -3621,7 +3623,7 @@
       checkbox.type = 'checkbox';
       checkbox.dataset.componentKey = item.key;
       checkbox.checked = previous.has(item.key) || (!preserveSelection && ['update_available', 'pinned_mismatch'].includes(item.status));
-      checkbox.disabled = !item.ok && item.status !== 'not_initialized';
+      checkbox.disabled = !item.source_available && !item.ok;
       checkbox.setAttribute('aria-label', `Select ${item.label}`);
       selectCell.appendChild(checkbox);
       row.appendChild(selectCell);
@@ -3633,8 +3635,16 @@
       strong.textContent = item.label;
       const path = document.createElement('span');
       path.className = 'component-path';
-      path.textContent = item.path;
+      path.textContent = item.resolved_path || item.path;
       name.append(strong, path);
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.textContent = 'Locate source';
+      locate.className = 'component-source-locate';
+      locate.title = `Set the absolute standalone source directory for ${item.label}`;
+      locate.disabled = Boolean(state.componentVersions.busy);
+      locate.addEventListener('click', () => configureComponentSource(item.key, item.resolved_path).catch(error => componentVersionResult(error.message, 'error')));
+      name.appendChild(locate);
       nameCell.appendChild(name);
       row.appendChild(nameCell);
 
@@ -3661,6 +3671,26 @@
       }
       row.appendChild(statusCell);
       rows.appendChild(row);
+    }
+  }
+
+  async function configureComponentSource(key, currentPath = '') {
+    if (state.componentVersions.busy) return;
+    const raw = window.prompt(`Absolute source path for ${key} (empty to reset to sibling default):`, currentPath || '');
+    if (raw === null) return;
+    setComponentVersionsBusy(true);
+    try {
+      const data = await api('/api/components/source', {
+        method: 'POST', body: JSON.stringify({key, path: raw.trim() || null}),
+      });
+      renderComponentVersions(data);
+      componentVersionResult(`Source location saved for ${key}. Rerun ./scripts/setup.sh to install or reconcile local packages. No repositories were updated.`, 'success');
+    } catch (error) {
+      componentVersionResult(error.message, 'error');
+      toast(error.message, true);
+      throw error;
+    } finally {
+      setComponentVersionsBusy(false);
     }
   }
 
@@ -3721,8 +3751,10 @@
 
   async function updateSelectedComponents(all = false) {
     const snapshot = state.componentVersions.snapshot;
-    const keys = all ? (snapshot?.components || []).map(item => item.key) : selectedComponentVersionKeys();
-    if (!keys.length) throw new Error('Select at least one component to update.');
+    const keys = all ? (snapshot?.components || []).filter(item => item.git_available).map(item => item.key) : selectedComponentVersionKeys();
+    if (!keys.length) throw new Error('No standalone Git checkouts are available to update. Use Locate source first.');
+    const missingGit = keys.filter(key => !(snapshot?.components || []).some(item => item.key === key && item.git_available));
+    if (missingGit.length) throw new Error(`Git update unavailable for source-only repositories: ${missingGit.join(', ')}. Import or initialize an independent Git checkout first.`);
     const label = all ? 'all managed components' : `${keys.length} selected component${keys.length === 1 ? '' : 's'}`;
     if (!window.confirm(`Fast-forward ${label} in their standalone repositories? Every selected working tree must be clean. PAH will not modify embedded modules or create parent Git pins.`)) return;
     await componentVersionAction('/api/components/update', {
@@ -5709,6 +5741,7 @@
   $('componentVersionsFetch').onclick = () => fetchComponentRemoteStatus().catch(() => {});
   $('componentVersionsSelectAll').onclick = () => document.querySelectorAll('#componentVersionsRows input[data-component-key]:not(:disabled)').forEach(input => { input.checked = true; });
   $('componentVersionsClear').onclick = () => document.querySelectorAll('#componentVersionsRows input[data-component-key]').forEach(input => { input.checked = false; });
+  $('componentVersionsSharedSource').onclick = () => configureComponentSource('pah_shared').catch(() => {});
   $('componentVersionsUpdateSelected').onclick = () => updateSelectedComponents(false).catch(error => { if (!state.componentVersions.busy) toast(error.message, true); });
   $('componentVersionsUpdateAll').onclick = () => updateSelectedComponents(true).catch(error => { if (!state.componentVersions.busy) toast(error.message, true); });
   $('componentVersionsTest').onclick = () => testSelectedComponents().catch(() => {});

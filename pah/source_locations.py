@@ -1,0 +1,250 @@
+"""Local standalone source locations shared by PAH setup, diagnostics, and Git UI.
+
+No discovery invokes Git remotes, downloads source, or modifies module checkouts.
+Locations are saved in PAH's ignored .pah/ state directory, never in modules/.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import tempfile
+import re
+
+from .components import GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
+
+
+class SourceLocationError(ValueError):
+    pass
+
+
+KNOWN_KEYS = frozenset({c.key for c in GIT_COMPONENTS} | {"pah_shared"})
+SOURCE_NAMES = {c.key: Path(c.path).name for c in GIT_COMPONENTS}
+SOURCE_NAMES["pah_shared"] = "PAH_Shared"
+DISTRIBUTIONS = {
+    "code_analyzer": "code-repository-cataloguer",
+    "pypique": "pyPIQUE",
+    "hsqa_dbn": "hsqa-dbn",
+    "ml_lab": "ml-lab",
+    "tech_documents": "research-document-workbench",
+    "reference_manager": "research-paper-repository-manager",
+    "pah_shared": "pah-shared",
+}
+
+
+def config_file(root: Path) -> Path:
+    return root.resolve() / ".pah" / "source_locations.json"
+
+
+def _settings(root: Path) -> dict[str, str]:
+    path = config_file(root)
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SourceLocationError(f"Invalid PAH source-location config at {path}: {exc}") from exc
+    if not isinstance(raw, dict) or raw.get("version") != 1 or not isinstance(raw.get("sources"), dict):
+        raise SourceLocationError(f"Invalid source-location config format: {path}")
+    items = raw["sources"]
+    if any(key not in KNOWN_KEYS or not isinstance(value, str) or not value.strip() for key, value in items.items()):
+        raise SourceLocationError(f"Invalid source-location mapping in {path}")
+    return items
+
+
+def _env_override(key: str) -> str | None:
+    if key == "pah_shared":
+        return os.environ.get("PAH_SHARED_SOURCE") or os.environ.get("PAH_SOURCE_PAH_SHARED")
+    return os.environ.get("PAH_SOURCE_" + key.upper())
+
+
+def _editable_install_path(root: Path, key: str) -> Path | None:
+    """Find a matching local editable install via PEP 610 metadata only.
+
+    Wheel installs do not identify a source checkout; do not invent one. The
+    current process must use the PAH Python environment for accurate lookup.
+    """
+    from importlib import metadata
+    from urllib.parse import unquote, urlparse
+    dist_name = DISTRIBUTIONS.get(key)
+    if not dist_name:
+        return None
+    try:
+        record = metadata.distribution(dist_name).read_text("direct_url.json")
+        if not record:
+            return None
+        info = json.loads(record)
+        if info.get("dir_info", {}).get("editable") is not True:
+            return None
+        url = urlparse(info.get("url", ""))
+        if url.scheme != "file" or url.netloc not in {"", "localhost"}:
+            return None
+        candidate = Path(unquote(url.path)).resolve()
+        if not _not_embedded(root, candidate):
+            return None
+        if not candidate.is_dir() or not ((candidate / "pyproject.toml").is_file() or (candidate / "setup.py").is_file()):
+            return None
+        git_top = _git_top(candidate)
+        if git_top is not None and git_top != candidate:
+            return None
+        return candidate
+    except (metadata.PackageNotFoundError, OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def source_path(root: Path, key: str, fallback: str | Path | None = None) -> Path:
+    """Resolve a configured source, or an adjacent default. Never scan user files."""
+    if key not in KNOWN_KEYS:
+        return (root / fallback).expanduser().resolve() if fallback is not None else root.resolve()
+    specified = _env_override(key) or _settings(root).get(key)
+    if specified:
+        return Path(specified).expanduser().resolve()
+    if fallback is None:
+        fallback = root.parent / SOURCE_NAMES[key]
+    default = (root / fallback).expanduser().resolve()
+    if default.is_dir():
+        return default
+    return _editable_install_path(root, key) or default
+
+
+def _not_embedded(root: Path, path: Path) -> bool:
+    resolved_root = root.resolve()
+    return path != resolved_root and resolved_root not in path.parents and "modules" not in path.parts
+
+
+def _git_top(path: Path) -> Path | None:
+    import subprocess
+    try:
+        result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True, check=False)
+    except (OSError, ValueError):
+        return None
+    return Path(result.stdout.strip()).resolve() if result.returncode == 0 and result.stdout.strip() else None
+
+
+def validate_source_path(root: Path, key: str, raw_path: str) -> Path:
+    """Check source identity and ownership, without requiring a Git checkout.
+
+    A static ZIP's extracted source may be configured and installed, but Git
+    update actions must still require an independent checkout at its root.
+    """
+    if key not in KNOWN_KEYS:
+        raise SourceLocationError(f"Unrecognized standalone component: {key}")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise SourceLocationError("Provide a nonempty absolute source directory.")
+    candidate = Path(raw_path).expanduser()
+    if not candidate.is_absolute():
+        raise SourceLocationError("Provide an absolute path to the standalone source directory.")
+    source = candidate.resolve()
+    if not _not_embedded(root, source):
+        raise SourceLocationError("Source must be outside PAH and must not be in a modules/ directory.")
+    if not source.is_dir() or not (source / "pyproject.toml").is_file() and not (source / "setup.py").is_file():
+        raise SourceLocationError(f"No installable Python project at {source}.")
+    top = _git_top(source)
+    if top is not None and top != source:
+        raise SourceLocationError(f"Path is inside another Git checkout ({top}); select its independent repository root instead.")
+    pyproject = source / "pyproject.toml"
+    if pyproject.is_file():
+        section = ""
+        package_name = None
+        for raw in pyproject.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line
+            elif section == "[project]":
+                match = re.match(r"name\s*=\s*['\"]([^'\"]+)['\"]", line)
+                if match:
+                    package_name = match.group(1)
+                    break
+        if package_name is not None:
+            canonical = lambda value: re.sub(r"[-_.]+", "-", value).lower()
+            if canonical(package_name) != canonical(DISTRIBUTIONS[key]):
+                raise SourceLocationError(
+                    f"Selected source declares {package_name!r}, not expected {DISTRIBUTIONS[key]!r}."
+                )
+    return source
+
+
+def configure_source(root: Path, key: str, path: str | None) -> Path | None:
+    """Persist or clear one location atomically. No files outside host state change."""
+    if key not in KNOWN_KEYS:
+        raise SourceLocationError(f"Unrecognized standalone component: {key}")
+    if _env_override(key):
+        raise SourceLocationError(f"Environment override for {key} is active; remove it before editing the saved location.")
+    selected = validate_source_path(root, key, path) if path is not None else None
+    settings = dict(_settings(root))
+    if selected is not None:
+        settings[key] = str(selected)
+    else:
+        settings.pop(key, None)
+    output = config_file(root)
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output.parent, prefix=".source-locations-", delete=False) as stream:
+            temporary = Path(stream.name)
+            os.chmod(temporary, 0o600)
+            json.dump({"version": 1, "sources": settings}, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+        os.replace(temporary, output)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return selected
+
+
+def resolved_python_component(root: Path, component: PythonComponent) -> PythonComponent:
+    if component.key == "pah" or component.key not in KNOWN_KEYS:
+        return component
+    actual = source_path(root, component.key, component.path)
+    if actual == (root / component.path).resolve():
+        return component
+    extras = component.install_spec[len(component.path):] if component.install_spec.startswith(component.path) else ""
+    return replace(component, path=str(actual), install_spec=str(actual) + extras)
+
+
+def resolved_git_component(root: Path, component: GitComponent) -> GitComponent:
+    if component.key not in KNOWN_KEYS:
+        return component
+    actual = source_path(root, component.key, component.path)
+    if actual == (root / component.path).resolve():
+        return component
+    return replace(component, path=str(actual))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Offline CLI for configuring source locations before the PAH UI is usable."""
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description="PAH standalone source locations (local only)")
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="PAH source checkout")
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("list", help="Show resolved source directories")
+    set_parser = actions.add_parser("set", help="Choose an existing standalone source (ZIP or Git)")
+    set_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
+    set_parser.add_argument("path")
+    reset_parser = actions.add_parser("reset", help="Remove a saved source location")
+    reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "set":
+            selected = configure_source(args.root, args.key, args.path)
+            print(f"{args.key}: {selected} (configuration saved; source unchanged)")
+        elif args.action == "reset":
+            configure_source(args.root, args.key, None)
+            print(f"{args.key}: reset to the sibling default (source unchanged)")
+        else:
+            for key in sorted(KNOWN_KEYS):
+                path = source_path(args.root, key)
+                package = path.is_dir() and ((path / "pyproject.toml").is_file() or (path / "setup.py").is_file())
+                top = _git_top(path) if path.is_dir() else None
+                kind = "Git source" if package and top == path else "installable source (no Git)" if package else "missing/not installable"
+                print(f"{key:<19} {kind:<28} {path}")
+    except (SourceLocationError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

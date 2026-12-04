@@ -115,7 +115,8 @@ def test_setup_installs_shared_before_host(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(lifecycle, "PYTHON_COMPONENTS", lifecycle.PYTHON_COMPONENTS[:1])
     monkeypatch.setattr(lifecycle, "_component_present", lambda root, component: True)
     lifecycle.install_python_components(tmp_path, Path("/venv/python"))
-    assert events == ["wheel", "shared", "."]
+    assert events[1:] == ["shared", "."]
+    assert "setuptools>=68" in events[0]
 
 
 def test_prefers_existing_sibling_checkout_to_vendored_fallback(tmp_path: Path, monkeypatch):
