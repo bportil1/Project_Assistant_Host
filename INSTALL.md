@@ -63,7 +63,25 @@ cd /path/to/Project_Assistant_Host
 ./scripts/setup.sh
 ```
 
-The setup script creates or uses `.venv`, installs PAH Core, checks the environment, and reports unavailable optional components. It does **not** require embedded Git submodules and does not automatically fetch missing scientific source checkouts.
+The setup script creates or uses `.venv`, installs PAH Core, checks the environment, and reports unavailable optional components. It does **not** require embedded Git submodules. By default it never clones a repository.
+
+### Temporary missing-repository download workaround
+
+To explicitly allow Git network access **once** and clone missing standalone sources into the resolved sibling/configured locations before installation, run:
+
+```bash
+./scripts/setup.sh --force-download --with-assets
+```
+
+`--force-download` (alias `--clone-missing`) attempts PAH_Shared and the six independently maintained applications. **Existing source directories are always preserved**: this is a missing-source clone operation, not a forced Git pull/reset. No sources are placed in PAH's `modules/` directory. If a directory exists but is not installable, PAH reports it and does not delete or overwrite it. Failed clones are reported and other installable modules may still be installed; the command returns a nonzero status when a clone fails.
+
+The two Git URLs declared in PAH's component registry (pyPIQUE and HSQA_DBN) are used unless overridden. For the other components, this *temporary* workaround constructs SSH URLs under the **assumed** GitHub account `bportil1`, using the standalone repository directory names; those URLs are not independently verified and may be incorrect or private. Change the account with `PAH_CLONE_OWNER=your-github-account`, or specify an exact source URL using `PAH_CLONE_URL_PAH_SHARED`, `PAH_CLONE_URL_CODE_ANALYZER`, `PAH_CLONE_URL_PYPIQUE`, `PAH_CLONE_URL_HSQA_DBN`, `PAH_CLONE_URL_ML_LAB`, `PAH_CLONE_URL_TECH_DOCUMENTS`, and `PAH_CLONE_URL_REFERENCE_MANAGER`. Your Git credentials and access permissions must already allow those clones; the script does not bypass authentication. For a safe preview of destinations and proposed URLs without invoking Git, run:
+
+```bash
+PAH_CLONE_DRY_RUN=1 ./scripts/setup.sh --force-download --skip-assets
+```
+
+The dry-run setting disables cloning only; the remaining local setup operations still run. For strictly offline setup use `./scripts/setup.sh` without this flag, or `PIP_NO_INDEX=1 ./scripts/setup.sh`; explicit cloning is incompatible with `PIP_NO_INDEX=1` and `PAH_LOCAL_ONLY=1`. Network access, if requested, happens on the **user's machine**, not as part of the documentation or patch-generation process.
 
 If your Python package index is unavailable or you are working offline, provide all required build/runtime wheels through your local pip configuration first. The installer now checks whether compatible build tools already exist and avoids an unnecessary pip upgrade. When prerequisites are missing, offline success requires appropriate packages to be cached or provided locally. Set `PIP_NO_INDEX=1` to prevent pip from contacting package indexes during setup.
 

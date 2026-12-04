@@ -23,6 +23,7 @@ from .shared_bootstrap import (
 )
 
 from .source_locations import source_path, resolved_python_component, resolved_git_component, SourceLocationError
+from .source_clone import clone_missing_sources, CloneError
 
 from .components import (
     BROWSER_ASSETS,
@@ -80,8 +81,17 @@ def _component_present(root: Path, component: PythonComponent) -> bool:
     return path.is_dir() and _installable(path)
 
 
+def _asset_path(root: Path, asset: BrowserAsset, relative: str) -> Path:
+    """Resolve a browser asset against its actual standalone source location."""
+    if asset.key.startswith("workbench_"):
+        prefix = "../Research_Document_Workbench/"
+        if relative.startswith(prefix):
+            return source_path(root, "tech_documents") / relative[len(prefix):]
+    return root / relative
+
+
 def _asset_present(root: Path, asset: BrowserAsset) -> bool:
-    return all((root / marker).is_file() for marker in asset.markers)
+    return all(_asset_path(root, asset, marker).is_file() for marker in asset.markers)
 
 
 def _submodule_state(root: Path) -> dict[str, str]:
@@ -334,7 +344,7 @@ def provision_assets(root: Path, python: Path, *, force: bool = False) -> list[s
         if _asset_present(root, asset) and not force:
             print(f"✓ {asset.owner}: {asset.label}")
             continue
-        script = root / asset.script
+        script = _asset_path(root, asset, asset.script)
         if not script.is_file():
             message = f"{asset.owner}: provisioning script missing: {asset.script}"
             failures.append(message)
@@ -687,7 +697,7 @@ def doctor_report(root: Path) -> dict:
         report["components"].append(item)
 
     for asset in BROWSER_ASSETS:
-        script_present = (root / asset.script).is_file()
+        script_present = _asset_path(root, asset, asset.script).is_file()
         present = _asset_present(root, asset)
         item = {
             "key": asset.key,
@@ -697,7 +707,7 @@ def doctor_report(root: Path) -> dict:
             "ok": present,
             "script_present": script_present,
             "script": asset.script,
-            "missing": [marker for marker in asset.markers if not (root / marker).is_file()],
+            "missing": [marker for marker in asset.markers if not _asset_path(root, asset, marker).is_file()],
         }
         if asset.required and not present:
             report["ok"] = False
@@ -1089,12 +1099,18 @@ def setup(
     skip_assets: bool = True,
     force_assets: bool = False,
     skip_system_tools: bool = True,
+    clone_missing: bool = False,
 ) -> int:
     if not _python_ok():
         raise LifecycleError(
             f"Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer is required; found {sys.version.split()[0]}."
         )
     print(f"PAH setup: {root}")
+    clone_failures: list[str] = []
+    if clone_missing:
+        # Network access is explicitly opted into by the caller. Existing
+        # sources are never fetched, switched, replaced, or reset.
+        clone_failures = clone_missing_sources(root)
     # --skip-submodules remains accepted for compatibility, but neither mode
     # touches PAH-owned Git submodule worktrees.
     python = ensure_venv(root)
@@ -1116,6 +1132,9 @@ def setup(
         print("\nStart PAH with:")
         print("  source .venv/bin/activate")
         print("  python run.py /path/to/project")
+        if clone_failures:
+            print("! One or more optional repository clones failed; check the bootstrap log above.")
+            return 1
         return 0
     return 1
 
@@ -1270,6 +1289,10 @@ def _parser() -> argparse.ArgumentParser:
 
     setup_parser = sub.add_parser("setup", help="Install sibling source repositories, assets, and readiness")
     setup_parser.add_argument("--skip-submodules", action="store_true", help="Compatibility flag; submodule sync never runs")
+    setup_parser.add_argument(
+        "--force-download", "--clone-missing", dest="clone_missing", action="store_true",
+        help="Explicitly clone missing standalone repositories via Git before local installation; requires network and Git access",
+    )
     setup_parser.add_argument("--skip-assets", action="store_true", help="Compatibility flag; assets are skipped by default")
     setup_parser.add_argument("--with-assets", action="store_true", help="Opt in to browser asset provisioning")
     setup_parser.add_argument("--force-assets", action="store_true", help="Reprovision browser assets; implies --with-assets")
@@ -1327,6 +1350,7 @@ def main(argv: list[str] | None = None) -> int:
                 skip_assets=args.skip_assets,
                 force_assets=args.force_assets,
                 skip_system_tools=args.skip_system_tools,
+                clone_missing=args.clone_missing,
             )
         if args.command == "update":
             return update(
@@ -1362,7 +1386,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print_doctor(report)
             return 0 if report["ok"] else 1
-    except (LifecycleError, subprocess.CalledProcessError) as exc:
+    except (LifecycleError, CloneError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     return 2
