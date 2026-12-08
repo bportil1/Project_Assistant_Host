@@ -1,0 +1,263 @@
+"""UI-10: source and optional real-browser acceptance for UI-05 through UI-09C.
+
+The browser cases run the SHIPPED HTML and JS against fixture responses locally.
+They are not equivalent to a Flask/live-module integration acceptance test.
+No external requests, repository changes or scientific jobs are performed.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES = ROOT / "pah" / "web" / "templates"
+STATIC = ROOT / "pah" / "web" / "static"
+
+
+class ElementIds(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if attributes.get("id"):
+            self.ids.append(attributes["id"])
+
+
+def _read(relative: str) -> str:
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+
+def _static_html(name: str) -> str:
+    # Strip only template-managed asset references. Actual application scripts
+    # are injected unmodified below, against this document, in Chromium.
+    return re.sub(r'<script\s+src="\{\{[^>]+\}\}"></script>', "",
+                  (TEMPLATES / name).read_text(encoding="utf-8"))
+
+
+def test_each_entry_point_is_unique_and_welcome_is_mandatory():
+    app = _read("pah/app.py")
+    entry = _read("run.py")
+    welcome = _read("pah/web/templates/welcome.html")
+    launcher = _read("pah/web/templates/launcher.html")
+    workspace = _read("pah/web/templates/workspace_overview.html")
+    assert '@app.get("/")\n    def welcome_home()' in app
+    assert 'render_template("welcome.html")' in app
+    assert '@app.get("/host")\n    def index()' in app
+    assert '@app.get("/launcher")' in app
+    assert '@app.get("/workspaces/<workspace_id>")' in app
+    assert 'landing_path = "/"' in entry
+    for required in ("Create New Workspace", "Load Existing Workspace", "Create PAH Handoff Package"):
+        assert required in welcome
+    assert 'inert' in welcome and 'id="pahWelcome"' in welcome
+    assert 'not implemented yet' in welcome
+    assert 'id="launcherWorkspaces"' in launcher
+    assert 'id="workspaceSessionPanel"' in workspace
+    assert 'id="workspaceArtifactsPanel"' in workspace
+    assert 'id="workspaceInstancesPanel"' in workspace
+    # A read-only workspace visit must not activate the global editor target.
+    routes = app[app.index('@app.get("/workspaces/<workspace_id>")'):]
+    routes = routes[:routes.index('\n    @app.', 1)]
+    assert "activate_workspace(" not in routes
+
+
+def test_main_header_is_not_an_editable_workspace_form():
+    html = _read("pah/web/templates/index.html")
+    parser = ElementIds(); parser.feed(html)
+    assert len(parser.ids) == len(set(parser.ids)), "Duplicate element ID in PAH host page"
+    toolbar = html.split('<header class="topbar">', 1)[1].split('</header>', 1)[0]
+    environment = html.split('<dialog id="pahEnvironmentDialog"', 1)[1].split('</dialog>', 1)[0]
+    tools = html.split('id="toolsMenu"', 1)[1].split('</nav>', 1)[0]
+    assert '<input' not in toolbar and '<select' not in toolbar
+    for moved in ("researchWorkspaceSelect", "workspaceLauncherButton", "workspaceNewButton",
+                  "workspaceResourcesButton", "workspacePath", "openWorkspace", "recentWorkspaces",
+                  "moduleInstancesToggle", "toolsComponentVersions", "toolsPythonEnvironment"):
+        assert f'id="{moved}"' not in toolbar
+        assert f'id="{moved}"' in environment, moved
+    assert 'id="pahActiveWorkspaceName"' in toolbar
+    assert 'id="pahActiveRepositoryRoot"' in toolbar
+    assert 'id="runButton"' in toolbar and 'id="saveButton"' in toolbar
+    assert 'id="toolsEnvironment"' in tools
+    assert 'id="toolsJobMonitor"' in tools
+    assert 'id="jobMonitorToggle"' not in html
+    assert 'id="pahEnvironmentModuleList"' in environment
+    assert 'PAH_Shared is shared infrastructure' in environment
+
+
+def test_job_session_artifact_and_module_boundaries_remain_distinct():
+    html = _read("pah/web/templates/workspace_overview.html")
+    js = _read("pah/web/static/pah-workspace-overview.js")
+    job_js = _read("pah/web/static/job-monitor.js")
+    for item in ("workspaceSessionHistoryPanel", "workspaceCloseDialog", "workspaceInstancesPanel",
+                 "workspaceArtifactsPanel", "workspaceBackToLauncher"):
+        assert f'id="{item}"' in html
+    assert "body:JSON.stringify({policy:'keep_background'})" in js
+    assert "interactiveSessionId = null" in js
+    assert "pagehide" not in js and "beforeunload" not in js
+    assert 'instance-activity' in js and 'published-artifacts' in js
+    assert not re.search(r"fetch\(\s*[\'\"`]\/api\/jobs", js), "Workspace page must not query the global job registry"
+    assert "job.activity_group === 'reported_active'" in js
+    assert "Other recorded outcomes" in js
+    assert "toolsJobMonitor" in job_js
+    assert "Unknown outcomes are under Unresolved, not Active" in job_js
+    assert "/api/jobs" in job_js, "Host-wide history remains discoverable"
+
+
+def test_javascript_syntax_for_all_changed_surfaces():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is not installed")
+    for file in ("pah-welcome.js", "pah-launcher.js", "pah-workspace-overview.js",
+                 "pah.js", "job-monitor.js"):
+        result = subprocess.run([node, "--check", str(STATIC / file)], capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, f"{file}: {result.stderr}"
+
+
+def _chromium():
+    sync = pytest.importorskip("playwright.sync_api", reason="Optional browser acceptance requires playwright")
+    binary = next((shutil.which(name) for name in ("chromium", "chromium-browser", "google-chrome")
+                   if shutil.which(name)), None)
+    if not binary:
+        pytest.skip("Chromium is not available")
+    with sync.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(executable_path=binary, headless=True, args=["--no-sandbox"])
+        except Exception as error:
+            pytest.skip(f"Chromium launch unavailable: {error}")
+        try:
+            yield browser
+        finally:
+            browser.close()
+
+
+@pytest.fixture
+def browser():
+    yield from _chromium()
+
+
+def _page(browser, template: str, script: str, *, variables: dict[str, str] | None = None):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    html = _static_html(template)
+    for key, val in (variables or {}).items():
+        html = html.replace('{{ ' + key + ' }}', val)
+    page.set_content(html)
+    return page
+
+
+def test_browser_welcome_requires_choice_and_has_no_automatic_restore(browser):
+    page = _page(browser, "welcome.html", "pah-welcome.js")
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.evaluate("""() => {
+      window.ui10Calls=[];
+      window.fetch=async (url, opts={}) => {
+        window.ui10Calls.push([url,opts.method||'GET', opts.body||null]);
+        if (opts.method==='POST') return {ok:true,status:201,json:async()=>({ok:true,workspace:{id:'new-ws'}})};
+        return {ok:true,status:200,json:async()=>({ok:true,workspaces:[{id:'alpha',name:'Alpha',projects:[{id:'p1'}]},{id:'beta',name:'Beta'}]})};
+      };
+    }""")
+    page.add_script_tag(content=(STATIC / "pah-welcome.js").read_text(encoding="utf-8"))
+    assert page.locator("#pahWelcome").evaluate("e=>e.matches(':modal')")
+    assert page.locator(".welcome-shell").get_attribute("inert") is not None
+    assert page.evaluate("window.ui10Calls.length") == 0
+    page.locator('[data-choice="handoff"]').click()
+    assert "not implemented yet" in page.locator("#welcomeHandoff").inner_text()
+    assert page.evaluate("window.ui10Calls.length") == 0
+    page.locator("#welcomeHandoff [data-back]").click()
+    page.locator('[data-choice="load"]').click()
+    page.locator('.welcome-workspace-link').first.wait_for()
+    assert page.locator('.welcome-workspace-link').count() == 2
+    assert page.locator('.welcome-workspace-link').first.get_attribute('href') == '/workspaces/alpha'
+    assert page.locator('.welcome-workspace-link').last.get_attribute('href') == '/workspaces/beta'
+    assert page.evaluate("window.ui10Calls.every(x => !x[0].includes('/activate'))")
+    page.locator("#welcomeLoad [data-back]").click()
+    page.locator('[data-choice="create"]').click()
+    page.locator("#welcomeWorkspaceName").fill("New research")
+    page.locator('#welcomeCreateForm button[type="submit"]').click()
+    page.wait_for_function("window.ui10Calls.some(x => x[1]==='POST')")
+    posted = page.evaluate("window.ui10Calls.find(x => x[1]==='POST')")
+    import json
+    assert posted[0] == '/api/research-workspaces'
+    assert json.loads(posted[2]) == {'name':'New research','activate':False,'enabled_modules':[]}
+    assert not errors, errors
+    page.close()
+
+
+def test_browser_launcher_preserves_collapsible_sections_and_warnings(browser):
+    page = _page(browser, "launcher.html", "pah-launcher.js")
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.evaluate("""() => {
+      window.ui10Calls=[];
+      window.fetch=async(url,opts={}) => {
+        window.ui10Calls.push(url);
+        return {ok:true,status:200,json:async()=>({ok:true,current_instance_id:'host1',running_count:0,workspaces:[
+          {id:'w1',name:'Workspace One',projects:[{id:'p1'}],modules:[
+            {module_id:'pypique',display_name:'pyPIQUE',installed:true},
+            {module_id:'not-installed',display_name:'Uninstalled App',installed:false}],
+            warnings:['Uninstalled App needs attention'],capability_labels:['Quality assessment'],instances:[],running_count:0},
+          {id:'w2',name:'Workspace Two',projects:[],modules:[],warnings:[],capability_labels:[],instances:[],running_count:0}
+        ]})};
+      };
+    }""")
+    page.add_script_tag(content=(STATIC / "pah-launcher.js").read_text(encoding="utf-8"))
+    page.locator('.launcher-card').first.wait_for()
+    assert page.locator('.launcher-card').count() == 2
+    assert page.locator('.launcher-primary-link').first.get_attribute('href') == '/workspaces/w1'
+    assert page.locator('.launcher-warning').count() == 1
+    assert page.locator('details.launcher-details[open]').count() == 0
+    page.locator('.launcher-card').first.locator('details[data-section="applications"] summary').click()
+    assert page.locator('.launcher-application-list li').first.inner_text() == 'pyPIQUE'
+    assert 'Uninstalled App' not in page.locator('.launcher-application-list').first.inner_text()
+    page.locator('#launcherRefresh').click()
+    assert page.locator('.launcher-card').first.locator('details[data-section="applications"]').evaluate('e=>e.open')
+    assert page.locator('.launcher-card').last.locator('details[data-section="applications"]').evaluate('e=>!e.open')
+    assert not errors, errors
+    page.close()
+
+
+def test_browser_workspace_session_stays_distinct_from_old_activity(browser):
+    page = _page(browser, 'workspace_overview.html', 'pah-workspace-overview.js',
+                 variables={'workspace.id':'w1','workspace.name':'Workspace One','host_id':'host1'})
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    page.evaluate("""() => {
+      window.ui10Calls=[];
+      window.fetch=async (url,opts={})=>{
+        const method=opts.method||'GET';window.ui10Calls.push([url,method]);
+        let payload={};
+        if (url==='/api/research-workspaces/w1/sessions' && method==='POST') payload={session:{session_id:'0123456789abcdef'}};
+        else if(url.endsWith('/sessions') && method==='GET')payload={sessions:[{session_id:'old-session',unconfirmed_open:false,host_instance_id:'host1',opened_at:'before',closed_at:'before',observed_job_count:0}]};
+        else if(url.endsWith('/instance-activity'))payload={instances:[],instance_count:0};
+        else if(url.endsWith('/published-artifacts'))payload={count:0,artifacts:[]};
+        else if(url==='/api/research-workspaces')payload={shared_roots:[]};
+        return {ok:true,status:200,json:async()=>payload};
+      };
+    }""")
+    page.add_script_tag(content=(STATIC / 'pah-workspace-overview.js').read_text(encoding='utf-8'))
+    page.wait_for_function("window.ui10Calls.some(x=>x[0].endsWith('/sessions') && x[1]==='POST')")
+    assert '0123456789ab' in page.locator('#workspaceSessionStatus').inner_text()
+    assert page.evaluate("!window.ui10Calls.some(x=>x[0].includes('/instance-activity') || x[0].includes('/published-artifacts'))")
+    page.locator('#workspaceSessionHistoryPanel summary').click()
+    page.wait_for_function("document.querySelector('#workspaceSessionHistory').textContent.includes('old-session')")
+    assert 'old-session' in page.locator('#workspaceSessionHistory').inner_text()
+    page.locator('#workspaceCloseSession').click()
+    assert page.locator('#workspaceCloseDialog').evaluate("e=>e.matches(':modal')")
+    page.locator('#workspaceStayOpen').click()
+    assert not page.locator('#workspaceCloseDialog').evaluate("e=>e.open")
+    page.locator('#workspaceArtifactsPanel summary').click()
+    page.wait_for_function("document.querySelector('#workspaceArtifacts').textContent.includes('No explicitly published artifacts')")
+    assert 'No explicitly published artifacts' in page.locator('#workspaceArtifacts').inner_text()
+    page.locator('#workspaceInstancesPanel summary').click()
+    page.wait_for_function("document.querySelector('#workspaceInstances').textContent.includes('No registered application instances')")
+    assert 'No registered application instances' in page.locator('#workspaceInstances').inner_text()
+    assert page.evaluate("window.ui10Calls.every(x=>!x[0].includes('/api/jobs') && !x[0].includes('/activate'))")
+    assert page.evaluate("window.ui10Calls.every(x=>!x[0].includes('/w2/'))")
+    assert not errors, errors
+    page.close()
