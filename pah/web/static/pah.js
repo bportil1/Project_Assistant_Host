@@ -2950,6 +2950,7 @@
     };
     renderModuleNavigation();
     renderWorkspaceModuleRows();
+    renderEnvironmentModuleSummary();
     return data;
   }
 
@@ -2968,6 +2969,7 @@
     }
     renderResearchWorkspaceCatalog();
     renderModuleNavigation();
+    renderEnvironmentModuleSummary();
     await refreshFullTools({reloadActive: false});
     await refreshMlLabStatus();
     toast(`${enabled ? 'Enabled' : 'Disabled'} ${workspaceModule(moduleId)?.display_name || moduleId}`);
@@ -2980,6 +2982,50 @@
   function activeResearchWorkspace() {
     const catalog = state.researchWorkspace.catalog;
     return workspaceById(catalog?.active_workspace_id || '');
+  }
+
+  // UI-09C: keep the host's read-only identity in sync with its existing state.
+  // Do not infer the project of any scientific instance from this host editor root.
+  function refreshHostContextSummary() {
+    const workspace = activeResearchWorkspace();
+    const name = $('pahActiveWorkspaceName');
+    const root = $('pahActiveRepositoryRoot');
+    if (name) name.textContent = workspace?.name || 'No research workspace selected';
+    if (root) {
+      root.textContent = state.workspace || 'No repository root mapped';
+      root.title = state.workspace || 'No repository root mapped';
+    }
+  }
+
+  function renderEnvironmentModuleSummary() {
+    const list = $('pahEnvironmentModuleList');
+    if (!list) return;
+    list.replaceChildren();
+    const modules = (state.moduleProfile.modules || []).filter(item =>
+      !['pah_shared', 'pah-shared', 'pahshared'].includes(String(item.module_id || '').toLowerCase()));
+    if (!modules.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No registered application modules in this context.';
+      list.appendChild(empty);
+      return;
+    }
+    for (const item of modules) {
+      const row = document.createElement('li');
+      const label = document.createElement('strong');
+      label.textContent = item.display_name || item.module_id;
+      const status = document.createElement('span');
+      status.textContent = moduleStateLabel(item);
+      status.className = item.installed && item.enabled ? 'pah-environment-ready' : 'pah-environment-warning';
+      row.append(label, status);
+      list.appendChild(row);
+    }
+  }
+
+  function openHostEnvironmentDialog() {
+    closeServiceMenus();
+    refreshHostContextSummary();
+    renderEnvironmentModuleSummary();
+    $('pahEnvironmentDialog').showModal();
   }
 
   function renderResearchWorkspaceSelectors() {
@@ -3001,6 +3047,7 @@
       }
       select.value = catalog.active_workspace_id || '';
     }
+    refreshHostContextSummary();
   }
 
   function resetSharedRootEditor() {
@@ -3257,6 +3304,7 @@
     }
     if ($('overleafSyncMenuStatus')) $('overleafSyncMenuStatus').textContent = 'Manual';
     $('workspacePath').value = data.root || '';
+    refreshHostContextSummary();
 
     const recent = $('recentWorkspaces');
     recent.innerHTML = '<option value="">Recent…</option>';
@@ -5728,7 +5776,13 @@
   $('overleafSyncPush').onclick = () => overleafSyncAction('push');
   $('overleafSyncOpenGit').onclick = () => openWindowSurface('git').catch(error => toast(error.message, true));
 
-  $('toolsEnvironment').onclick = () => {
+  $('toolsEnvironment').onclick = () => openHostEnvironmentDialog();
+  $('pahEnvironmentClose').onclick = () => $('pahEnvironmentDialog').close();
+  // Open existing tool dialogs without stacking two modal windows.
+  for (const id of ['workspaceNewButton', 'workspaceResourcesButton', 'moduleInstancesToggle', 'toolsComponentVersions', 'toolsPythonEnvironment']) {
+    $(id).addEventListener('click', () => $('pahEnvironmentDialog').close(), {capture: true});
+  }
+  $('toolsPythonEnvironment').onclick = () => {
     closeServiceMenus();
     openEnvironmentDialog();
   };

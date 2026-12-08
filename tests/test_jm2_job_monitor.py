@@ -65,7 +65,8 @@ def test_jm2_viewer_has_collapsible_controls_and_safe_renderer():
     css = (ROOT / 'pah/web/static/job-monitor.css').read_text(encoding='utf-8')
     assert 'id="jobMonitorDrawer"' in template and 'hidden>' in template
     assert 'id="toolsJobMonitor"' in template
-    assert 'id="jobMonitorToggle"' in template
+    assert 'id="jobMonitorToggle"' not in template
+    assert 'id="toolsJobMonitor"' in template
     assert 'id="jobMonitorTree"' in template
     assert 'id="jobMonitorLog"' in template
     assert 'job-monitor.js' in template

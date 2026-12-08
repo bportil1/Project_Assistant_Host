@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='module-instances.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='source-evidence.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='job-monitor.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-environment.css') }}">
 </head>
 <body>
 <div id="app">
@@ -63,11 +64,10 @@
           <button type="button" data-pane-target="project" title="Toggle project tree (Ctrl+Alt+P)"><span>Project Tree</span><span class="service-menu-meta" data-pane-indicator="project">Shown</span></button>
           <button type="button" data-pane-target="context" title="Toggle project tools (Ctrl+Alt+O)"><span>Project Tools</span><span class="service-menu-meta" data-pane-indicator="context">Shown</span></button>
           <button type="button" data-pane-target="terminal" title="Toggle terminal (Ctrl+Alt+K)"><span>Terminal</span><span class="service-menu-meta" data-pane-indicator="terminal">Shown</span></button>
-          <button id="toolsJobMonitor" type="button"><span>Job Monitor</span><span class="service-menu-meta">View</span></button>
+          <button id="toolsEnvironment" type="button"><span>Environment…</span><span class="service-menu-meta">Manage</span></button>
+          <button id="toolsJobMonitor" type="button" aria-controls="jobMonitorDrawer" aria-expanded="false"><span>Job Monitor</span><span class="service-menu-meta">View</span></button>
           <button id="toolsTerminalWindow" type="button"><span>Terminal Window</span><span class="service-menu-meta">Open</span></button>
           <div class="service-menu-separator" role="separator"></div>
-          <button id="toolsEnvironment" type="button"><span>Python Environment</span><span id="toolsEnvironmentStatus" class="service-menu-meta">system</span></button>
-          <button id="toolsComponentVersions" type="button"><span>Component Versions</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
           <button id="toolsResetLayout" type="button" title="Restore default pane visibility and sizes"><span>Reset Workspace Layout</span><span class="service-menu-meta">Default</span></button>
           <div class="service-menu-separator" role="separator"></div>
           <details id="toolsGitGroup" class="service-menu-details">
@@ -84,18 +84,12 @@
         </div>
       </div>
     </nav>
-    <div class="workspace-bar">
-      <select id="researchWorkspaceSelect" class="research-workspace-select" title="Active research workspace"><option value="">Workspace…</option></select>
-      <a id="workspaceLauncherButton" class="workspace-launcher-link" href="/launcher" title="Open the PAH workspace launcher">Launcher</a>
-      <button id="workspaceNewButton" type="button" title="Create a new research workspace">New…</button>
-      <button id="workspaceResourcesButton" type="button" title="Manage workspace resources and shared roots">Resources…</button>
-      <input id="workspacePath" type="text" placeholder="/path/to/repository" spellcheck="false" title="Open a repository directory and promote it to a research workspace">
-      <button id="openWorkspace">Open Directory</button>
-      <select id="recentWorkspaces" title="Recent repository roots"><option value="">Recent…</option></select>
+    <div class="pah-active-context" role="status" aria-label="Current host editor context" aria-live="polite">
+      <span class="pah-active-context-label">Host context</span>
+      <strong id="pahActiveWorkspaceName">No research workspace selected</strong>
+      <span id="pahActiveRepositoryRoot" class="pah-active-context-root" title="No repository root mapped">No repository root mapped</span>
     </div>
-    <div class="top-actions">
-      <button id="moduleInstancesToggle" type="button" aria-controls="moduleInstancesDialog" title="Manage independently running module instances">Instances</button>
-      <button id="jobMonitorToggle" type="button" aria-controls="jobMonitorDrawer" aria-expanded="false" title="Open read-only Job Monitor">Jobs</button>
+    <div class="top-actions" aria-label="Active editor actions">
       <button id="runButton" disabled title="Run active Python file">▶ Run</button>
       <button id="saveButton" disabled title="Save (Ctrl+S)">Save</button>
     </div>
@@ -543,6 +537,62 @@
   </section>
 </div>
 
+
+
+<!-- UI-09C: controls are relocated, not reimplemented. Existing IDs and APIs are preserved. -->
+<dialog id="pahEnvironmentDialog" class="pah-environment-dialog" aria-labelledby="pahEnvironmentTitle">
+  <div class="pah-environment-card">
+    <header class="dialog-heading">
+      <div>
+        <h2 id="pahEnvironmentTitle">Environment</h2>
+        <p class="small-muted">Manage PAH host context. Scientific settings remain in their applications.</p>
+      </div>
+      <button id="pahEnvironmentClose" type="button" class="plain" aria-label="Close Environment">×</button>
+    </header>
+    <div class="pah-environment-sections">
+      <section aria-labelledby="pahEnvWorkspacesTitle">
+        <h3 id="pahEnvWorkspacesTitle">Workspaces</h3>
+        <p class="small-muted">Select a saved host editor workspace or open its dedicated PAH page. Switching the host editor context is an explicit action.</p>
+        <div class="pah-environment-actions">
+          <label for="researchWorkspaceSelect">Host editor workspace</label>
+          <select id="researchWorkspaceSelect" class="research-workspace-select" title="Active research workspace"><option value="">Workspace…</option></select>
+          <button id="workspaceNewButton" type="button" title="Create a new research workspace">New Workspace…</button>
+          <a id="workspaceLauncherButton" class="workspace-launcher-link" href="/launcher" title="Open the PAH workspace directory">Workspace Directory</a>
+        </div>
+      </section>
+      <section aria-labelledby="pahEnvProjectsTitle">
+        <h3 id="pahEnvProjectsTitle">Projects &amp; Resources</h3>
+        <p class="small-muted">This editor's repository root is separate from a workspace's first-class project associations.</p>
+        <div class="pah-environment-root-row">
+          <label for="workspacePath">Host editor repository directory</label>
+          <input id="workspacePath" type="text" placeholder="/path/to/repository" spellcheck="false" title="Open a repository directory in this PAH host editor">
+          <button id="openWorkspace" type="button">Open Directory</button>
+        </div>
+        <div class="pah-environment-actions">
+          <label for="recentWorkspaces">Recently opened directories</label>
+          <select id="recentWorkspaces" title="Recent repository roots"><option value="">Recent…</option></select>
+          <button id="workspaceResourcesButton" type="button" title="Manage workspace resources and shared roots">Workspace Resources &amp; Modules…</button>
+        </div>
+      </section>
+      <section aria-labelledby="pahEnvAppsTitle">
+        <h3 id="pahEnvAppsTitle">Applications &amp; Instances</h3>
+        <p class="small-muted">Readiness is derived from the installed module registry. Applications manage their own scientific workflows. PAH_Shared is shared infrastructure, not a launchable application.</p>
+        <ul id="pahEnvironmentModuleList" class="pah-environment-module-list" aria-label="Available application status"><li>Checking applications…</li></ul>
+        <div class="pah-environment-actions">
+          <button id="moduleInstancesToggle" type="button" aria-controls="moduleInstancesDialog" title="Manage independently running module instances">Manage Instances…</button>
+          <button id="toolsComponentVersions" type="button"><span>Component Versions &amp; Sources…</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
+        </div>
+      </section>
+      <section aria-labelledby="pahEnvRuntimeTitle">
+        <h3 id="pahEnvRuntimeTitle">Runtime</h3>
+        <p class="small-muted">Configure the host editor's Python interpreter using the existing environment management dialog.</p>
+        <div class="pah-environment-actions">
+          <button id="toolsPythonEnvironment" type="button"><span>Python Environment…</span><span id="toolsEnvironmentStatus" class="service-menu-meta">system</span></button>
+        </div>
+      </section>
+    </div>
+  </div>
+</dialog>
 
 <dialog id="workspaceResourcesDialog" class="workspace-resources-dialog">
   <div class="workspace-resources-card">

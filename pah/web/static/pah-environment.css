@@ -1,0 +1,100 @@
+/* UI-09C — Host toolbar consolidation. All configuration state uses existing APIs. */
+.pah-active-context {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  color: #f3f7fc;
+}
+.pah-active-context-label {
+  flex: 0 0 auto;
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: #a6c8dc;
+}
+.pah-active-context strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.pah-active-context-root {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #b7c9d5;
+  font-size: 11px;
+}
+.pah-environment-dialog {
+  width: min(850px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid #97acbb;
+  border-radius: 10px;
+  background: #f6f9fb;
+  color: #172e42;
+  box-shadow: 0 16px 42px rgb(10 25 41 / .26);
+}
+.pah-environment-dialog::backdrop { background: rgb(12 25 40 / .52); }
+.pah-environment-card { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.pah-environment-card > .dialog-heading {
+  margin: 0; padding: 16px 20px;
+  background: #eaf2f8;
+  border-bottom: 1px solid #c8d7e2;
+}
+.pah-environment-card h2 { margin: 0 0 4px; font-size: 20px; }
+.pah-environment-card h3 { margin: 0 0 6px; font-size: 15px; color: #163b5a; }
+.pah-environment-card p { margin: 0 0 12px; }
+.pah-environment-sections { padding: 16px 20px 24px; overflow-y: auto; }
+.pah-environment-sections section { padding: 14px 0; border-bottom: 1px solid #d7e1e8; }
+.pah-environment-sections section:first-child { padding-top: 0; }
+.pah-environment-sections section:last-child { border-bottom: none; }
+.pah-environment-actions, .pah-environment-root-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.pah-environment-actions label, .pah-environment-root-row label { font-size: 12px; font-weight: 650; }
+.pah-environment-actions select, .pah-environment-root-row input {
+  min-height: 32px; min-width: 165px; flex: 1 1 185px;
+  padding: 5px 8px; border: 1px solid #a4bac8; border-radius: 5px;
+  background: #fff; color: #172e42;
+}
+.pah-environment-actions button, .pah-environment-root-row button {
+  min-height: 32px; padding: 5px 10px;
+}
+.pah-environment-actions .workspace-launcher-link { min-height: 32px; }
+.pah-environment-module-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 6px; padding: 0; margin: 0 0 12px; list-style: none;
+}
+.pah-environment-module-list li {
+  min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; background: white; border: 1px solid #d2dee7; border-radius: 5px;
+  font-size: 12px;
+}
+.pah-environment-module-list strong { overflow-wrap: anywhere; }
+.pah-environment-ready { color: #196447; }
+.pah-environment-warning { color: #7d5222; }
+@media (max-width: 850px) {
+  .pah-active-context-root { display: none; }
+  .pah-active-context strong { max-width: 100%; }
+}
+@media (max-width: 1050px) {
+  .topbar { flex-wrap: wrap; }
+  .pah-active-context { flex-basis: 100%; order: 3; }
+  .top-actions { margin-left: auto; }
+}
+.pah-environment-actions .workspace-launcher-link:visited {
+  color: #082f63;
+}
+.pah-environment-actions .workspace-launcher-link:hover {
+  color: #05244c;
+  background: #dcecf6;
+}

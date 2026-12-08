@@ -195,7 +195,7 @@
   function setOpen(open) {
     monitor.open = Boolean(open);
     drawer.hidden = !monitor.open;
-    $('jobMonitorToggle').setAttribute('aria-expanded', String(monitor.open));
+    $('toolsJobMonitor').setAttribute('aria-expanded', String(monitor.open));
     if (monitor.timer) { clearInterval(monitor.timer); monitor.timer = null; }
     if (monitor.open) {
       refresh();
@@ -204,7 +204,6 @@
       monitor.requestId++; // Discard late output responses.
     }
   }
-  $('jobMonitorToggle').addEventListener('click', () => setOpen(!monitor.open));
   $('toolsJobMonitor').addEventListener('click', () => {
     $('toolsMenu').classList.add('hidden');
     $('toolsMenuToggle').setAttribute('aria-expanded', 'false');
