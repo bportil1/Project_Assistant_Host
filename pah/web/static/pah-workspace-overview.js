@@ -164,5 +164,106 @@
   if (artifactPanel) {
     artifactPanel.addEventListener('toggle', () => { if (artifactPanel.open) loadArtifacts(); });
   }
+  // UI-08B: one *interactive page* session per visit. This ID is never used
+  // to infer scientific job ownership or mutate another workspace.
+  const sessionPanel = document.getElementById('workspaceSessionPanel');
+  const sessionStatus = document.getElementById('workspaceSessionStatus');
+  const closeButton = document.getElementById('workspaceCloseSession');
+  const closeDialog = document.getElementById('workspaceCloseDialog');
+  const closeForm = document.getElementById('workspaceCloseForm');
+  const closeError = document.getElementById('workspaceCloseError');
+  const backLink = document.getElementById('workspaceBackToLauncher');
+  const historyPanel = document.getElementById('workspaceSessionHistoryPanel');
+  const historyHolder = document.getElementById('workspaceSessionHistory');
+  const historyRefresh = document.getElementById('workspaceSessionHistoryRefresh');
+  let interactiveSessionId = null;
+  let sessionClosing = false;
+  const sessionBase = sessionPanel ? `/api/research-workspaces/${encodeURIComponent(sessionPanel.dataset.workspaceId)}/sessions` : null;
+  async function createInteractiveSession() {
+    if (!sessionBase) return;
+    try {
+      const response = await fetch(sessionBase, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}', cache:'no-store'});
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.session?.session_id) throw new Error(data.error || `Cannot start session (${response.status})`);
+      interactiveSessionId = data.session.session_id;
+      sessionStatus.textContent = `Session ${interactiveSessionId.slice(0,12)}… · Workspace ${sessionPanel.dataset.workspaceId} · Host ${sessionPanel.dataset.hostId}`;
+      closeButton.disabled = false;
+    } catch (error) {
+      sessionStatus.textContent = `Session tracking unavailable: ${error.message}. No session closure will be recorded.`;
+      closeButton.disabled = true;
+    }
+  }
+  function promptForClose(event) {
+    if (!closeDialog || !interactiveSessionId) return;
+    if (event) event.preventDefault();
+    closeError.textContent = '';
+    closeDialog.showModal();
+  }
+  if (closeButton) closeButton.addEventListener('click', promptForClose);
+  if (backLink) backLink.addEventListener('click', event => {
+    if (interactiveSessionId) promptForClose(event);
+  });
+  const stayOpen = document.getElementById('workspaceStayOpen');
+  if (stayOpen) stayOpen.addEventListener('click', () => closeDialog.close());
+  if (closeForm) closeForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!sessionBase || !interactiveSessionId || sessionClosing) return;
+    sessionClosing = true;
+    const submit = document.getElementById('workspaceConfirmClose');
+    submit.disabled = true;
+    closeError.textContent = '';
+    try {
+      const response = await fetch(`${sessionBase}/${encodeURIComponent(interactiveSessionId)}/close`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({policy:'keep_background'}), cache:'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.session?.state !== 'closed') throw new Error(data.error || `Could not archive session (${response.status})`);
+      interactiveSessionId = null;
+      window.location.assign('/launcher');
+    } catch (error) {
+      closeError.textContent = `${error.message}. Session remains open; nothing was stopped.`;
+    } finally {
+      sessionClosing = false;
+      submit.disabled = false;
+    }
+  });
+  async function loadSessionHistory() {
+    if (!sessionBase || !historyHolder) return;
+    if (historyRefresh) historyRefresh.disabled = true;
+    historyHolder.textContent = 'Loading previous sessions…';
+    try {
+      const response = await fetch(sessionBase, {cache:'no-store'});
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Cannot load history (${response.status})`);
+      historyHolder.replaceChildren();
+      if (data.unreadable_records) {
+        const warning = document.createElement('p');
+        warning.className = 'note';
+        warning.textContent = `${data.unreadable_records} unreadable session records; inspect the local session archive.`;
+        historyHolder.append(warning);
+      }
+      const previous = (data.sessions || []).filter(item => item.session_id !== interactiveSessionId);
+      if (!previous.length) { historyHolder.append('No previous recorded sessions.'); return; }
+      for (const entry of previous) {
+        const row = document.createElement('article');
+        row.className = 'workspace-session-history-row';
+        const name = document.createElement('strong');
+        name.textContent = `Session ${(entry.session_id || '').slice(0,12)}… · ${entry.unconfirmed_open ? 'Unclosed / status unconfirmed' : 'Closed'}`;
+        const detail = document.createElement('p');
+        detail.textContent = `Host: ${entry.host_instance_id || 'Unrecorded'} · Opened: ${entry.opened_at || 'Unrecorded'} · Closed: ${entry.closed_at || 'Not confirmed'}`;
+        const observed = document.createElement('p');
+        observed.textContent = entry.observed_job_count === null ? 'No closure observation recorded' : `Observed at closure: ${entry.observed_instance_count ?? 0} registered instances, ${entry.observed_job_count} jobs (not proven session-owned)`;
+        row.append(name, detail, observed);
+        historyHolder.append(row);
+      }
+    } catch (error) { historyHolder.textContent = error.message; }
+    finally { if (historyRefresh) historyRefresh.disabled = false; }
+  }
+  if (historyPanel) historyPanel.addEventListener('toggle', () => { if (historyPanel.open) loadSessionHistory(); });
+  if (historyRefresh) historyRefresh.addEventListener('click', loadSessionHistory);
+  // Browser tab close is not a reliable, authenticated archival or stop event.
+  // An unclosed visit stays an unconfirmed record; never fabricate job outcomes.
+  createInteractiveSession();
   loadRoots();
 })();

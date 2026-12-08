@@ -42,3 +42,17 @@ summary {cursor:pointer; font-weight:650}
 .workspace-recorded-jobs {margin:.8rem 0 0; padding:.65rem .8rem; border:1px solid #d4dfe8; border-radius:.4rem}
 .workspace-recorded-jobs summary {font-size:.9rem; color:#345b75}
 .workspace-recorded-jobs .workspace-activity-job:first-of-type {margin-top:.7rem}
+
+/* UI-08B: current interactive session is distinct from workspace registrations. */
+.workspace-session-heading {display:flex; justify-content:space-between; align-items:center; gap:1rem}
+.workspace-session-heading h2 {margin:0}
+.workspace-session button, .workspace-close-actions button {padding:.55rem .85rem; font:inherit; border-radius:.35rem; border:1px solid #9eb2c3; color:#163049; background:#fff; cursor:pointer}
+.workspace-session button:disabled, .workspace-close-actions button:disabled {opacity:.55; cursor:not-allowed}
+#workspaceCloseDialog {border:1px solid #a8baca; border-radius:.75rem; padding:1.5rem; max-width:min(90vw,540px); color:#163049}
+#workspaceCloseDialog::backdrop {background:rgba(24,43,65,.52)}
+.workspace-close-choice {display:flex; align-items:start; gap:.6rem; padding:.8rem; border:1px solid #c8d8e4; border-radius:.4rem}
+.workspace-close-actions {display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.7rem; margin-top:1rem}
+#workspaceConfirmClose {background:#236a94; color:#fff; border-color:#236a94}
+#workspaceCloseError {color:#a52a1c; min-height:1rem}
+.workspace-session-history-row {padding:.6rem 0; border-top:1px solid #dce5ec}
+.workspace-session-history-row p {margin:.2rem 0; font-size:.88rem; color:#51687d; overflow-wrap:anywhere}

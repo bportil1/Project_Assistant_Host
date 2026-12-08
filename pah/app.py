@@ -17,6 +17,7 @@ from .core.terminal import TerminalError, TerminalManager
 from .core.workspace import WorkspaceError, WorkspaceManager
 from .workspace_artifacts import published_artifacts_for_workspace
 from .workspace_activity import instance_activity_for_workspace
+from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager
 from .full_tools import FullToolManager
 from .jobs import JobMonitorAggregator
@@ -169,6 +170,8 @@ def create_app(
     app.extensions["pah_quality_impact"] = quality_impact
     app.extensions["pah_component_versions"] = component_versions
     app.extensions["pah_instance_runtime"] = instance_runtime
+    workspace_sessions = WorkspaceSessionLedger(workspaces.state_dir, host_instance_id=instance_runtime.instance_id)
+    app.extensions["pah_workspace_sessions"] = workspace_sessions
     app.extensions["pah_launcher"] = launcher
     # JM-2: read-only view; module owners attach explicit readers in JM-3.
     job_monitor = JobMonitorAggregator()
@@ -1519,6 +1522,77 @@ def create_app(
         )
         response = jsonify({"ok": True, "workspace_id": snapshot["id"],
                             "host_instance_id": instance_runtime.instance_id, **result})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def _workspace_session_request():
+        """Reject cross-origin browser mutations; enforce a small JSON contract."""
+        from urllib.parse import urlsplit
+        origin = request.headers.get("Origin")
+        if origin:
+            parsed = urlsplit(origin)
+            if parsed.scheme not in ("http", "https") or parsed.netloc != request.host:
+                return None, (jsonify({"ok": False, "error": "Cross-origin session mutation denied"}), 403)
+        if request.mimetype != "application/json":
+            return None, (jsonify({"ok": False, "error": "Expected application/json"}), 415)
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return None, (jsonify({"ok": False, "error": "Expected a JSON object"}), 400)
+        return payload, None
+
+    @app.post("/api/research-workspaces/<workspace_id>/sessions")
+    def research_workspace_session_open(workspace_id: str):
+        if not workspaces.workspace_snapshot(workspace_id):
+            return error_response(WorkspaceError(f"Unknown research workspace: {workspace_id}"), 404)
+        payload, error = _workspace_session_request()
+        if error is not None:
+            return error
+        if payload:
+            return jsonify({"ok": False, "error": "Session creation accepts no client settings"}), 400
+        record = workspace_sessions.open(workspace_id)
+        response = jsonify({"ok": True, "session": record})
+        response.headers["Cache-Control"] = "no-store"
+        return response, 201
+
+    @app.get("/api/research-workspaces/<workspace_id>/sessions")
+    def research_workspace_session_history(workspace_id: str):
+        if not workspaces.workspace_snapshot(workspace_id):
+            return error_response(WorkspaceError(f"Unknown research workspace: {workspace_id}"), 404)
+        response = jsonify({"ok": True, "workspace_id": workspace_id,
+                            **workspace_sessions.history(workspace_id)})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/research-workspaces/<workspace_id>/sessions/<session_id>/close")
+    def research_workspace_session_close(workspace_id: str, session_id: str):
+        if not workspaces.workspace_snapshot(workspace_id):
+            return error_response(WorkspaceError(f"Unknown research workspace: {workspace_id}"), 404)
+        payload, error = _workspace_session_request()
+        if error is not None:
+            return error
+        if set(payload) != {"policy"} or payload.get("policy") != "keep_background":
+            return jsonify({"ok": False, "error": "Only keep_background is supported until session-owned jobs can be verified"}), 409
+        # Do not close a session if its requested observation cannot be saved.
+        # No host-global jobs or unnamed module readers are assigned to it.
+        try:
+            job_observer._safe(job_observer.attach_runtime_readers, runtime_registry, job_monitor)
+            routes = []
+            for identity in runtime_registry.instances():
+                try:
+                    routes.append(runtime_registry.route_instance(identity))
+                except (ModuleInstanceNotFound, ModuleInstanceConflict):
+                    continue
+            observed = instance_activity_for_workspace(
+                routes, job_monitor.readers_snapshot(),
+                workspace_id=workspace_id, host_instance_id=instance_runtime.instance_id,
+            )
+            archived = workspace_sessions.close(workspace_id, session_id,
+                                                 observed_activity=observed, policy="keep_background")
+        except SessionLedgerError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 409
+        except OSError:
+            return jsonify({"ok": False, "error": "Could not persist the session archive; session remains open"}), 503
+        response = jsonify({"ok": True, "session": archived})
         response.headers["Cache-Control"] = "no-store"
         return response
 
