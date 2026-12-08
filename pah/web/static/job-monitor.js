@@ -3,7 +3,8 @@
   const $ = id => document.getElementById(id);
   const drawer = $('jobMonitorDrawer');
   if (!drawer) return;
-  const activeStates = new Set(['queued', 'running', 'paused', 'completing', 'unknown']);
+  // Unknown is unresolved, never proof of running work. This drawer remains host-wide.
+  const activeStates = new Set(['queued', 'running', 'paused', 'completing']);
   const failedStates = new Set(['failed', 'timed_out', 'interrupted', 'cancelled']);
   const terminalStates = new Set(['succeeded', 'failed', 'timed_out', 'interrupted', 'cancelled']);
   const expanded = new Set();
@@ -33,6 +34,7 @@
   const matches = job => {
     const value = $('jobMonitorFilter').value;
     if (value === 'active') return activeStates.has(job.state);
+    if (value === 'unresolved') return job.state === 'unknown';
     if (value === 'failed') return failedStates.has(job.state);
     if (value === 'succeeded') return job.state === 'succeeded';
     return true;
@@ -107,10 +109,10 @@
     if (!visible) {
       const recorded = monitor.sources.reduce((count, source) => count + (Array.isArray(source.jobs) ? source.jobs.length : 0), 0);
       const text = !recorded
-        ? 'No job events have been published for this workspace. This does not mean jobs succeeded. Restart older module processes and verify their monitoring bridge.'
+        ? 'No jobs have been published to the host-wide monitor. This does not establish that the workspace is idle.'
         : $('jobMonitorFilter').value === 'failed'
           ? 'No failures recorded among monitored jobs. Uninstrumented requests are not included.'
-          : 'No recorded jobs match this filter.';
+          : 'No recorded jobs match this host-wide filter.';
       tree.appendChild(element('p', 'jm-notice', text));
     }
   }
@@ -181,9 +183,9 @@
       const data = await response.json();
       if (!monitor.open) return;
       monitor.sources = Array.isArray(data.sources) ? data.sources : [];
-      $('jobMonitorCount').textContent = `${data.job_count || 0} jobs`;
+      $('jobMonitorCount').textContent = `${data.job_count || 0} host-wide records`;
       $('jobMonitorUpdated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
-      notice(monitor.sources.length ? 'Only explicitly registered jobs are shown. Silent processes may still be running.' : 'No registered sources yet. JM-3 will connect pyPIQUE and EBM / DBN.');
+      notice(monitor.sources.length ? 'Host-wide registered records across workspaces and prior activity. For workspace-scoped jobs open that workspace page. Unknown outcomes are under Unresolved, not Active.' : 'No registered sources. An uninstrumented process may still be running.');
       renderTree();
       if (monitor.selected) { renderDetails(); await refreshOutput(); }
     } catch (error) {

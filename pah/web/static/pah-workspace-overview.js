@@ -61,7 +61,11 @@
       }
       const summary = document.createElement('p');
       summary.className = 'note';
-      summary.textContent = `${data.instance_count} instance${data.instance_count === 1 ? '' : 's'} · ${data.monitored_instances} with instance-addressed monitoring · ${data.job_count} recorded job${data.job_count === 1 ? '' : 's'}`;
+      summary.textContent = `${data.instance_count} instance${data.instance_count === 1 ? '' : 's'} · ${data.monitored_instances} monitored · ${data.reported_active_count ?? 0} reported active · ${data.recorded_other_count ?? 0} other recorded`;
+      const warning = document.createElement('p');
+      warning.className = 'note';
+      warning.textContent = 'Reported active means a producer recorded an active state; it is not proof that its process is still alive or belongs to this browser session.';
+      instancesHolder.appendChild(warning);
       instancesHolder.appendChild(summary);
       for (const instance of data.instances) {
         const item = document.createElement('article');
@@ -73,11 +77,42 @@
         const monitor = document.createElement('p');
         monitor.textContent = `Instance job monitoring: ${instance.monitoring === 'attached' ? 'Available' : instance.monitoring === 'unavailable' ? 'Unavailable' : 'Not attached'}`;
         item.append(name, context, monitor);
-        for (const job of instance.jobs || []) {
+        const jobs = Array.isArray(instance.jobs) ? instance.jobs : [];
+        const activeJobs = jobs.filter(job => job.activity_group === 'reported_active');
+        const otherJobs = jobs.filter(job => job.activity_group !== 'reported_active');
+        function appendJob(target, job) {
           const record = document.createElement('p');
           record.className = 'workspace-activity-job';
-          record.textContent = `${job.label} · ${job.state} · Last observation: ${job.observation_status}`;
-          item.appendChild(record);
+          const progress = typeof job.progress === 'number' ? ` · ${Math.round(job.progress * 100)}%` : '';
+          const cpu = typeof job.cpu_seconds === 'number' ? ` · CPU ${job.cpu_seconds.toFixed(1)} s` : '';
+          const memory = typeof job.rss_bytes === 'number' ? ` · ${(job.rss_bytes / 1048576).toFixed(1)} MiB` : '';
+          const time = job.updated_at ? ` · Last update ${job.updated_at}` : '';
+          const process = job.pid ? ` · PID ${job.pid}` : '';
+          const lastOutput = job.last_output_at ? ` · Output ${job.last_output_at}` : '';
+          record.textContent = `${job.label} · ${job.state}${progress}${process}${cpu}${memory}${time}${lastOutput} · Observation ${job.observation_status || 'not reported'}`;
+          target.appendChild(record);
+          if (job.reason) {
+            const reason = document.createElement('p');
+            reason.className = 'note';
+            reason.textContent = `Recorded reason: ${job.reason}`;
+            target.appendChild(reason);
+          }
+        }
+        for (const job of activeJobs) appendJob(item, job);
+        if (!activeJobs.length) {
+          const empty = document.createElement('p');
+          empty.className = 'note';
+          empty.textContent = 'No jobs currently report an active state for this instance.';
+          item.appendChild(empty);
+        }
+        if (otherJobs.length) {
+          const history = document.createElement('details');
+          history.className = 'workspace-recorded-jobs';
+          const heading = document.createElement('summary');
+          heading.textContent = `Other recorded outcomes (${otherJobs.length}) — completed, cancelled, or unresolved`;
+          history.appendChild(heading);
+          for (const job of otherJobs) appendJob(history, job);
+          item.appendChild(history);
         }
         instancesHolder.appendChild(item);
       }

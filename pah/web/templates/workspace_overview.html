@@ -52,7 +52,7 @@
         <button id="workspaceActivityRefresh" type="button">Refresh activity</button>
       </div>
       <div id="workspaceInstances" role="status" aria-live="polite">Open to inspect registered application instances and their explicitly associated jobs.</div>
-      <p class="note">Only registered instances belonging to this workspace and host appear here. Instance-addressed job readers may be unavailable; unscoped jobs remain in the host Job Monitor. An instance's project path is not a first-class project assignment. Other PAH hosts are not inferred.</p>
+      <p class="note">Only registered instances belonging to this workspace and host appear here. Active states are producer reports, not guaranteed process liveness or current browser-session membership. Completed and unresolved records are collapsed separately. Unscoped jobs remain in the host-wide monitor. An instance's project path is not a first-class project assignment.</p>
     </details>
     <details class="panel" id="workspaceArtifactsPanel" data-workspace-id="{{ workspace.id }}">
       <summary>Published artifacts · this workspace and PAH host</summary>

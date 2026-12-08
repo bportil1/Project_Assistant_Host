@@ -37,3 +37,8 @@ summary {cursor:pointer; font-weight:650}
 .workspace-activity {border-top:1px solid #dce5ec; padding:.7rem 0; overflow-wrap:anywhere}
 .workspace-activity p {margin:.2rem 0; color:#456074; font-size:.88rem}
 .workspace-activity-job {padding-left:.8rem; border-left:3px solid #b9d7e5}
+
+/* UI-08: historical and unresolved producer outcomes are opt-in details. */
+.workspace-recorded-jobs {margin:.8rem 0 0; padding:.65rem .8rem; border:1px solid #d4dfe8; border-radius:.4rem}
+.workspace-recorded-jobs summary {font-size:.9rem; color:#345b75}
+.workspace-recorded-jobs .workspace-activity-job:first-of-type {margin-top:.7rem}

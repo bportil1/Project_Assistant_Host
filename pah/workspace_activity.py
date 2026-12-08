@@ -9,6 +9,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from typing import Any
+import math
+
+
+# An unknown outcome is not evidence that a job is actively running.
+REPORTED_ACTIVE_STATES = frozenset({"queued", "running", "paused", "completing"})
+
+
+def _number(value: Any, *, minimum: float = 0.0, maximum: float | None = None) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (float, int)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < minimum or (maximum is not None and number > maximum):
+        return None
+    return number
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def instance_activity_for_workspace(
@@ -26,6 +44,8 @@ def instance_activity_for_workspace(
     instances: list[dict[str, Any]] = []
     job_count = 0
     monitored_count = 0
+    active_count = 0
+    historical_count = 0
     for route in routes:
         if not isinstance(route, Mapping):
             continue
@@ -66,13 +86,32 @@ def instance_activity_for_workspace(
                         job_id = job.get("job_id")
                         if not isinstance(job_id, str) or not job_id:
                             continue
+                        state = _text(job.get("state")) or "unknown"
+                        active = state in REPORTED_ACTIVE_STATES
+                        # This is only the producer's reported state, NOT a live
+                        # PID or heartbeat verification and NOT a session proof.
+                        active_count += int(active)
+                        historical_count += int(not active)
+                        progress = _number(job.get("progress"), maximum=1.0)
+                        cpu = _number(job.get("cpu_seconds"))
+                        memory = _number(job.get("rss_bytes"))
+                        pid = job.get("pid")
                         entry["jobs"].append({
                             "job_id": job_id,
-                            "label": str(job.get("label") or job_id),
-                            "state": str(job.get("state") or "unknown"),
-                            "reported_state": str(job.get("reported_state") or job.get("state") or "unknown"),
-                            "observation_status": str(job.get("observation_status") or "not_reported"),
-                            "updated_at": str(job.get("updated_at") or ""),
+                            "label": _text(job.get("label")) or job_id,
+                            "state": state,
+                            "activity_group": "reported_active" if active else "recorded_other",
+                            "reported_state": _text(job.get("reported_state")) or state,
+                            "observation_status": _text(job.get("observation_status")) or "not_reported",
+                            "updated_at": _text(job.get("updated_at")),
+                            "started_at": _text(job.get("started_at")),
+                            "last_output_at": _text(job.get("last_output_at")),
+                            "progress": progress,
+                            "cpu_seconds": cpu,
+                            "rss_bytes": int(memory) if memory is not None else None,
+                            "pid": pid if type(pid) is int and pid > 0 else None,
+                            "liveness": _text(job.get("liveness")) or "not_reported",
+                            "reason": _text(job.get("reason")),
                         })
                     entry["jobs"].sort(key=lambda j: (j["updated_at"], j["job_id"]), reverse=True)
                     job_count += len(entry["jobs"])
@@ -85,5 +124,8 @@ def instance_activity_for_workspace(
         "instance_count": len(instances),
         "monitored_instances": monitored_count,
         "job_count": job_count,
+        "reported_active_count": active_count,
+        "recorded_other_count": historical_count,
+        "activity_semantics": "reported producer states, not a current-session or liveness guarantee",
         "scope": "explicit PAH host and workspace instance registration; exact instance-addressed job readers only",
     }
