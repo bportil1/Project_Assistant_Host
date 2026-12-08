@@ -30,7 +30,7 @@ def test_legacy_workspace_migrates_to_configured_available_modules(tmp_path: Pat
     workspace = manager.workspace_snapshot("legacy")
     assert workspace["enabled_modules"] == ["code_analyzer", "tech_documents", "reference_manager"]
     persisted = json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
-    assert persisted["schema_version"] == 3
+    assert persisted["schema_version"] == 4
     assert persisted["research_workspaces"]["legacy"]["enabled_modules"] == workspace["enabled_modules"]
 
 

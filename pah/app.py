@@ -1462,6 +1462,49 @@ def create_app(
             "git": git_service.status(),
         })
 
+    @app.get("/workspaces/<workspace_id>")
+    def workspace_overview(workspace_id: str):
+        """Addressable workspace page; never changes the host's active context."""
+        snapshot = workspaces.workspace_snapshot(workspace_id)
+        if not snapshot:
+            abort(404)
+        return render_template(
+            "workspace_overview.html", workspace=snapshot,
+            host_id=instance_runtime.instance_id,
+        )
+
+    @app.get("/api/research-workspaces/<workspace_id>")
+    def research_workspace_detail(workspace_id: str):
+        snapshot = workspaces.workspace_snapshot(workspace_id)
+        if not snapshot:
+            return error_response(WorkspaceError(f"Unknown research workspace: {workspace_id}"), 404)
+        # A read of Workspace B must never activate it or rebind services
+        # associated with Workspace A.
+        instances = []
+        for identity in runtime_registry.instances():
+            try:
+                route = runtime_registry.route_instance(identity)
+            except ModuleInstanceNotFound:
+                continue  # A child may exit between listing and inspection.
+            if route.get("workspace_id") == snapshot["id"]:
+                instances.append(route)
+        return jsonify({
+            "ok": True, "workspace": snapshot,
+            "instances": instances, "host_instance_id": instance_runtime.instance_id,
+        })
+
+    @app.post("/api/research-workspaces/<workspace_id>/projects")
+    def add_workspace_project(workspace_id: str):
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return error_response(ValueError("Project request must be an object"), 400)
+        project = workspaces.add_project(
+            workspace_id, payload.get("name"), root_id=payload.get("root_id", ""),
+            relative_path=payload.get("relative_path"), project_id=payload.get("id"),
+        )
+        return jsonify({"ok": True, "project": project,
+                        "workspace": workspaces.workspace_snapshot(workspace_id)}), 201
+
     @app.get("/api/research-workspaces")
     def research_workspaces():
         return jsonify({"ok": True, **workspaces.catalog_snapshot()})

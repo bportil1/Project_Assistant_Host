@@ -76,7 +76,7 @@ class WorkspaceManager:
     the active workspace's repository resource when one is configured.
     """
 
-    schema_version = 3
+    schema_version = 4
 
     def __init__(
         self,
@@ -131,6 +131,11 @@ class WorkspaceManager:
             data["research_workspaces"] = {}
         if not isinstance(data.get("shared_roots"), dict):
             data["shared_roots"] = {}
+        # Preserve legacy role-based resource bindings exactly. A repository
+        # role is not silently reinterpreted as a preferred/primary project.
+        for workspace in data["research_workspaces"].values():
+            if isinstance(workspace, dict) and not isinstance(workspace.get("projects"), list):
+                workspace["projects"] = []
         return data
 
     @contextmanager
@@ -460,6 +465,7 @@ class WorkspaceManager:
                 "name": display_name,
                 "resources": resource_bindings,
                 "enabled_modules": module_profile,
+                "projects": [],
             }
             if activate:
                 repository = self.resolve_resource("repository", workspace_id=selected_id)
@@ -470,6 +476,87 @@ class WorkspaceManager:
                     self._state["recent_roots"] = recent[:12]
             self._save()
         return self.workspace_snapshot(selected_id)
+
+    def _project_snapshot(self, project: dict[str, Any]) -> dict[str, Any]:
+        """Resolve a project binding read-only, without selecting a workspace.
+
+        Project roots are registered local sources, not paths supplied by an
+        arbitrary module instance or a browser URL. Symlink escapes are not
+        considered valid registered-root descendants.
+        """
+        root_id = str(project["root_id"])
+        root = self._state.get("shared_roots", {}).get(root_id)
+        relative = str(project.get("relative_path") or "")
+        resolved = None
+        available = False
+        status = "unmapped_root"
+        if isinstance(root, dict) and root.get("local_path"):
+            base = Path(str(root["local_path"])).expanduser().resolve()
+            candidate = (base / relative).resolve()
+            if candidate.is_relative_to(base):
+                resolved = candidate
+                available = candidate.is_dir()
+                status = "available" if available else "unavailable"
+            else:
+                status = "outside_root"
+        return {
+            "id": project["id"], "name": project["name"],
+            "root_id": root_id, "relative_path": relative,
+            "path": str(resolved) if resolved is not None else None,
+            "available": available, "status": status,
+        }
+
+    def projects(self, workspace_id: str) -> list[dict[str, Any]]:
+        """Return every first-class project of one workspace, with no primary."""
+        workspace = self._require_workspace(workspace_id)
+        return [self._project_snapshot(project) for project in workspace.get("projects", [])]
+
+    def require_project(self, workspace_id: str, project_id: str) -> dict[str, Any]:
+        normalized = _clean_id(project_id, field_name="project id")
+        for project in self.projects(workspace_id):
+            if project["id"] == normalized:
+                return project
+        raise WorkspaceError(f"Unknown project {normalized!r} in workspace {workspace_id!r}")
+
+    def add_project(
+        self, workspace_id: str, name: str, *, root_id: str,
+        relative_path: str | Path | None = None, project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Add a first-class project, with no implicit active/primary project.
+
+        A source root can be referenced by multiple workspaces. No filesystem
+        data is copied or modified and no running module is retargeted.
+        """
+        workspace_id = _clean_id(workspace_id, field_name="workspace id")
+        display_name = str(name or "").strip()
+        if not display_name:
+            raise WorkspaceError("Project name must not be empty.")
+        root_id = _clean_id(root_id, field_name="root id")
+        relative = _relative_resource_path(relative_path)
+        normalized_id = _clean_id(project_id or display_name, field_name="project id")
+        with self._transaction():
+            workspace = self._require_workspace(workspace_id)
+            registered = self._state.get("shared_roots", {}).get(root_id)
+            if not isinstance(registered, dict):
+                raise WorkspaceError(f"Unknown registered root: {root_id}")
+            # Never store a symlink escape even if it currently exists; the
+            # resolved path must remain inside the registered source tree.
+            if registered.get("local_path"):
+                base = Path(str(registered["local_path"])).expanduser().resolve()
+                candidate = (base / relative).resolve()
+                if not candidate.is_relative_to(base):
+                    raise WorkspaceError("Project subpath escapes its registered root.")
+            entries = workspace.setdefault("projects", [])
+            if any(item.get("id") == normalized_id for item in entries):
+                raise WorkspaceError(f"Project already exists in workspace: {normalized_id}")
+            if any(item.get("root_id") == root_id and item.get("relative_path", "") == relative for item in entries):
+                raise WorkspaceError("This source path is already a project in the workspace.")
+            entries.append({
+                "id": normalized_id, "name": display_name,
+                "root_id": root_id, "relative_path": relative,
+            })
+            self._save()
+        return self.require_project(workspace_id, normalized_id)
 
     def activate(self, workspace_id: str) -> dict[str, Any]:
         workspace_id = _clean_id(workspace_id, field_name="workspace id")
@@ -565,6 +652,7 @@ class WorkspaceManager:
                         "repository": {"root_id": root_id, "relative_path": ""},
                     },
                     "enabled_modules": list(self._available_module_ids),
+                    "projects": [],
                 }
             self._select_active_workspace(matched_id, candidate)
             recent = [p for p in self._state.get("recent_roots", []) if p != str(candidate)]
@@ -625,6 +713,7 @@ class WorkspaceManager:
             "active": selected_id == self.active_workspace_id,
             "resources": resources,
             "enabled_modules": list(self.enabled_modules(selected_id)),
+            "projects": self.projects(selected_id),
         }
 
     def catalog_snapshot(self) -> dict[str, Any]:

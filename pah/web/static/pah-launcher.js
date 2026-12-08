@@ -72,6 +72,7 @@
           <div>
             <h2>${escapeHtml(workspace.name || workspace.id)}</h2>
             <div class="launcher-workspace-id">${escapeHtml(workspace.id)}</div>
+            <a href="/workspaces/${encodeURIComponent(workspace.id)}">Workspace page</a>
           </div>
           <div class="launcher-state ${running ? 'running' : ''}">${running ? `${running} running instance${running === 1 ? '' : 's'}` : 'Not running'}</div>
         </div>

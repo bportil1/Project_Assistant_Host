@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ workspace.name }} · PAH Workspace</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-workspace-overview.css') }}">
+</head>
+<body>
+  <header class="workspace-heading">
+    <a href="/launcher">All Workspaces</a>
+    <span>PAH · Host {{ host_id }}</span>
+  </header>
+  <main>
+    <p class="eyebrow">Workspace · {{ workspace.id }}</p>
+    <h1>{{ workspace.name }}</h1>
+    <p class="subheading">This workspace has its own address and project list. Viewing it does not change another workspace's active application target.</p>
+    <section class="panel" aria-labelledby="projects-title">
+      <h2 id="projects-title">Projects</h2>
+      {% if workspace.projects %}
+        {% for project in workspace.projects %}
+          <article class="project">
+            <h3>{{ project.name }}</h3>
+            <p><span class="mono">{{ project.id }}</span> · {{ 'Available' if project.available else project.status }}</p>
+            <p class="path">{{ project.path or 'Source path not mapped' }}</p>
+          </article>
+        {% endfor %}
+      {% else %}
+        <p>No first-class projects associated yet. Use the registered-root project API to add one; legacy repository resources are preserved independently.</p>
+      {% endif %}
+      <details class="project-form">
+        <summary>Associate another project</summary>
+        <form id="addProjectForm" data-workspace-id="{{ workspace.id }}">
+          <label>Project name <input name="name" required maxlength="120" placeholder="Research project"></label>
+          <label>Registered source <select name="root_id" required><option value="">Choose a registered directory…</option></select></label>
+          <label>Subdirectory within source (optional) <input name="relative_path" placeholder="subfolder"></label>
+          <p class="note">This adds a project reference; no files are moved and no running application is retargeted.</p>
+          <button type="submit">Associate project</button>
+          <p id="projectFormError" role="alert"></p>
+        </form>
+      </details>
+    </section>
+    <details class="panel">
+      <summary>Applications enabled for this workspace</summary>
+      <ul>
+        {% for module in workspace.enabled_modules %}<li>{{ module }}</li>{% else %}<li>No applications enabled</li>{% endfor %}
+      </ul>
+    </details>
+    <details class="panel" id="workspaceInstancesPanel">
+      <summary>Application instances in this PAH host</summary>
+      <div id="workspaceInstances">Loading this host's workspace instances…</div>
+      <p class="note">Other PAH hosts may run additional instances; their state is not inferred here.</p>
+    </details>
+    <details class="panel">
+      <summary>Legacy resource bindings</summary>
+      <dl>
+        {% for role, resource in workspace.resources.items() %}
+          <dt>{{ role }}</dt><dd>{{ resource.path or 'Not mapped' }}</dd>
+        {% else %}<dd>None</dd>{% endfor %}
+      </dl>
+    </details>
+    <p class="note">This is the initial workspace overview. Instance launch, artifact transfers, and safe restoration remain in their existing workflows pending later UI sprints.</p>
+  </main>
+  <script src="{{ url_for('static', filename='pah-workspace-overview.js') }}"></script>
+</body>
+</html>
