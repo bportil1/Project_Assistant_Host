@@ -1,0 +1,43 @@
+:root {color-scheme:dark;--ink:#e1e9f1;--muted:#a2adbb;--border:#43505e;--bg:#131920;}
+* {box-sizing:border-box;}
+html,body {height:100%;margin:0;font-family:system-ui,-apple-system,sans-serif;background:#121923;color:var(--ink);}
+button,input {font:inherit;}
+button {cursor:pointer;}
+button:focus-visible,a:focus-visible,input:focus-visible {outline:3px solid #8ec8eb;outline-offset:3px;}
+.welcome-shell {height:100vh;opacity:.35;filter:grayscale(1) blur(1.5px);}
+.welcome-shell-top {height:56px;padding:14px 22px;background:#28303b;border-bottom:1px solid #40505d;display:flex;gap:14px;align-items:center;}
+.welcome-shell-meta {margin-left:auto;color:#b0bac6;}
+.welcome-shell-grid {height:calc(100% - 56px);display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;padding:16px;}
+.welcome-shell-grid aside,.welcome-shell-grid main {background:#262e39;border:1px solid #404b57;border-radius:8px;}
+.welcome-shell-grid main {padding:18px;}
+.welcome-shell-placeholder {height:70px;max-width:570px;background:#394351;border-radius:8px;margin-bottom:18px;}
+.welcome-shell-placeholder.short {height:180px;max-width:760px;}
+.welcome-dialog {width:min(520px,calc(100vw - 28px));max-height:min(92vh,800px);overflow:auto;padding:0;border:1px solid #62819b;border-radius:13px;background:#1b2733;color:var(--ink);box-shadow:0 25px 65px #05090dcc;}
+.welcome-dialog::backdrop {background:rgba(6,10,15,.70);}
+.welcome-content {padding:26px;}
+.welcome-kicker {color:#91c9d6;text-transform:uppercase;font-weight:700;font-size:11px;letter-spacing:.13em;margin:0 0 9px;}
+h1 {margin:0 0 8px;font-size:26px;line-height:1.2;}h2 {font-size:19px;margin:0 0 8px;}h3 {font-size:14px;margin:0 0 5px;}
+p {line-height:1.55;font-size:13px;color:var(--muted);}.welcome-lead {margin:0 0 20px;}
+#welcomeChoices {display:grid;gap:10px;}
+.welcome-choice {display:grid;gap:6px;padding:15px;text-align:left;background:#243444;color:var(--ink);border:1px solid #486075;border-radius:9px;}
+.welcome-choice:hover {border-color:#80c1d5;background:#2c4356;}
+.welcome-choice strong {font-size:15px;}.welcome-choice span {font-size:12px;color:#adbac7;line-height:1.35;}
+.welcome-step[hidden],.welcome-error[hidden] {display:none;}
+.welcome-step {border-top:1px solid var(--border);padding-top:17px;}
+.welcome-step label {display:block;margin:16px 0 7px;font-size:13px;}
+.welcome-step input {width:100%;min-width:0;padding:10px;border:1px solid #647b8c;border-radius:6px;background:#101b26;color:var(--ink);}
+.welcome-actions {display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:16px;flex-wrap:wrap;}
+.welcome-actions button,.welcome-actions a {font-size:13px;background:#293747;border:1px solid #566a7c;color:var(--ink);border-radius:6px;padding:10px 12px;text-decoration:none;}
+.welcome-actions .primary {background:#236a94;border-color:#4486ad;font-weight:700;}
+.welcome-actions button:disabled {opacity:.55;cursor:wait;}
+.welcome-workspace-list {max-height:330px;overflow:auto;display:grid;gap:8px;margin-top:13px;}
+.welcome-workspace-link {display:block;text-decoration:none;color:var(--ink);background:#243444;border:1px solid #4c6376;border-radius:7px;padding:11px 13px;}
+.welcome-workspace-link:hover {border-color:#8ac1d5;}
+.welcome-workspace-link span {display:block;font-size:12px;color:var(--muted);margin-top:5px;}
+.welcome-notice {border-left:4px solid #b88e52;background:#342e2a;padding:11px;}
+.handoff-options {display:grid;gap:8px;}.handoff-options article {border:1px solid var(--border);border-radius:8px;padding:12px;}.handoff-options p {margin:0;}
+.welcome-error {color:#ffd1c8;border:1px solid #aa6059;padding:10px;border-radius:7px;}
+.welcome-foot {display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--border);margin-top:20px;padding-top:13px;font-size:11px;color:var(--muted);}
+.welcome-foot a {color:#a6d7f3;}
+@media (max-width:520px) {.welcome-content {padding:18px;}.welcome-shell-grid {grid-template-columns:1fr;}.welcome-shell-grid aside {display:none;}.welcome-foot {flex-direction:column;align-items:flex-start;}}
+#welcomeChoices[hidden] {display:none !important;}

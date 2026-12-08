@@ -754,7 +754,13 @@ def create_app(
         return Response(static_asset(asset).read_bytes(), mimetype=mime)
 
     @app.get("/")
+    def welcome_home():
+        """Always enter PAH through the context chooser, not saved host UI state."""
+        return render_template("welcome.html")
+
+    @app.get("/host")
     def index():
+        """Preserve the full legacy host surface as an explicit, reachable tool."""
         return render_template("index.html")
 
     @app.get("/launcher")

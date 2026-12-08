@@ -85,8 +85,8 @@ def main() -> None:
                 raise SystemExit(response.get_json().get("error", "Could not open project"))
 
     if not args.no_browser:
-        # Always open the main PAH surface on direct startup. The launcher remains
-        # available through its route/UI, but it is not the default browser landing page.
+        # Open the required welcome chooser on every direct PAH process launch.
+        # The full host workbench remains explicitly available at /host.
         landing_path = "/"
         Timer(0.7, lambda: webbrowser.open(f"http://{args.host}:{selected_port}{landing_path}")).start()
     print(
