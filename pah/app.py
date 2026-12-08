@@ -15,6 +15,7 @@ from .core.filesystem import FileConflictError, FileSystemError, FileSystemServi
 from .core.git import GitError, LocalGitService
 from .core.terminal import TerminalError, TerminalManager
 from .core.workspace import WorkspaceError, WorkspaceManager
+from .workspace_artifacts import published_artifacts_for_workspace
 from .component_versions import ComponentVersionError, ComponentVersionManager
 from .full_tools import FullToolManager
 from .jobs import JobMonitorAggregator
@@ -1491,6 +1492,27 @@ def create_app(
         return jsonify({
             "ok": True, "workspace": snapshot,
             "instances": instances, "host_instance_id": instance_runtime.instance_id,
+        })
+
+    @app.get("/api/research-workspaces/<workspace_id>/published-artifacts")
+    def research_workspace_published_artifacts(workspace_id: str):
+        """Read-only published evidence for this exact workspace in this host.
+
+        Does not activate a workspace or treat legacy/unspecified project paths
+        as first-class project bindings. No producer files are opened.
+        """
+        snapshot = workspaces.workspace_snapshot(workspace_id)
+        if not snapshot:
+            return error_response(WorkspaceError(f"Unknown research workspace: {workspace_id}"), 404)
+        artifacts = published_artifacts_for_workspace(
+            lab_artifacts.all(), workspace_id=snapshot["id"],
+            host_instance_id=instance_runtime.instance_id,
+        )
+        return jsonify({
+            "ok": True, "workspace_id": snapshot["id"],
+            "host_instance_id": instance_runtime.instance_id,
+            "artifacts": artifacts, "count": len(artifacts),
+            "scope": "explicitly published in this workspace and PAH host",
         })
 
     @app.post("/api/research-workspaces/<workspace_id>/projects")

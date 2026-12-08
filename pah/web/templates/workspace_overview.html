@@ -51,6 +51,11 @@
       <div id="workspaceInstances">Loading this host's workspace instances…</div>
       <p class="note">Other PAH hosts may run additional instances; their state is not inferred here.</p>
     </details>
+    <details class="panel" id="workspaceArtifactsPanel" data-workspace-id="{{ workspace.id }}">
+      <summary>Published artifacts · this workspace and PAH host</summary>
+      <div id="workspaceArtifacts" role="status" aria-live="polite">Open to inspect explicitly published artifacts.</div>
+      <p class="note">Only artifacts with recorded publication ownership appear here. Legacy or unassigned evidence is not inferred from matching source paths. This list does not transfer or open artifact files.</p>
+    </details>
     <details class="panel">
       <summary>Legacy resource bindings</summary>
       <dl>

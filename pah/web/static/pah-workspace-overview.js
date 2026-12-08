@@ -56,6 +56,47 @@
       }
     } catch (error) { holder.textContent = error.message; }
   }
+  // Read-only artifact navigation uses the workspace ID from this page, not
+  // the host-global selected workspace or a free-form project path.
+  const artifactPanel = document.getElementById('workspaceArtifactsPanel');
+  const artifactHolder = document.getElementById('workspaceArtifacts');
+  let artifactLoaded = false;
+  async function loadArtifacts() {
+    if (artifactLoaded || !artifactPanel || !artifactHolder) return;
+    artifactHolder.textContent = 'Loading published artifacts…';
+    try {
+      const workspace = encodeURIComponent(artifactPanel.dataset.workspaceId);
+      const response = await fetch(`/api/research-workspaces/${workspace}/published-artifacts`);
+      if (!response.ok) throw new Error(`Could not load published artifacts (${response.status})`);
+      const data = await response.json();
+      artifactHolder.replaceChildren();
+      if (!data.artifacts?.length) {
+        artifactHolder.textContent = 'No explicitly published artifacts for this workspace in this PAH host.';
+        artifactLoaded = true;
+        return;
+      }
+      const count = document.createElement('p');
+      count.className = 'note';
+      count.textContent = `${data.count} published artifact${data.count === 1 ? '' : 's'}`;
+      artifactHolder.appendChild(count);
+      for (const artifact of data.artifacts) {
+        const row = document.createElement('article');
+        row.className = 'workspace-artifact';
+        const heading = document.createElement('strong');
+        heading.textContent = `${artifact.kind} · ${artifact.producer_module}`;
+        const identity = document.createElement('p');
+        identity.textContent = `Artifact: ${artifact.artifact_id} · Producer project: ${artifact.host_project_id}`;
+        const meta = document.createElement('p');
+        meta.textContent = `Instance: ${artifact.module_instance_id} · Validation: ${artifact.validation_state} · Created: ${artifact.created_at || 'Not recorded'}`;
+        row.append(heading, identity, meta);
+        artifactHolder.appendChild(row);
+      }
+      artifactLoaded = true;
+    } catch (error) { artifactHolder.textContent = error.message; }
+  }
+  if (artifactPanel) {
+    artifactPanel.addEventListener('toggle', () => { if (artifactPanel.open) loadArtifacts(); });
+  }
   loadRoots();
   loadInstances();
 })();
