@@ -16,6 +16,7 @@ from .core.git import GitError, LocalGitService
 from .core.terminal import TerminalError, TerminalManager
 from .core.workspace import WorkspaceError, WorkspaceManager
 from .workspace_artifacts import published_artifacts_for_workspace
+from .workspace_activity import instance_activity_for_workspace
 from .component_versions import ComponentVersionError, ComponentVersionManager
 from .full_tools import FullToolManager
 from .jobs import JobMonitorAggregator
@@ -1493,6 +1494,33 @@ def create_app(
             "ok": True, "workspace": snapshot,
             "instances": instances, "host_instance_id": instance_runtime.instance_id,
         })
+
+    @app.get("/api/research-workspaces/<workspace_id>/instance-activity")
+    def research_workspace_instance_activity(workspace_id: str):
+        """Read-only activity from this host's explicitly workspace-bound children.
+
+        Legacy module-wide readers and global host jobs cannot be attributed
+        to this workspace; they remain available in the original Job Monitor.
+        Never switch active context or read producer-private databases.
+        """
+        snapshot = workspaces.workspace_snapshot(workspace_id)
+        if not snapshot:
+            return error_response(WorkspaceError(f"Unknown research workspace: {workspace_id}"), 404)
+        job_observer._safe(job_observer.attach_runtime_readers, runtime_registry, job_monitor)
+        routes = []
+        for identity in runtime_registry.instances():
+            try:
+                routes.append(runtime_registry.route_instance(identity))
+            except (ModuleInstanceNotFound, ModuleInstanceConflict):
+                continue
+        result = instance_activity_for_workspace(
+            routes, job_monitor.readers_snapshot(),
+            workspace_id=snapshot["id"], host_instance_id=instance_runtime.instance_id,
+        )
+        response = jsonify({"ok": True, "workspace_id": snapshot["id"],
+                            "host_instance_id": instance_runtime.instance_id, **result})
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/research-workspaces/<workspace_id>/published-artifacts")
     def research_workspace_published_artifacts(workspace_id: str):

@@ -46,10 +46,13 @@
         {% for module in workspace.enabled_modules %}<li>{{ module }}</li>{% else %}<li>No applications enabled</li>{% endfor %}
       </ul>
     </details>
-    <details class="panel" id="workspaceInstancesPanel">
-      <summary>Application instances in this PAH host</summary>
-      <div id="workspaceInstances">Loading this host's workspace instances…</div>
-      <p class="note">Other PAH hosts may run additional instances; their state is not inferred here.</p>
+    <details class="panel" id="workspaceInstancesPanel" data-workspace-id="{{ workspace.id }}">
+      <summary>Application instances and jobs · this workspace and PAH host</summary>
+      <div class="workspace-panel-actions">
+        <button id="workspaceActivityRefresh" type="button">Refresh activity</button>
+      </div>
+      <div id="workspaceInstances" role="status" aria-live="polite">Open to inspect registered application instances and their explicitly associated jobs.</div>
+      <p class="note">Only registered instances belonging to this workspace and host appear here. Instance-addressed job readers may be unavailable; unscoped jobs remain in the host Job Monitor. An instance's project path is not a first-class project assignment. Other PAH hosts are not inferred.</p>
     </details>
     <details class="panel" id="workspaceArtifactsPanel" data-workspace-id="{{ workspace.id }}">
       <summary>Published artifacts · this workspace and PAH host</summary>

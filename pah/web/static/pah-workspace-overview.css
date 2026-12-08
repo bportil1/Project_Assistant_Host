@@ -29,3 +29,11 @@ summary {cursor:pointer; font-weight:650}
 .workspace-artifact {border-top:1px solid #dce5ec; padding:.7rem 0; overflow-wrap:anywhere}
 .workspace-artifact p {margin:.2rem 0; font-size:.87rem; color:#456074}
 .workspace-artifact strong {font-size:.95rem}
+
+/* UI-07: one collapsible, workspace-scoped instance and job activity panel. */
+.workspace-panel-actions {display:flex; justify-content:flex-end; margin:.7rem 0}
+.workspace-panel-actions button {padding:.45rem .7rem; background:#fff; border:1px solid #9eb2c3; color:#163049; border-radius:.35rem; cursor:pointer}
+.workspace-panel-actions button:disabled {opacity:.6; cursor:wait}
+.workspace-activity {border-top:1px solid #dce5ec; padding:.7rem 0; overflow-wrap:anywhere}
+.workspace-activity p {margin:.2rem 0; color:#456074; font-size:.88rem}
+.workspace-activity-job {padding-left:.8rem; border-left:3px solid #b9d7e5}

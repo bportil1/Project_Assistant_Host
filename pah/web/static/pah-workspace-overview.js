@@ -36,26 +36,58 @@
       window.location.reload();
     } catch (error) { status.textContent = error.message; }
   });
-  async function loadInstances() {
-    const holder = document.getElementById('workspaceInstances');
+  // UI-07: instance and job activity can only be attributed through the
+  // recorded workspace/host instance and an exact instance-addressed reader.
+  // Do not query global /api/jobs here: it may contain jobs with no proof of
+  // membership in the workspace shown on this page.
+  const instancesPanel = document.getElementById('workspaceInstancesPanel');
+  const instancesHolder = document.getElementById('workspaceInstances');
+  const activityRefresh = document.getElementById('workspaceActivityRefresh');
+  let activityBusy = false;
+  async function loadActivity() {
+    if (!instancesPanel || !instancesHolder || activityBusy) return;
+    activityBusy = true;
+    instancesHolder.textContent = 'Loading workspace instance activity…';
+    if (activityRefresh) activityRefresh.disabled = true;
     try {
-      const workspace = encodeURIComponent(form.dataset.workspaceId);
-      const response = await fetch(`/api/research-workspaces/${workspace}`);
-      if (!response.ok) throw new Error(`Could not inspect instances (${response.status})`);
+      const workspace = encodeURIComponent(instancesPanel.dataset.workspaceId);
+      const response = await fetch(`/api/research-workspaces/${workspace}/instance-activity`, {cache: 'no-store'});
+      if (!response.ok) throw new Error(`Could not load workspace activity (${response.status})`);
       const data = await response.json();
-      holder.replaceChildren();
+      instancesHolder.replaceChildren();
       if (!data.instances?.length) {
-        holder.textContent = 'No running application instances from this host for this workspace.';
+        instancesHolder.textContent = 'No registered application instances in this workspace and PAH host.';
         return;
       }
+      const summary = document.createElement('p');
+      summary.className = 'note';
+      summary.textContent = `${data.instance_count} instance${data.instance_count === 1 ? '' : 's'} · ${data.monitored_instances} with instance-addressed monitoring · ${data.job_count} recorded job${data.job_count === 1 ? '' : 's'}`;
+      instancesHolder.appendChild(summary);
       for (const instance of data.instances) {
-        const row = document.createElement('p');
-        // Use textContent; instance metadata must never be treated as HTML.
-        row.textContent = `${instance.module_id} · ${instance.module_instance_id} · Project path: ${instance.host_project_id || 'Not specified'}`;
-        holder.appendChild(row);
+        const item = document.createElement('article');
+        item.className = 'workspace-activity';
+        const name = document.createElement('strong');
+        name.textContent = `${instance.module_id} · ${instance.module_instance_id}`;
+        const context = document.createElement('p');
+        context.textContent = `Lifecycle: ${instance.lifecycle} · Project path (legacy context): ${instance.host_project_id || 'Not specified'}`;
+        const monitor = document.createElement('p');
+        monitor.textContent = `Instance job monitoring: ${instance.monitoring === 'attached' ? 'Available' : instance.monitoring === 'unavailable' ? 'Unavailable' : 'Not attached'}`;
+        item.append(name, context, monitor);
+        for (const job of instance.jobs || []) {
+          const record = document.createElement('p');
+          record.className = 'workspace-activity-job';
+          record.textContent = `${job.label} · ${job.state} · Last observation: ${job.observation_status}`;
+          item.appendChild(record);
+        }
+        instancesHolder.appendChild(item);
       }
-    } catch (error) { holder.textContent = error.message; }
+    } catch (error) { instancesHolder.textContent = error.message; }
+    finally { activityBusy = false; if (activityRefresh) activityRefresh.disabled = false; }
   }
+  if (instancesPanel) {
+    instancesPanel.addEventListener('toggle', () => { if (instancesPanel.open) loadActivity(); });
+  }
+  if (activityRefresh) activityRefresh.addEventListener('click', loadActivity);
   // Read-only artifact navigation uses the workspace ID from this page, not
   // the host-global selected workspace or a free-form project path.
   const artifactPanel = document.getElementById('workspaceArtifactsPanel');
@@ -98,5 +130,4 @@
     artifactPanel.addEventListener('toggle', () => { if (artifactPanel.open) loadArtifacts(); });
   }
   loadRoots();
-  loadInstances();
 })();
