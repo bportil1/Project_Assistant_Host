@@ -211,6 +211,10 @@ class RuntimeRegistry:
                 raise ModuleInstanceConflict("Explicit host project differs from the launch context")
             kwargs.setdefault("workspace_id", context.workspace_id)
             kwargs.setdefault("host_project_id", context.host_project_id)
+            if "workspace_project_id" in kwargs and kwargs["workspace_project_id"] != context.workspace_project_id:
+                raise ModuleInstanceConflict("Explicit project differs from the launch context")
+            if context.workspace_project_id is not None:
+                kwargs.setdefault("workspace_project_id", context.workspace_project_id)
             default_id = self._instance_runtime._default_module_instance_id(module)
             selected = context.module_instance_id
             if selected and selected != default_id:
@@ -253,6 +257,7 @@ class RuntimeRegistry:
             "pid": record.get("pid"),
             "workspace_id": meta.get("workspace_id"),
             "host_project_id": meta.get("host_project_id"),
+            "workspace_project_id": meta.get("workspace_project_id"),
             "presentation": meta.get("presentation"),
             "host": meta.get("host"),
             "port": meta.get("port"),

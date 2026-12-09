@@ -38,17 +38,25 @@
           <ul class="workspace-app-instances">
             {% for instance in module.instances %}
             <li><span class="mono">{{ instance.id }}</span> · {{ instance.lifecycle }}
+              {% if instance.project_id %}<span>Project association: {{ instance.project_id }}</span>{% endif %}
               {% if instance.project_path %}<span class="path">Recorded project context: {{ instance.project_path }}</span>{% endif %}
               {% if instance.openable %}<a href="{{ url_for('workspace_open_registered_instance', workspace_id=workspace.id, instance_id=instance.id) }}" target="_blank" rel="noopener">Open existing instance</a>{% else %}<span class="note">No managed local browser target</span>{% endif %}
             </li>
             {% endfor %}
           </ul>
           {% else %}<p class="note">No registered instances in this workspace and host.</p>{% endif %}
+          {% if module.module_id in launch_modules %}
+          <form class="workspace-project-launch" data-module-id="{{ module.module_id }}">
+            <label>Launch for project <select name="project_id" required><option value="">Select a project…</option>{% for project in workspace.projects if project.available %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
+            <button type="submit">Launch new instance</button>
+            <p role="status" class="launch-status"></p>
+          </form>
+          {% endif %}
           {% if module.capabilities %}<details><summary>Capabilities</summary><ul>{% for capability in module.capabilities %}<li>{{ capability }}</li>{% endfor %}</ul></details>{% endif %}
         </article>
         {% else %}<p>No installed applications enabled for this workspace.</p>{% endfor %}
       </div>
-      <p class="note">Catalog and instance registration snapshot at page load, not a health or process-liveness check. For new launches and detailed readiness, open host tools and explicitly select the intended context there. This page does not change that selection.</p>
+      <p class="note">Catalog and instance registration snapshot at page load, not a health or process-liveness check. Project launch is available for audited independent adapters. For other launches and detailed readiness, use host tools with an explicitly selected context. This page does not change that selection.</p>
       <a href="/host" target="_blank" rel="noopener">Open PAH Host Tools (host-wide context)</a>
     </section>
     <section class="panel workspace-session" id="workspaceSessionPanel" data-workspace-id="{{ workspace.id }}" data-host-id="{{ host_id }}">
@@ -113,7 +121,7 @@
         <button id="workspaceActivityRefresh" type="button">Refresh activity</button>
       </div>
       <div id="workspaceInstances" role="status" aria-live="polite">Open to inspect registered application instances and their explicitly associated jobs.</div>
-      <p class="note">These records are not proven members of the current interactive session. Only registered instances belonging to this workspace and host appear here. Active states are producer reports, not guaranteed process liveness or current browser-session membership. Completed and unresolved records are collapsed separately. Unscoped jobs remain in the host-wide monitor. An instance's project path is not a first-class project assignment.</p>
+      <p class="note">These records are not proven members of the current interactive session. Only registered instances belonging to this workspace and host appear here. Active states are producer reports, not guaranteed process liveness or current browser-session membership. Completed and unresolved records are collapsed separately. Unscoped jobs remain in the host-wide monitor. Older instance paths are not inferred to be first-class project assignments. New explicit project launches record the association separately.</p>
     </details>
     <details class="panel" id="workspaceArtifactsPanel" data-disclosure="artifacts" data-workspace-id="{{ workspace.id }}">
       <summary>Published artifacts · this workspace and PAH host <span class="workspace-count" id="workspaceArtifactCount">{{ artifact_count }} published</span></summary>

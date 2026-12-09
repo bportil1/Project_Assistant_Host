@@ -17,6 +17,40 @@
       });
     }
   }
+  function updateProjectLaunchChoices(projects) {
+    for (const select of document.querySelectorAll('.workspace-project-launch select')) {
+      const previous = select.value;
+      select.replaceChildren(new Option('Select a project…', ''));
+      for (const project of projects) if (project.available) select.add(new Option(project.name, project.id));
+      select.value = previous;
+    }
+  }
+  for (const launch of document.querySelectorAll('.workspace-project-launch')) {
+    launch.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = launch.querySelector('button');
+      if (button.disabled) return;
+      const status = launch.querySelector('.launch-status');
+      const project = launch.elements.namedItem('project_id').value;
+      if (!project || !home) return;
+      button.disabled = true;
+      status.textContent = 'Requesting independent instance…';
+      try {
+        const path = [home.dataset.workspaceId, project, launch.dataset.moduleId].map(encodeURIComponent);
+        const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/modules/${path[2]}/instances`, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+        const data = await response.json();
+        const instance = data.instance;
+        if (!response.ok || !data.ok) throw new Error(data.error || 'Launch failed');
+        if (instance?.workspace_id !== home.dataset.workspaceId || instance?.owner_instance_id !== home.dataset.hostId || instance?.workspace_project_id !== project || instance?.module_id !== launch.dataset.moduleId || !instance?.module_instance_id) throw new Error('Unconfirmed instance registration');
+        status.textContent = 'Instance registered; browser readiness not verified. ';
+        const link = document.createElement('a');
+        link.href = `/workspaces/${path[0]}/instances/${encodeURIComponent(instance.module_instance_id)}/open`;
+        link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open registered instance';
+        status.append(link);
+      } catch (error) { status.textContent = `${error.message}. Check registered activity before retrying.`; }
+      finally { button.disabled = false; }
+    });
+  }
   const form = document.getElementById('addProjectForm');
   if (!form) return;
   const roots = form.elements.namedItem('root_id');
@@ -72,6 +106,7 @@
         }
       }
       if (count) count.textContent = `${data.workspace.projects.length} associated`;
+      updateProjectLaunchChoices(data.workspace.projects);
       form.reset();
       status.dataset.result = 'success';
       status.textContent = 'Project associated. Current interactive session unchanged.';
@@ -118,7 +153,7 @@
         const name = document.createElement('strong');
         name.textContent = `${instance.module_id} · ${instance.module_instance_id}`;
         const context = document.createElement('p');
-        context.textContent = `Lifecycle: ${instance.lifecycle} · Project path (legacy context): ${instance.host_project_id || 'Not specified'}`;
+        context.textContent = `Lifecycle: ${instance.lifecycle} · Project association: ${instance.workspace_project_id || 'Not recorded'} · Project path: ${instance.host_project_id || 'Not specified'}`;
         const monitor = document.createElement('p');
         monitor.textContent = `Instance job monitoring: ${instance.monitoring === 'attached' ? 'Available' : instance.monitoring === 'unavailable' ? 'Unavailable' : 'Not attached'}`;
         item.append(name, context, monitor);

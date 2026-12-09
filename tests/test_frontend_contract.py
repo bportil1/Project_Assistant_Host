@@ -38,7 +38,7 @@ def test_pah05_routes_are_present():
 def test_pah06_full_tool_modes_exist_and_are_wired():
     html = (ROOT / "pah" / "web" / "templates" / "index.html").read_text(encoding="utf-8")
     js = (ROOT / "pah" / "web" / "static" / "pah.js").read_text(encoding="utf-8")
-    for mode in ["workspace", "documents", "references"]:
+    for mode in ["uca", "documents", "references"]:
         assert f'data-mode="{mode}"' in html
     assert 'id="labsMenuToggle"' in html
     assert 'data-mode="analysis"' not in html
@@ -116,11 +116,17 @@ def test_pah071_visual_identity_stylesheets_are_loaded_after_legacy_css():
 
 
 def test_pah071_standalone_modules_load_shared_visual_identity():
-    analyzer_app = (ROOT / "modules" / "code_analyzer" / "code_analyzer" / "web" / "app.py").read_text(encoding="utf-8")
-    analyzer_html = (ROOT / "modules" / "code_analyzer" / "code_analyzer" / "web" / "templates" / "report.html").read_text(encoding="utf-8")
-    documents_html = (ROOT / "modules" / "tech_documents" / "tech_documents" / "web" / "templates" / "index.html").read_text(encoding="utf-8")
-    references_html = (ROOT / "modules" / "reference_manager" / "reference_manager" / "web" / "static" / "index.html").read_text(encoding="utf-8")
-    research_search_html = (ROOT / "modules" / "reference_manager" / "modules" / "paper_searcher" / "paper_searcher" / "web" / "static" / "index.html").read_text(encoding="utf-8")
+    import pytest
+    import os
+    cluster = Path(os.environ.get("PAH_TEST_CLUSTER", ROOT.parent))
+    paths = [cluster / "Code_Repository_Cataloguer" / "code_analyzer/web/app.py",
+             cluster / "Code_Repository_Cataloguer" / "code_analyzer/web/templates/report.html",
+             cluster / "Research_Document_Workbench" / "tech_documents/web/templates/index.html",
+             cluster / "Research_Paper_Repository_Manager" / "reference_manager/web/static/index.html",
+             cluster / "paper_searcher" / "paper_searcher/web/static/index.html"]
+    if not all(path.is_file() for path in paths):
+        pytest.skip("Standalone visual-identity source set unavailable; cross-repository acceptance pending")
+    analyzer_app, analyzer_html, documents_html, references_html, research_search_html = [path.read_text(encoding="utf-8") for path in paths]
 
     assert '"pah-module-theme.css"' in analyzer_app
     assert '"pah-compat.css"' in analyzer_app
@@ -212,8 +218,8 @@ def test_pah082_generic_window_surface_controller_replaces_tool_specific_detach_
     ]:
         assert contract in js
 
-    assert "if (name === 'workspace')" in js
-    assert "await setMode('workspace');" in js
+    assert "if (name === 'workspace' || name === 'uca')" in js
+    assert "await setMode('uca');" in js
 
     for legacy in [
         "detachedWindows",
@@ -322,9 +328,17 @@ def test_pah084_research_search_is_optional_companion_surface_under_references()
 
 def test_pah084_research_search_uses_existing_reference_manager_launch_contract():
     full_tools = (ROOT / "pah" / "full_tools.py").read_text(encoding="utf-8")
-    reference_route = (
-        ROOT / "modules" / "reference_manager" / "reference_manager" / "web" / "routes" / "research_search_routes.py"
-    ).read_text(encoding="utf-8")
+    # The host must retain the owner launch endpoint even when the standalone
+    # Reference Manager source is unavailable for cross-repository inspection.
+    assert 'self._servers["references"].url.rstrip("/") + "/api/research-search/launch"' in full_tools
+    assert 'modules" / "paper_searcher"' in full_tools
+    import pytest
+    import os
+    cluster = Path(os.environ.get("PAH_TEST_CLUSTER", ROOT.parent))
+    route_path = cluster / "Research_Paper_Repository_Manager/reference_manager/web/routes/research_search_routes.py"
+    if not route_path.is_file():
+        pytest.skip("Standalone Reference Manager source unavailable")
+    reference_route = route_path.read_text(encoding="utf-8")
 
     assert '/api/research-search/launch' in reference_route
     assert 'self._servers["references"].url.rstrip("/") + "/api/research-search/launch"' in full_tools

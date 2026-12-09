@@ -33,6 +33,8 @@ class ModuleContext:
     theme: Mapping[str, str] = field(default_factory=dict)
     runtime: Mapping[str, Any] = field(default_factory=dict)
 
+    workspace_project_id: str | None = None
+
     def __post_init__(self) -> None:
         for name in ("project_root", "working_root", "results_root"):
             raw = getattr(self, name)
@@ -49,7 +51,7 @@ class ModuleContext:
         if self.workspace_name is not None:
             object.__setattr__(self, "workspace_name", str(self.workspace_name).strip() or None)
         for name in ("host_project_id", "module_id", "module_instance_id",
-                     "module_local_project_id", "context_token"):
+                     "module_local_project_id", "context_token", "workspace_project_id"):
             value = getattr(self, name)
             if value is not None:
                 object.__setattr__(self, name, str(value).strip() or None)
@@ -110,6 +112,7 @@ class ModuleContext:
             "workspace_id": self.workspace_id,
             "workspace_name": self.workspace_name,
             "host_project_id": self.host_project_id,
+            "workspace_project_id": self.workspace_project_id,
             "module_id": self.module_id,
             "module_instance_id": self.module_instance_id,
             "module_local_project_id": self.module_local_project_id,

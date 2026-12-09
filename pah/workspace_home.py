@@ -58,7 +58,7 @@ def workspace_home_inventory(workspace, manifests, routes, *, host_id, adapter_i
             missing.append(entry)
             continue
         instances = [{"id": r["module_instance_id"], "lifecycle": r.get("lifecycle") or "unreported",
-                      "project_path": r.get("host_project_id"), "openable": local_instance_url(r) is not None}
+                      "project_id": r.get("workspace_project_id"), "project_path": r.get("host_project_id"), "openable": local_instance_url(r) is not None}
                      for r in scoped if r.get("module_id") == entry["module_id"]]
         applications.append({**entry, "adapter_registered": entry["module_id"] in adapter_ids,
                              "instances": instances})

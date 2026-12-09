@@ -123,6 +123,7 @@ class ModuleProcessLauncher:
         ui_path: str | None = None,
         workspace_id: str | None = None,
         host_project_id: str | None = None,
+        workspace_project_id: str | None = None,
     ) -> dict[str, Any]:
         """Start a fresh process; never reuse/rebind another running instance.
 
@@ -191,6 +192,9 @@ class ModuleProcessLauncher:
             # Do not inherit a stale binding from the parent PAH process.
             environment.pop("PAH_WORKSPACE_ID", None)
             environment.pop("PAH_HOST_PROJECT_ID", None)
+            environment.pop("PAH_WORKSPACE_PROJECT_ID", None)
+            if workspace_project_id is not None:
+                environment["PAH_WORKSPACE_PROJECT_ID"] = str(workspace_project_id)
             if workspace_id is not None:
                 environment["PAH_WORKSPACE_ID"] = str(workspace_id)
             if host_project_id is not None:
@@ -232,6 +236,7 @@ class ModuleProcessLauncher:
                         ),
                         "workspace_id": workspace_id,
                         "host_project_id": host_project_id,
+                        "workspace_project_id": workspace_project_id,
                         "lifecycle": "spawned",
                     },
                 )

@@ -17,6 +17,7 @@ from .core.terminal import TerminalError, TerminalManager
 from .core.workspace import WorkspaceError, WorkspaceManager
 from .workspace_artifacts import published_artifacts_for_workspace
 from .workspace_activity import instance_activity_for_workspace
+from .workspace_launch import PROJECT_LAUNCH_MODULES, project_launch_context
 from .workspace_home import workspace_home_inventory, scoped_instance, local_instance_url
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager
@@ -1511,7 +1512,35 @@ def create_app(
             lab_artifacts.all(), workspace_id=snapshot["id"], host_instance_id=host_id,
         ))
         return render_template("workspace_overview.html", workspace=snapshot, home=home,
-                               artifact_count=artifact_count, host_id=host_id)
+                               artifact_count=artifact_count, host_id=host_id,
+                               launch_modules=[m for m in PROJECT_LAUNCH_MODULES if runtime_registry.can_launch_instance(m)])
+
+    @app.post("/api/research-workspaces/<workspace_id>/projects/<project_id>/modules/<module_id>/instances")
+    def workspace_launch_project_instance(workspace_id: str, project_id: str, module_id: str):
+        if request.get_data() and request.get_json(silent=True) != {}:
+            return error_response(WorkspaceError("Project launch accepts identity only"), 400)
+        # Reload the persisted catalog before resolving an explicitly named
+        # workspace; this does not activate or select that workspace.
+        workspaces.catalog_snapshot()
+        snapshot = workspaces.workspace_snapshot(workspace_id)
+        if not snapshot:
+            abort(404)
+        if module_registry.get(module_id) is None or not runtime_registry.can_launch_instance(module_id):
+            return error_response(RuntimeRegistryError("No installed independent application runtime"), 409)
+        try:
+            context = project_launch_context(snapshot, project_id, module_id, runtime={
+                "instance_id": instance_runtime.instance_id,
+                "runtime_dir": str(instance_runtime.runtime_dir),
+                "state_dir": str(workspaces.state_dir),
+            })
+        except (WorkspaceError, OSError, ValueError) as exc:
+            return error_response(exc, 400)
+        try:
+            record = runtime_registry.launch_instance(module_id, context=context)
+            route = runtime_registry.route_instance(record["module_instance_id"])
+        except (RuntimeError, ValueError, OSError) as exc:
+            return error_response(exc, 503)
+        return jsonify({"ok": True, "instance": route}), 201
 
     @app.get("/workspaces/<workspace_id>/instances/<instance_id>/open")
     def workspace_open_registered_instance(workspace_id: str, instance_id: str):

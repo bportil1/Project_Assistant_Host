@@ -41,7 +41,8 @@ def instance_activity_for_workspace(
     """Summarize registered instances and explicitly instance-addressed jobs.
 
     Instance ``host_project_id`` is a legacy path/context string, not a proven
-    first-class workspace project ID. This function never infers that mapping.
+    first-class workspace project ID. Only explicitly recorded
+    workspace_project_id is reported as an association.
     """
     instances: list[dict[str, Any]] = []
     job_count = 0
@@ -61,6 +62,7 @@ def instance_activity_for_workspace(
             "module_id": module,
             "module_instance_id": identity,
             "host_project_id": route.get("host_project_id") if isinstance(route.get("host_project_id"), str) else None,
+            "workspace_project_id": route.get("workspace_project_id") if isinstance(route.get("workspace_project_id"), str) else None,
             "lifecycle": str(route.get("lifecycle") or "unreported"),
             "managed_process": route.get("managed_process") is True,
             "openable": local_instance_url(route) is not None,
