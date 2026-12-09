@@ -1,0 +1,685 @@
+{
+  "baseline": "REL-LC-03D reconstructed host",
+  "execution_authorized": false,
+  "historical_owner_evidence": {
+    "current_owner_verified": false,
+    "observations": [
+      {
+        "archive": "PAH_Shared-main(3).zip",
+        "archive_sha256": "34b27eab7d0c679174e65c097e39987ed9baf3d7a5c70c6957e9cfee03cb71d8",
+        "build_requires": [
+          "setuptools>=68"
+        ],
+        "dependencies": [],
+        "entry_points": {},
+        "extras": {},
+        "installed_verified": false,
+        "metadata_path": "PAH_Shared-main/pyproject.toml",
+        "metadata_sha256": "1832b9a94047f4ef7005f8d1c3541ba1286be128e0070783901702ce60b3b2d7",
+        "name": "pah-shared",
+        "requires_python": ">=3.10",
+        "revision_verified": false,
+        "version": "0.4.0"
+      },
+      {
+        "archive": "pyPIQUE-main(8).zip",
+        "archive_sha256": "f01e56d1c126a2aa30efd60710dee40c1e4c205fec59d030924b60df5dd59cf9",
+        "build_requires": [
+          "setuptools"
+        ],
+        "dependencies": [],
+        "entry_points": {
+          "pah.modules": {
+            "pypique": "pique_py.integrations.pah:MODULE_MANIFEST"
+          },
+          "pah.runtimes": {
+            "pypique": "pique_py.integrations.pah:pah_runtime_adapter"
+          }
+        },
+        "extras": {
+          "bandit": [
+            "bandit>=1.7.3"
+          ],
+          "full": [
+            "bandit>=1.7.3",
+            "Flask>=3.0",
+            "pah-shared>=0.4,<0.5"
+          ],
+          "semgrep": [
+            "semgrep>=1.0"
+          ],
+          "semgrep-java": [
+            "semgrep>=1.0"
+          ],
+          "visual": [
+            "Flask>=3.0",
+            "pah-shared>=0.4,<0.5"
+          ]
+        },
+        "installed_verified": false,
+        "metadata_path": "pyPIQUE-main/pyproject.toml",
+        "metadata_sha256": "1e4215ae000b9055ffe43536bdc74c7be8e97de96221ac147a637fca06a68b34",
+        "name": "pyPIQUE",
+        "requires_python": ">=3.10",
+        "revision_verified": false,
+        "version": "0.4.0"
+      },
+      {
+        "archive": "Code_Repository_Cataloguer-main(5).zip",
+        "archive_sha256": "5b9d6a21c8a12e48c47f75af1feecf76831748038481d03ce8aa62c36602ef06",
+        "build_requires": [
+          "setuptools>=68"
+        ],
+        "dependencies": [
+          "numpy>=1.24,<3.0"
+        ],
+        "entry_points": {
+          "pah.runtimes": {
+            "code_analyzer": "code_analyzer.integrations.pah:create_runtime_adapter"
+          }
+        },
+        "extras": {
+          "dev": [
+            "pytest>=8"
+          ],
+          "web": [
+            "Flask>=3.0,<4.0",
+            "pah-shared>=0.4,<0.5"
+          ]
+        },
+        "installed_verified": false,
+        "metadata_path": "Code_Repository_Cataloguer-main/pyproject.toml",
+        "metadata_sha256": "7461e6b39ef6b08e62b1bd317cdad4adc4454347d0b00d69854565d7a6ab1053",
+        "name": "code-repository-cataloguer",
+        "requires_python": ">=3.10",
+        "revision_verified": false,
+        "version": "0.1.0"
+      },
+      {
+        "archive": "HSQA_DBN-refactor(12).zip",
+        "archive_sha256": "e15ae8e325dcf9a975582a9202f87852dbe3681850e69d08ec66a8302e51d540",
+        "build_requires": [
+          "setuptools>=68",
+          "wheel"
+        ],
+        "dependencies": [
+          "numpy",
+          "pandas",
+          "scipy",
+          "scikit-learn",
+          "torch",
+          "geomloss"
+        ],
+        "entry_points": {
+          "pah.modules": {
+            "hsqa_dbn": "hsqa_dbn.integrations.pah:MODULE_MANIFEST"
+          },
+          "pah.runtimes": {
+            "hsqa_dbn": "hsqa_dbn.integrations.pah:pah_runtime_adapter"
+          }
+        },
+        "extras": {
+          "dev": [
+            "pytest"
+          ],
+          "full": [
+            "dash",
+            "plotly",
+            "pytest",
+            "pah-shared>=0.4,<0.5"
+          ],
+          "visual": [
+            "dash",
+            "plotly",
+            "pah-shared>=0.4,<0.5"
+          ]
+        },
+        "installed_verified": false,
+        "metadata_path": "HSQA_DBN-refactor/pyproject.toml",
+        "metadata_sha256": "1b891f437097bb0996f22355a05839e93f625b44b775040782e92b7a7c91bebd",
+        "name": "hsqa-dbn",
+        "requires_python": ">=3.10",
+        "revision_verified": false,
+        "version": "0.1.0"
+      },
+      {
+        "archive": "ML_Lab-main(9).zip",
+        "archive_sha256": "506633e38600ccde4d6a5ea6a7669e32861cfb72c4904884aa9a8570595fbe7e",
+        "build_requires": [
+          "setuptools>=68",
+          "wheel"
+        ],
+        "dependencies": [
+          "numpy>=1.24",
+          "pandas>=2.0",
+          "scikit-learn>=1.3",
+          "joblib>=1.3"
+        ],
+        "entry_points": {
+          "pah.modules": {
+            "ml_lab": "ml_lab.pah_integration:module_manifest"
+          },
+          "pah.runtimes": {
+            "ml_lab": "ml_lab.pah_integration:runtime_adapter"
+          }
+        },
+        "extras": {
+          "energy": [
+            "torch>=2.0"
+          ],
+          "experimental-neural": [
+            "torch>=2.0"
+          ],
+          "flask": [
+            "Flask>=3.0"
+          ],
+          "neural": [
+            "torch>=2.0"
+          ],
+          "test": [
+            "pytest>=7"
+          ],
+          "ui": [
+            "Flask>=3.0",
+            "pah-shared>=0.4,<0.5"
+          ]
+        },
+        "installed_verified": false,
+        "metadata_path": "ML_Lab-main/pyproject.toml",
+        "metadata_sha256": "215ecc64acdd243026909fb56e28002c8656db231e4851b9115445ff0e2594a5",
+        "name": "ml-lab",
+        "requires_python": ">=3.10",
+        "revision_verified": false,
+        "version": "0.32.0"
+      }
+    ],
+    "source": "docs/architecture/rel-lc/REL-LC-01A_SOURCE_EVIDENCE.json",
+    "source_sha256": "4a443de00dd5be1073f9aa75359c56d60bf5231dedc98e83c1627c936dbedd82"
+  },
+  "host_pyproject": {
+    "build-system": {
+      "build-backend": "setuptools.build_meta",
+      "requires": [
+        "setuptools>=68"
+      ]
+    },
+    "project": {
+      "dependencies": [
+        "Flask>=3.0,<4"
+      ],
+      "description": "Local host workspace for modular Python project assistance",
+      "name": "project-assistant-host",
+      "optional-dependencies": {
+        "dev": [
+          "pytest>=8"
+        ],
+        "graph": [
+          "pah-shared>=0.4,<0.5"
+        ]
+      },
+      "requires-python": ">=3.10",
+      "scripts": {
+        "pah": "pah.cli:main"
+      },
+      "version": "0.9.15"
+    },
+    "tool": {
+      "pytest": {
+        "ini_options": {
+          "addopts": "-q",
+          "pythonpath": [
+            "."
+          ],
+          "testpaths": [
+            "tests"
+          ]
+        }
+      },
+      "setuptools": {
+        "package-data": {
+          "pah": [
+            "ecosystem_manifest.json"
+          ]
+        },
+        "packages": {
+          "find": {
+            "include": [
+              "pah*",
+              "pah_jobs*"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "installation_verified": false,
+  "owner_audit_complete": false,
+  "owner_snapshot_requests": [
+    {
+      "component_id": "pah_shared",
+      "current_owner_verified": false,
+      "repository_name": "PAH_Shared",
+      "selected_extra": null
+    },
+    {
+      "component_id": "code_analyzer",
+      "current_owner_verified": false,
+      "repository_name": "Code_Repository_Cataloguer",
+      "selected_extra": "web"
+    },
+    {
+      "component_id": "pypique",
+      "current_owner_verified": false,
+      "repository_name": "pyPIQUE",
+      "selected_extra": "full"
+    },
+    {
+      "component_id": "hsqa_dbn",
+      "current_owner_verified": false,
+      "repository_name": "HSQA_DBN",
+      "selected_extra": "visual"
+    },
+    {
+      "component_id": "ml_lab",
+      "current_owner_verified": false,
+      "repository_name": "ML_Lab",
+      "selected_extra": "ui"
+    },
+    {
+      "component_id": "tech_documents",
+      "current_owner_verified": false,
+      "repository_name": "Research_Document_Workbench",
+      "selected_extra": "web"
+    },
+    {
+      "component_id": "reference_manager",
+      "current_owner_verified": false,
+      "repository_name": "Research_Paper_Repository_Manager",
+      "selected_extra": "web"
+    },
+    {
+      "component_id": "research_search",
+      "current_owner_verified": false,
+      "repository_name": null,
+      "selected_extra": null
+    }
+  ],
+  "schema": "pah-dependency-audit-evidence@1",
+  "source_files": [
+    {
+      "anchors": [
+        {
+          "line": 2,
+          "text": "requires = [\"setuptools>=68\"]"
+        },
+        {
+          "line": 9,
+          "text": "requires-python = \">=3.10\""
+        },
+        {
+          "line": 10,
+          "text": "dependencies = [\"Flask>=3.0,<4\"]"
+        },
+        {
+          "line": 16,
+          "text": "graph = [\"pah-shared>=0.4,<0.5\"]"
+        },
+        {
+          "line": 17,
+          "text": "dev = [\"pytest>=8\"]"
+        }
+      ],
+      "path": "pyproject.toml",
+      "sha256": "8a6721ec523a808c323f9da6acf3e7a01b5c4fd4ff888b6e6000c3472e619542"
+    },
+    {
+      "anchors": [
+        {
+          "line": 1,
+          "text": "Flask>=3.0,<4"
+        }
+      ],
+      "path": "requirements.txt",
+      "sha256": "bf8e22efe0dc59e74cc0e0d7a406ff60071bc0d927bf6e1001a4ade8c958a58d"
+    },
+    {
+      "anchors": [
+        {
+          "line": 1,
+          "text": "-r requirements.txt"
+        },
+        {
+          "line": 2,
+          "text": "pytest>=8"
+        }
+      ],
+      "path": "requirements-dev.txt",
+      "sha256": "d1f7a9a74d4999930cf88eba1fefc834281a91cbd10efb799ba3f72767e9c5b9"
+    },
+    {
+      "anchors": [
+        {
+          "line": 92,
+          "text": "BROWSER_ASSETS = ("
+        },
+        {
+          "line": 134,
+          "text": "SYSTEM_TOOLS = ("
+        },
+        {
+          "line": 122,
+          "text": "key=\"workbench_reveal\","
+        },
+        {
+          "line": 136,
+          "text": "key=\"git\","
+        }
+      ],
+      "path": "pah/components.py",
+      "sha256": "385b3f0bedf319d58ddccd71e0c1a9d38d5cf08746f967c36e80c11b307305d5"
+    },
+    {
+      "anchors": [
+        {
+          "line": 9,
+          "text": "\"required_in_all_profiles\": true,"
+        },
+        {
+          "line": 32,
+          "text": "\"constraint\": \">=0.4,<0.5\","
+        },
+        {
+          "line": 298,
+          "text": "\"owner_contract\": \"host_declaration_unverified\""
+        }
+      ],
+      "path": "pah/ecosystem_manifest.json",
+      "sha256": "d64f172d14cb02956fd2761e1f69523898812846fb95e29f38724e5dfe6c60dc"
+    },
+    {
+      "anchors": [
+        {
+          "line": 213,
+          "text": "def ensure_venv(root: Path, *, python_executable: str = sys.executable) -> Path:"
+        },
+        {
+          "line": 226,
+          "text": "def _editable_install_command(python: Path, spec: str) -> list[str | Path]:"
+        },
+        {
+          "line": 238,
+          "text": "return [python, \"-m\", \"pip\", \"install\", \"--no-build-isolation\", \"-e\", spec]"
+        },
+        {
+          "line": 315,
+          "text": "def ensure_build_tools(root: Path, python: Path) -> None:"
+        },
+        {
+          "line": 334,
+          "text": "command = [python, \"-m\", \"pip\", \"install\", \"--upgrade\", \"pip\", \"setuptools>=68\", \"wheel\"]"
+        },
+        {
+          "line": 344,
+          "text": "def install_python_components(root: Path, python: Path, *,"
+        },
+        {
+          "line": 633,
+          "text": "def _import_status(python: Path, imports: tuple[str, ...], *, root: Path) -> tuple[bool, list[str]]:"
+        },
+        {
+          "line": 687,
+          "text": "def _entry_point_status("
+        },
+        {
+          "line": 1180,
+          "text": "def run_component_tests(root: Path, python: Path) -> dict:"
+        },
+        {
+          "line": 1156,
+          "text": "def ensure_compatibility_test_dependencies(root: Path, python: Path) -> None:"
+        },
+        {
+          "line": 445,
+          "text": "if any(os.environ.get(name) == \"1\" for name in (\"PAH_LOCAL_ONLY\", \"PIP_NO_INDEX\")):"
+        }
+      ],
+      "path": "pah/lifecycle.py",
+      "sha256": "86e3ce3f0ddb927908a59957872908fc430eb9aca180265a441e6b640465a408"
+    },
+    {
+      "anchors": [
+        {
+          "line": 40,
+          "text": "def _git_root(path: Path) -> tuple[str, Path | None, str]:"
+        },
+        {
+          "line": 72,
+          "text": "import tomli as parser  # optional on Python 3.10; no implicit installation"
+        },
+        {
+          "line": 49,
+          "text": "return \"unknown\", None, f\"Git inspection unavailable: {exc}\""
+        }
+      ],
+      "path": "pah/source_classification.py",
+      "sha256": "131e19247920d87eb4091030a9c95720f0b1b56a57e6a539a3204aa514d1ec12"
+    },
+    {
+      "anchors": [
+        {
+          "line": 29,
+          "text": "def declared_constraints(root: Path, *, source_paths: dict[str, Path] | None = None) -> tuple[str, ...]:"
+        },
+        {
+          "line": 61,
+          "text": "for match in _REQUIREMENT.finditer(text):"
+        },
+        {
+          "line": 75,
+          "text": "def satisfies_all(version: str, constraints: tuple[str, ...]) -> bool:"
+        },
+        {
+          "line": 160,
+          "text": "_GRAPH_ASSETS = (\"interactive_graph_view.mjs\", \"interactive_graph_view.css\")"
+        },
+        {
+          "line": 242,
+          "text": "[python, \"-m\", \"pip\", \"install\", \"--no-index\", \"--no-deps\", \"--no-build-isolation\", \"-e\", source],"
+        }
+      ],
+      "path": "pah/shared_bootstrap.py",
+      "sha256": "18868eb89dece655b63a47a720d70d7ff3d466659b05b010449b66c9af23aaa2"
+    },
+    {
+      "anchors": [
+        {
+          "line": 51,
+          "text": "def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = None) -> dict:"
+        },
+        {
+          "line": 20,
+          "text": "def _unavailable_public_graph_assets(python: Path, root: Path) -> tuple[str, ...]:"
+        },
+        {
+          "line": 89,
+          "text": "constraints = shared_bootstrap.declared_constraints(root)"
+        }
+      ],
+      "path": "pah/shared_infrastructure.py",
+      "sha256": "49a1635c5b91d74f8e189b916382bd2b04cbd1a6c4ffc0e65b1ec0ee99f974c1"
+    },
+    {
+      "anchors": [
+        {
+          "line": 359,
+          "text": "def discover_entry_points(self, *, group: str = \"pah.runtimes\", source_root: Path | None = None) -> tuple[Any, ...]:"
+        },
+        {
+          "line": 375,
+          "text": "adapter = self.register(entry_point.load(), replace=True)"
+        },
+        {
+          "line": 169,
+          "text": "def launch_instance(self, module_id: str, *, context: ModuleContext) -> dict[str, Any]:"
+        }
+      ],
+      "path": "pah/runtime.py",
+      "sha256": "fe0d9350f829e2cafc57a29eaaea8068ce99a656f71e1c49d4a268e2d12ec9fa"
+    },
+    {
+      "anchors": [
+        {
+          "line": 142,
+          "text": "registry.discover_entry_points(exclude_module_ids={\"pah_shared\", \"pah-shared\", \"pahshared\"}, source_root=source_root)"
+        }
+      ],
+      "path": "pah/module_catalog.py",
+      "sha256": "abbf406c90dce059ad5ec631e848096c29268f81470ac533ae88ff1592cb70bd"
+    },
+    {
+      "anchors": [
+        {
+          "line": 114,
+          "text": "def launch("
+        },
+        {
+          "line": 56,
+          "text": "self.process_factory = process_factory or subprocess.Popen"
+        }
+      ],
+      "path": "pah/module_processes.py",
+      "sha256": "df61f5fb6436ad0f51ee1724b6f555f670fe14872d96e3a5b7217270298c689d"
+    },
+    {
+      "anchors": [
+        {
+          "line": 29,
+          "text": "def interpreter(self) -> Path:"
+        },
+        {
+          "line": 35,
+          "text": "return Path(sys.executable)"
+        },
+        {
+          "line": 88,
+          "text": "def process_env(self) -> dict[str, str]:"
+        }
+      ],
+      "path": "pah/core/environments.py",
+      "sha256": "a94a0434bc540e3a342859f63e1ae044994d2b41560c738ce8f51efd96aaedad"
+    },
+    {
+      "anchors": [
+        {
+          "line": 46,
+          "text": "module = importlib.import_module(\"code_analyzer\")"
+        }
+      ],
+      "path": "pah/integrations/analyzer.py",
+      "sha256": "6fccfcaa1543255ce8915207c6c68a7a5c23f6e7e85bad625e0395ef4abaccbc"
+    },
+    {
+      "anchors": [
+        {
+          "line": 40,
+          "text": "module = importlib.import_module(\"tech_documents\")"
+        }
+      ],
+      "path": "pah/integrations/documents.py",
+      "sha256": "da44b89b9a71b55d788cc00fd86f2a333dd4c9699126b3991be39edd120537e4"
+    },
+    {
+      "anchors": [
+        {
+          "line": 42,
+          "text": "module = importlib.import_module(\"reference_manager\")"
+        }
+      ],
+      "path": "pah/integrations/references.py",
+      "sha256": "7b614d71c7446092bc45fb8225f24c768d19ccef92924635ceee6dc25c859877"
+    },
+    {
+      "anchors": [
+        {
+          "line": 1425,
+          "text": "from pique_py.source_evidence_locator import project_findings_evidence"
+        },
+        {
+          "line": 2319,
+          "text": "from code_analyzer.language_providers.navigation import build_navigation_snapshot"
+        }
+      ],
+      "path": "pah/app.py",
+      "sha256": "9d1351c45e484f19b6390e2e395299389e239b58bd0183e78b23c79b7bb4b091"
+    },
+    {
+      "anchors": [
+        {
+          "line": 17,
+          "text": "ACE_VERSION = \"1.44.0\""
+        }
+      ],
+      "path": "scripts/vendor_ace.py",
+      "sha256": "16bf169a13968cd201bd06cb2a18d3184f5d04f34f357f27cbe4fbf81d3abf0d"
+    },
+    {
+      "anchors": [
+        {
+          "line": 8,
+          "text": "XTERM_VERSION = \"6.0.0\""
+        },
+        {
+          "line": 9,
+          "text": "FIT_VERSION = \"0.11.0\""
+        }
+      ],
+      "path": "scripts/vendor_xterm.py",
+      "sha256": "2dcbfcb036de97de6812dd8a96a14727a1b61a4ec46b1d9731567e7c4b0616c0"
+    },
+    {
+      "anchors": [
+        {
+          "line": 5,
+          "text": "PYTHON_BIN=\"${PYTHON:-python3}\""
+        }
+      ],
+      "path": "scripts/setup.sh",
+      "sha256": "bd83d63bdf4b6a764b4f745adb9d25b809a0b0943070b033193311842e4ec61e"
+    },
+    {
+      "anchors": [
+        {
+          "line": 6,
+          "text": "PYTHON_BIN=\"$ROOT/.venv/bin/python\""
+        }
+      ],
+      "path": "scripts/doctor.sh",
+      "sha256": "e4fb68272e47d6e0b0b639076782bd373d826d3f966b9c4b80ace58e62a14221"
+    },
+    {
+      "anchors": [
+        {
+          "line": 18,
+          "text": "ASSETS = ('interactive_graph_view.mjs', 'interactive_graph_view.css', 'table_view.mjs',"
+        },
+        {
+          "line": 96,
+          "text": "def probe_assets(python, expected, cwd, env):"
+        }
+      ],
+      "path": "scripts/ui12_cross_consumer_acceptance.py",
+      "sha256": "cd68f8bf812febc4c38df53b9ca142a6e51a2c7d2b92f244c213f4179dc16691"
+    },
+    {
+      "anchors": [
+        {
+          "line": 149,
+          "text": "PAH_Shared graph features are optional for Core in the rebased installer. To enable them, install a compatible standalone PAH_Shared distribution, following its independent setup instructions. Use a compatible independently maintained PAH_Shared installation, not an obsolete bundled copy."
+        }
+      ],
+      "path": "INSTALL.md",
+      "sha256": "b55308167e329495466fb3d5074cf2f3b71cc42e9902d5b5d56836a135967045"
+    }
+  ],
+  "stage": "host_only"
+}

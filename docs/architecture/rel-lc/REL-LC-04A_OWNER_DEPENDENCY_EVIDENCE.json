@@ -1,0 +1,1653 @@
+{
+  "schema": "pah-rel-lc-owner-dependency-evidence@1",
+  "scope": "static source audit only; not lock or installed observation",
+  "host_manifest_sha256": "d64f172d14cb02956fd2761e1f69523898812846fb95e29f38724e5dfe6c60dc",
+  "component_count": 8,
+  "components": {
+    "pah_shared": {
+      "archive": "PAH_Shared-main(5).zip",
+      "archive_sha256": "579c03b19d7c67dcde21b3597dc5562d03ed13365451b6f1493d1a4dee8d419b",
+      "archive_comment_unverified_revision": "f92f567b653237e7fbdf8525ae15fd9adfaab619",
+      "baseline_basis": "current user upload",
+      "repository_directory": "PAH_Shared-main",
+      "distribution": "pah-shared",
+      "version": "0.4.0",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools>=68"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [],
+      "base_dependency_field_present": true,
+      "extras": {},
+      "host_selected_extra": null,
+      "selected_direct_requirements": [],
+      "scripts": {},
+      "entry_points": {},
+      "package_data_declaration": {
+        "pah_shared": [
+          "static/*.mjs",
+          "static/*.css"
+        ]
+      },
+      "requirements_files": {},
+      "adapter_source": null,
+      "manifest_prior_owner_contract": "archive_metadata",
+      "manifest_prior_distribution": "pah-shared",
+      "source_files_sha256": {
+        "pyproject.toml": "1832b9a94047f4ef7005f8d1c3541ba1286be128e0070783901702ce60b3b2d7",
+        "INSTALL.md": "051568423f60fd9ed2e8d9f532558d5b7f378f4d74f4bf9193142f90895e1ae2"
+      },
+      "anchors": [
+        {
+          "path": "INSTALL.md",
+          "line": 11,
+          "match": "Node.js is required only"
+        },
+        {
+          "path": "INSTALL.md",
+          "line": 33,
+          "match": "Install the resulting"
+        },
+        {
+          "path": "pyproject.toml",
+          "line": 19,
+          "match": "pah_shared ="
+        }
+      ],
+      "asset_paths": [
+        "src/pah_shared/static/graph_adapter.mjs",
+        "src/pah_shared/static/hierarchy_adapter.mjs",
+        "src/pah_shared/static/interactive_graph_view.css",
+        "src/pah_shared/static/interactive_graph_view.mjs",
+        "src/pah_shared/static/matrix.css",
+        "src/pah_shared/static/matrix_editor.mjs",
+        "src/pah_shared/static/plot_adapter.mjs",
+        "src/pah_shared/static/readonly_matrix.css",
+        "src/pah_shared/static/table.css",
+        "src/pah_shared/static/table_component.mjs",
+        "src/pah_shared/static/table_exports.mjs",
+        "src/pah_shared/static/table_view.mjs"
+      ],
+      "static_import_scan": {
+        "files_parsed": 9,
+        "parse_errors": [],
+        "external_top_level_import_observations": {}
+      }
+    },
+    "pypique": {
+      "archive": "pyPIQUE-main(9).zip",
+      "archive_sha256": "5e6c0f846d1ca56c66e7827ff8766b947434309f863cb2659530e744f8e530ff",
+      "archive_comment_unverified_revision": "1720d526391f3d95876ed3f58217f2369746dfbd",
+      "baseline_basis": "current user upload",
+      "repository_directory": "pyPIQUE-main",
+      "distribution": "pyPIQUE",
+      "version": "0.4.0",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [],
+      "base_dependency_field_present": true,
+      "extras": {
+        "bandit": [
+          "bandit>=1.7.3"
+        ],
+        "semgrep": [
+          "semgrep>=1.0"
+        ],
+        "semgrep-java": [
+          "semgrep>=1.0"
+        ],
+        "visual": [
+          "Flask>=3.0",
+          "pah-shared>=0.4,<0.5"
+        ],
+        "full": [
+          "bandit>=1.7.3",
+          "Flask>=3.0",
+          "pah-shared>=0.4,<0.5"
+        ]
+      },
+      "host_selected_extra": "full",
+      "selected_direct_requirements": [
+        "bandit>=1.7.3",
+        "Flask>=3.0",
+        "pah-shared>=0.4,<0.5"
+      ],
+      "scripts": {
+        "pypique": "pique_py.cli:main",
+        "pique-py": "pique_py.cli:main"
+      },
+      "entry_points": {
+        "pah.modules": {
+          "pypique": "pique_py.integrations.pah:MODULE_MANIFEST"
+        },
+        "pah.runtimes": {
+          "pypique": "pique_py.integrations.pah:pah_runtime_adapter"
+        }
+      },
+      "package_data_declaration": {
+        "pique_py": [
+          "templates/*.html",
+          "static/*.css",
+          "static/*.js"
+        ]
+      },
+      "requirements_files": {},
+      "adapter_source": "src/pique_py/integrations/pah.py",
+      "manifest_prior_owner_contract": "archive_metadata",
+      "manifest_prior_distribution": "pyPIQUE",
+      "source_files_sha256": {
+        "pyproject.toml": "1e4215ae000b9055ffe43536bdc74c7be8e97de96221ac147a637fca06a68b34",
+        "INSTALL.md": "81c098038dc13cddb2765507e1a4963856cba74637008b13f7095a40e7ed88f2",
+        "src/pique_py/integrations/pah.py": "628f3d5533fe7a6235b5359f0d994ef61613290af8174d961a8d8d168f367bad",
+        "src/pique_py/job_telemetry.py": "510edbdf7b064dce237753567f8275b0b00eddd3d30761b6b11ebb9694ebf7b5",
+        "src/pique_py/visualizer.py": "ab723cb34d7ad5bbf70aaaa23bef42ead0d7ebb325d1f0a00b86d8324293c89a"
+      },
+      "anchors": [
+        {
+          "path": "INSTALL.md",
+          "line": 24,
+          "match": "`full` installs"
+        },
+        {
+          "path": "INSTALL.md",
+          "line": 80,
+          "match": "Cppcheck and ShellCheck"
+        },
+        {
+          "path": "INSTALL.md",
+          "line": 93,
+          "match": "External connectivity"
+        },
+        {
+          "path": "src/pique_py/integrations/pah.py",
+          "line": 806,
+          "match": "\"command\": [sys.executable"
+        },
+        {
+          "path": "src/pique_py/job_telemetry.py",
+          "line": 13,
+          "match": "from pah_jobs import exchange"
+        },
+        {
+          "path": "src/pique_py/visualizer.py",
+          "line": 3679,
+          "match": "from pah_shared import static_asset"
+        }
+      ],
+      "asset_paths": [
+        "src/pique_py/static/concluded_graph.css",
+        "src/pique_py/static/concluded_graph.js",
+        "src/pique_py/static/concluded_graph_history.js",
+        "src/pique_py/static/final_layer_comparison.js",
+        "src/pique_py/static/mi_aggregation_experiments.js",
+        "src/pique_py/static/model_explorer.js",
+        "src/pique_py/static/model_finalization_preview.js",
+        "src/pique_py/static/mx_live_aggregation.js",
+        "src/pique_py/static/mx_map_export.js",
+        "src/pique_py/static/shared_graph_bridge.js",
+        "src/pique_py/static/tqi_testing.js",
+        "src/pique_py/static/visualizer.css",
+        "src/pique_py/static/visualizer.js",
+        "src/pique_py/templates/concluded_graph.html",
+        "src/pique_py/templates/visualizer.html"
+      ],
+      "static_import_scan": {
+        "files_parsed": 76,
+        "parse_errors": [],
+        "external_top_level_import_observations": {
+          "bandit": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "src/pique_py/sat.py",
+                "line": 372
+              },
+              {
+                "path": "src/pique_py/sat.py",
+                "line": 373
+              }
+            ]
+          },
+          "flask": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "src/pique_py/visualizer.py",
+                "line": 3668
+              },
+              {
+                "path": "src/pique_py/visualizer.py",
+                "line": 3678
+              }
+            ]
+          },
+          "pah_jobs": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "src/pique_py/integrations/pah.py",
+                "line": 861
+              },
+              {
+                "path": "src/pique_py/job_telemetry.py",
+                "line": 13
+              }
+            ]
+          },
+          "pah_shared": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "src/pique_py/visualizer.py",
+                "line": 3679
+              }
+            ]
+          }
+        }
+      }
+    },
+    "hsqa_dbn": {
+      "archive": "HSQA_DBN-refactor(13).zip",
+      "archive_sha256": "1399d37d7173adc1911b5c0348ee80cba3fe54ee0075978cd016a4d213e0dfaf",
+      "archive_comment_unverified_revision": "dc62c4d41236faf19568ffb520ceeed1dd2058dc",
+      "baseline_basis": "current user upload",
+      "repository_directory": "HSQA_DBN-refactor",
+      "distribution": "hsqa-dbn",
+      "version": "0.1.0",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools>=68",
+          "wheel"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [
+        "numpy",
+        "pandas",
+        "scipy",
+        "scikit-learn",
+        "torch",
+        "geomloss"
+      ],
+      "base_dependency_field_present": true,
+      "extras": {
+        "visual": [
+          "dash>=2.16",
+          "plotly",
+          "pah-shared>=0.4,<0.5"
+        ],
+        "dev": [
+          "pytest"
+        ],
+        "full": [
+          "dash>=2.16",
+          "plotly",
+          "pytest",
+          "pah-shared>=0.4,<0.5"
+        ]
+      },
+      "host_selected_extra": "visual",
+      "selected_direct_requirements": [
+        "numpy",
+        "pandas",
+        "scipy",
+        "scikit-learn",
+        "torch",
+        "geomloss",
+        "dash>=2.16",
+        "plotly",
+        "pah-shared>=0.4,<0.5"
+      ],
+      "scripts": {
+        "hsqa-dbn": "hsqa_dbn.cli:main"
+      },
+      "entry_points": {
+        "pah.modules": {
+          "hsqa_dbn": "hsqa_dbn.integrations.pah:MODULE_MANIFEST"
+        },
+        "pah.runtimes": {
+          "hsqa_dbn": "hsqa_dbn.integrations.pah:pah_runtime_adapter"
+        }
+      },
+      "package_data_declaration": {
+        "hsqa_dbn.ui": [
+          "assets/*.css",
+          "assets/*.js"
+        ]
+      },
+      "requirements_files": {},
+      "adapter_source": "hsqa_dbn/integrations/pah.py",
+      "manifest_prior_owner_contract": "archive_metadata",
+      "manifest_prior_distribution": "hsqa-dbn",
+      "source_files_sha256": {
+        "pyproject.toml": "28f94e0ded8afb656fff95cf6808861fd1ed9f35a53fd2c67ea76935fafa2b63",
+        "INSTALL.md": "6c063f3c7fcc1d414c576c0e4078e1019860405739feac0c6dc7ada79e786f0d",
+        "hsqa_dbn/integrations/pah.py": "443d4ae9da1742f65a57519a8406f51d73eb48630f85ced899a44a975a800c7e",
+        "hsqa_dbn/job_telemetry.py": "486063ddeba1bf8dbc9c1d286a070a1ef60e4634d5ebdd2f7e0239b180efe0b4",
+        "utils/visualization/shared_tables.py": "70288f9265641b00a68fc0f9055d62bd25134f5ca7943d1297892b086fe0874d",
+        "hsqa_dbn/process_ui.py": "8dcbc80fbfb634d293bfcde3085250f03cbde2dd64b852c9f8ef18767bdc484d"
+      },
+      "anchors": [
+        {
+          "path": "INSTALL.md",
+          "line": 23,
+          "match": "GPU training, select"
+        },
+        {
+          "path": "INSTALL.md",
+          "line": 37,
+          "match": "base install includes"
+        },
+        {
+          "path": "INSTALL.md",
+          "line": 132,
+          "match": "torch.cuda.synchronize"
+        },
+        {
+          "path": "hsqa_dbn/integrations/pah.py",
+          "line": 1540,
+          "match": "\"command\": [sys.executable"
+        },
+        {
+          "path": "hsqa_dbn/integrations/pah.py",
+          "line": 1538,
+          "match": "HSQA_DBN_PAH_RUNTIME_JSON"
+        },
+        {
+          "path": "hsqa_dbn/job_telemetry.py",
+          "line": 11,
+          "match": "from pah_jobs import exchange"
+        },
+        {
+          "path": "utils/visualization/shared_tables.py",
+          "line": 13,
+          "match": "from pah_shared import validate_snapshot"
+        },
+        {
+          "path": "hsqa_dbn/process_ui.py",
+          "line": 46,
+          "match": "scoped_results ="
+        }
+      ],
+      "asset_paths": [
+        "hsqa_dbn/ui/assets/hsqa-analysis-workspace.js",
+        "hsqa_dbn/ui/assets/pah-module.css",
+        "hsqa_dbn/ui/assets/zzz-hsqa-shared-network.js",
+        "hsqa_dbn/ui/assets/zzz-pah-shared.css",
+        "hsqa_dbn/ui/assets/zzz-pah-shared.js"
+      ],
+      "static_import_scan": {
+        "files_parsed": 180,
+        "parse_errors": [],
+        "external_top_level_import_observations": {
+          "dash": {
+            "count": 24,
+            "examples": [
+              {
+                "path": "hsqa_dbn/ui/shell.py",
+                "line": 11
+              },
+              {
+                "path": "hsqa_dbn/ui/shell.py",
+                "line": 12
+              },
+              {
+                "path": "utils/visualization/app.py",
+                "line": 7
+              },
+              {
+                "path": "utils/visualization/app.py",
+                "line": 8
+              }
+            ]
+          },
+          "flask": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "utils/visualization/shared_tables.py",
+                "line": 58
+              }
+            ]
+          },
+          "geomloss": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "diagnostics/model_monitoring.py",
+                "line": 121
+              },
+              {
+                "path": "optimization/objectives.py",
+                "line": 15
+              }
+            ]
+          },
+          "numpy": {
+            "count": 46,
+            "examples": [
+              {
+                "path": "aggregation/campaign.py",
+                "line": 8
+              },
+              {
+                "path": "aggregation/trials.py",
+                "line": 7
+              },
+              {
+                "path": "data/analysis_cache.py",
+                "line": 22
+              },
+              {
+                "path": "data/augmentation.py",
+                "line": 5
+              }
+            ]
+          },
+          "pah_jobs": {
+            "count": 5,
+            "examples": [
+              {
+                "path": "hsqa_dbn/integrations/pah.py",
+                "line": 1368
+              },
+              {
+                "path": "hsqa_dbn/job_telemetry.py",
+                "line": 11
+              },
+              {
+                "path": "utils/visualization/run_control.py",
+                "line": 219
+              },
+              {
+                "path": "utils/visualization/run_control.py",
+                "line": 181
+              }
+            ]
+          },
+          "pah_shared": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "utils/visualization/shared_tables.py",
+                "line": 13
+              },
+              {
+                "path": "utils/visualization/shared_tables.py",
+                "line": 59
+              }
+            ]
+          },
+          "pandas": {
+            "count": 33,
+            "examples": [
+              {
+                "path": "aggregation/campaign.py",
+                "line": 9
+              },
+              {
+                "path": "aggregation/distributions.py",
+                "line": 7
+              },
+              {
+                "path": "aggregation/study.py",
+                "line": 8
+              },
+              {
+                "path": "aggregation/trials.py",
+                "line": 8
+              }
+            ]
+          },
+          "plotly": {
+            "count": 14,
+            "examples": [
+              {
+                "path": "utils/visualization/app.py",
+                "line": 57
+              },
+              {
+                "path": "utils/visualization/clustering_inspector_view.py",
+                "line": 4
+              },
+              {
+                "path": "utils/visualization/clustering_inspector_view.py",
+                "line": 5
+              },
+              {
+                "path": "utils/visualization/cmi_view.py",
+                "line": 15
+              }
+            ]
+          },
+          "scipy": {
+            "count": 15,
+            "examples": [
+              {
+                "path": "data/analysis_cache.py",
+                "line": 24
+              },
+              {
+                "path": "data/distribution_comparison.py",
+                "line": 9
+              },
+              {
+                "path": "diagnostics/model_monitoring.py",
+                "line": 18
+              },
+              {
+                "path": "post_ml/cmi_estimators.py",
+                "line": 371
+              }
+            ]
+          },
+          "sklearn": {
+            "count": 9,
+            "examples": [
+              {
+                "path": "data/distribution.py",
+                "line": 11
+              },
+              {
+                "path": "post_ml/dependencies.py",
+                "line": 10
+              },
+              {
+                "path": "post_ml/dependencies.py",
+                "line": 11
+              },
+              {
+                "path": "post_ml/mutual_information.py",
+                "line": 14
+              }
+            ]
+          },
+          "torch": {
+            "count": 88,
+            "examples": [
+              {
+                "path": "data/acquisition.py",
+                "line": 7
+              },
+              {
+                "path": "data/analysis_cache.py",
+                "line": 25
+              },
+              {
+                "path": "data/augmentation.py",
+                "line": 6
+              },
+              {
+                "path": "data/distribution.py",
+                "line": 10
+              }
+            ]
+          }
+        }
+      }
+    },
+    "ml_lab": {
+      "archive": "ML_Lab-main(10).zip",
+      "archive_sha256": "4d0a24457eb3acbb891bd53164487cabb355bc0fb8219046fdc5627944c35f35",
+      "archive_comment_unverified_revision": "a4dbcf6053ab642186bd1ee347f6f74b5f0a0f3d",
+      "baseline_basis": "current user upload",
+      "repository_directory": "ML_Lab-main",
+      "distribution": "ml-lab",
+      "version": "0.32.0",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools>=68",
+          "wheel"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [
+        "numpy>=1.24",
+        "pandas>=2.0",
+        "scikit-learn>=1.3",
+        "joblib>=1.3"
+      ],
+      "base_dependency_field_present": true,
+      "extras": {
+        "test": [
+          "pytest>=7"
+        ],
+        "flask": [
+          "Flask>=3.0"
+        ],
+        "ui": [
+          "Flask>=3.0",
+          "pah-shared>=0.4,<0.5"
+        ],
+        "neural": [
+          "torch>=2.0"
+        ],
+        "energy": [
+          "torch>=2.0"
+        ],
+        "experimental-neural": [
+          "torch>=2.0"
+        ]
+      },
+      "host_selected_extra": "ui",
+      "selected_direct_requirements": [
+        "numpy>=1.24",
+        "pandas>=2.0",
+        "scikit-learn>=1.3",
+        "joblib>=1.3",
+        "Flask>=3.0",
+        "pah-shared>=0.4,<0.5"
+      ],
+      "scripts": {
+        "ml-lab": "ml_lab.cli:main"
+      },
+      "entry_points": {
+        "pah.modules": {
+          "ml_lab": "ml_lab.pah_integration:module_manifest"
+        },
+        "pah.runtimes": {
+          "ml_lab": "ml_lab.pah_integration:runtime_adapter"
+        }
+      },
+      "package_data_declaration": {
+        "ml_lab.ui": [
+          "templates/ml_lab_ui/*.html",
+          "static/*.css",
+          "static/*.js"
+        ]
+      },
+      "requirements_files": {},
+      "adapter_source": "src/ml_lab/pah_integration.py",
+      "manifest_prior_owner_contract": "archive_metadata",
+      "manifest_prior_distribution": "ml-lab",
+      "source_files_sha256": {
+        "pyproject.toml": "215ecc64acdd243026909fb56e28002c8656db231e4851b9115445ff0e2594a5",
+        "INSTALL.md": "2d0fbe42df476c67590ee6e4db9fda8cd1d1aab1fdefd696bf4e7252daf1a22b",
+        "src/ml_lab/neural/backend.py": "98cc41bf231b70dcfcb245be6b6927e227891db599b775483b7c3f8aee7c6b25",
+        "src/ml_lab/representation/comparison_workbench.py": "690b5e1823a1202f96beff160e3d7c5a6b557ca193d6124eeaf09affaf858714",
+        "src/ml_lab/pah_integration.py": "64542b364d66afcc8fdfb1bfdd7b4143afca1f6cee6f942ee0a4a63f506c5898",
+        "src/ml_lab/ui/jobs.py": "30af6f6f8feb22d9eb14100a7c015ceb9302f2b7f0d33f6181a7a699f2873127",
+        "src/ml_lab/ui/blueprint.py": "5f4ab495f01261011d846ed9a4ae1b5300246dc1908e578a2034bf94af9af32f"
+      },
+      "anchors": [
+        {
+          "path": "INSTALL.md",
+          "line": 81,
+          "match": "The declared neural and energy extras"
+        },
+        {
+          "path": "src/ml_lab/neural/backend.py",
+          "line": 7,
+          "match": "import torch"
+        },
+        {
+          "path": "src/ml_lab/representation/comparison_workbench.py",
+          "line": 60,
+          "match": "from scipy.stats import spearmanr"
+        },
+        {
+          "path": "src/ml_lab/pah_integration.py",
+          "line": 349,
+          "match": "\"command\": [sys.executable"
+        },
+        {
+          "path": "src/ml_lab/pah_integration.py",
+          "line": 356,
+          "match": "from werkzeug.serving"
+        },
+        {
+          "path": "src/ml_lab/ui/jobs.py",
+          "line": 14,
+          "match": "from pah_jobs.exchange import begin"
+        },
+        {
+          "path": "src/ml_lab/ui/blueprint.py",
+          "line": 461,
+          "match": "from pah_shared import static_asset"
+        }
+      ],
+      "asset_paths": [
+        "src/ml_lab/ui/static/ml_lab.css",
+        "src/ml_lab/ui/static/ml_lab_collapsible.css",
+        "src/ml_lab/ui/static/ml_lab_collapsible.js",
+        "src/ml_lab/ui/static/ml_lab_experiment_dataset.js",
+        "src/ml_lab/ui/static/ml_lab_experiment_model.js",
+        "src/ml_lab/ui/static/ml_lab_experiment_run.js",
+        "src/ml_lab/ui/static/ml_lab_feature_profiling.js",
+        "src/ml_lab/ui/static/ml_lab_hia_atomic.js",
+        "src/ml_lab/ui/static/ml_lab_hia_branch.js",
+        "src/ml_lab/ui/static/ml_lab_hia_conditional.js",
+        "src/ml_lab/ui/static/ml_lab_hia_context.js",
+        "src/ml_lab/ui/static/ml_lab_hia_cross_population.js",
+        "src/ml_lab/ui/static/ml_lab_hia_factorization.js",
+        "src/ml_lab/ui/static/ml_lab_hia_level.js",
+        "src/ml_lab/ui/static/ml_lab_hia_neighbors.js",
+        "src/ml_lab/ui/static/ml_lab_hia_network.js",
+        "src/ml_lab/ui/static/ml_lab_hia_visuals.css",
+        "src/ml_lab/ui/static/ml_lab_hia_visuals.mjs",
+        "src/ml_lab/ui/static/ml_lab_hia_workspace.js",
+        "src/ml_lab/ui/static/ml_lab_matrix_editor.js",
+        "src/ml_lab/ui/static/ml_lab_pah_compat.css",
+        "src/ml_lab/ui/static/ml_lab_path_input.js",
+        "src/ml_lab/ui/static/ml_lab_predictor_selection.js",
+        "src/ml_lab/ui/static/ml_lab_profile_job.js",
+        "src/ml_lab/ui/static/ml_lab_pypique_preflight.js",
+        "src/ml_lab/ui/static/ml_lab_pypique_sidebar.css",
+        "src/ml_lab/ui/static/ml_lab_pypique_visual.css",
+        "src/ml_lab/ui/static/ml_lab_source_table.js",
+        "src/ml_lab/ui/static/ml_lab_structured_graph.js",
+        "src/ml_lab/ui/static/ml_lab_structured_network.css",
+        "src/ml_lab/ui/static/ml_lab_structured_network.js",
+        "src/ml_lab/ui/static/ml_lab_structured_sandbox.css",
+        "src/ml_lab/ui/static/ml_lab_structured_sandbox.js",
+        "src/ml_lab/ui/static/ml_lab_structured_selectors.js",
+        "src/ml_lab/ui/static/ml_lab_tables.js",
+        "src/ml_lab/ui/static/ml_lab_transform_columns.js",
+        "src/ml_lab/ui/static/ml_lab_transform_preview.js",
+        "src/ml_lab/ui/static/ml_lab_transform_recipe.js",
+        "src/ml_lab/ui/static/ml_lab_transform_sheet.js",
+        "src/ml_lab/ui/static/ml_lab_workbench.css",
+        "src/ml_lab/ui/static/ml_lab_workbench_context.js",
+        "src/ml_lab/ui/static/ml_lab_workspace.js",
+        "src/ml_lab/ui/static/ml_lab_xml_group_viewer.js",
+        "src/ml_lab/ui/static/ml_lab_xml_structure.js",
+        "src/ml_lab/ui/static/ml_lab_xml_typed_preview.js",
+        "src/ml_lab/ui/static/ml_lab_xml_workflow.js",
+        "src/ml_lab/ui/static/pah-module-theme.css",
+        "src/ml_lab/ui/templates/ml_lab_ui/_cross_population.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/_feature_inspection.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/_feature_inspection_macros.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/_workbench_error.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/_xml_workflow_steps.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/artifacts.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/base.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/compare.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/data.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/experiment_compare.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/experiment_dataset.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/experiment_model.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/experiment_run.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/experiment_run_error.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/experiment_synthetic.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/index.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/matrix.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/not_found.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/profile.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/profile_job.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/provenance.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/source.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/task.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/transform.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_autoencoder.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_comparison.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_dataset_select.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_experiment_activate.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_feature_profiling.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_general_ml_tools.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_representation.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_section.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workbench_structured.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workspace.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/workspace_results.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_catalog.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_collection_export.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_collection_inventory.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_collection_provenance.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_collection_recipe.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_collection_review.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_structure.html",
+        "src/ml_lab/ui/templates/ml_lab_ui/xml_workbench.html"
+      ],
+      "static_import_scan": {
+        "files_parsed": 290,
+        "parse_errors": [],
+        "external_top_level_import_observations": {
+          "flask": {
+            "count": 12,
+            "examples": [
+              {
+                "path": "src/ml_lab/flask_adapter/blueprint.py",
+                "line": 6
+              },
+              {
+                "path": "src/ml_lab/pah_integration.py",
+                "line": 307
+              },
+              {
+                "path": "src/ml_lab/ui/app.py",
+                "line": 9
+              },
+              {
+                "path": "src/ml_lab/ui/blueprint.py",
+                "line": 13
+              }
+            ]
+          },
+          "joblib": {
+            "count": 5,
+            "examples": [
+              {
+                "path": "src/ml_lab/classification/reporting.py",
+                "line": 7
+              },
+              {
+                "path": "src/ml_lab/clustering/reporting.py",
+                "line": 7
+              },
+              {
+                "path": "src/ml_lab/generative/gan/reporting.py",
+                "line": 5
+              },
+              {
+                "path": "src/ml_lab/regression/reporting.py",
+                "line": 7
+              }
+            ]
+          },
+          "numpy": {
+            "count": 65,
+            "examples": [
+              {
+                "path": "src/ml_lab/application.py",
+                "line": 5
+              },
+              {
+                "path": "src/ml_lab/classification/data.py",
+                "line": 7
+              },
+              {
+                "path": "src/ml_lab/classification/evaluation.py",
+                "line": 5
+              },
+              {
+                "path": "src/ml_lab/classification/selection.py",
+                "line": 8
+              }
+            ]
+          },
+          "pah_jobs": {
+            "count": 5,
+            "examples": [
+              {
+                "path": "src/ml_lab/application.py",
+                "line": 12
+              },
+              {
+                "path": "src/ml_lab/pah_integration.py",
+                "line": 383
+              },
+              {
+                "path": "src/ml_lab/ui/jobs.py",
+                "line": 14
+              },
+              {
+                "path": "src/ml_lab/ui/jobs.py",
+                "line": 15
+              }
+            ]
+          },
+          "pah_shared": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "src/ml_lab/ui/blueprint.py",
+                "line": 461
+              }
+            ]
+          },
+          "pandas": {
+            "count": 32,
+            "examples": [
+              {
+                "path": "src/ml_lab/application.py",
+                "line": 6
+              },
+              {
+                "path": "src/ml_lab/classification/api.py",
+                "line": 5
+              },
+              {
+                "path": "src/ml_lab/classification/data.py",
+                "line": 8
+              },
+              {
+                "path": "src/ml_lab/classification/reporting.py",
+                "line": 8
+              }
+            ]
+          },
+          "scipy": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "src/ml_lab/representation/comparison_workbench.py",
+                "line": 60
+              }
+            ]
+          },
+          "sklearn": {
+            "count": 60,
+            "examples": [
+              {
+                "path": "src/ml_lab/classification/data.py",
+                "line": 9
+              },
+              {
+                "path": "src/ml_lab/classification/evaluation.py",
+                "line": 6
+              },
+              {
+                "path": "src/ml_lab/classification/registry.py",
+                "line": 5
+              },
+              {
+                "path": "src/ml_lab/classification/registry.py",
+                "line": 6
+              }
+            ]
+          },
+          "torch": {
+            "count": 35,
+            "examples": [
+              {
+                "path": "src/ml_lab/experimental/gan_stabilization/models.py",
+                "line": 18
+              },
+              {
+                "path": "src/ml_lab/experimental/gan_stabilization/models.py",
+                "line": 65
+              },
+              {
+                "path": "src/ml_lab/experimental/gan_stabilization/models.py",
+                "line": 84
+              },
+              {
+                "path": "src/ml_lab/experimental/gan_stabilization/objectives.py",
+                "line": 8
+              }
+            ]
+          },
+          "werkzeug": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "src/ml_lab/pah_integration.py",
+                "line": 356
+              }
+            ]
+          }
+        }
+      }
+    },
+    "code_analyzer": {
+      "archive": "Code_Repository_Cataloguer-main(6).zip",
+      "archive_sha256": "83d9ff244ee5466cd944a11bdbccc5a4747ee551244e9bad9da0b44f9e794a0a",
+      "archive_comment_unverified_revision": "843f0430116961efb313f0f1b3c52831960e1e9e",
+      "baseline_basis": "current user upload",
+      "repository_directory": "Code_Repository_Cataloguer-main",
+      "distribution": "code-repository-cataloguer",
+      "version": "0.1.0",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools>=68"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [
+        "numpy>=1.24,<3.0"
+      ],
+      "base_dependency_field_present": true,
+      "extras": {
+        "web": [
+          "Flask>=3.0,<4.0",
+          "pah-shared>=0.4,<0.5"
+        ],
+        "dev": [
+          "pytest>=8"
+        ]
+      },
+      "host_selected_extra": "web",
+      "selected_direct_requirements": [
+        "numpy>=1.24,<3.0",
+        "Flask>=3.0,<4.0",
+        "pah-shared>=0.4,<0.5"
+      ],
+      "scripts": {
+        "code-catalog-report": "code_analyzer.cli:main"
+      },
+      "entry_points": {
+        "pah.runtimes": {
+          "code_analyzer": "code_analyzer.integrations.pah:create_runtime_adapter"
+        }
+      },
+      "package_data_declaration": {
+        "code_analyzer.web": [
+          "templates/*.html",
+          "static/*.js",
+          "static/*.css"
+        ]
+      },
+      "requirements_files": {
+        "requirements-core.txt": [
+          "numpy>=1.24,<3.0"
+        ],
+        "requirements.txt": [
+          "-r requirements-core.txt",
+          "Flask>=3.0,<4.0",
+          "",
+          "# Install from the local PAH_Shared source/wheel for the shared UI",
+          "pah-shared>=0.4,<0.5"
+        ]
+      },
+      "adapter_source": "code_analyzer/integrations/pah.py",
+      "manifest_prior_owner_contract": "archive_metadata",
+      "manifest_prior_distribution": "code-repository-cataloguer",
+      "source_files_sha256": {
+        "pyproject.toml": "7461e6b39ef6b08e62b1bd317cdad4adc4454347d0b00d69854565d7a6ab1053",
+        "code_analyzer/integrations/pah.py": "fe6328c0a7f1a791a3c795a594deac57c3fb8cd6080e0513128b0d5f6d915711",
+        "code_analyzer/api.py": "a1f2ec6f2a15a5f5368269ddecf2ede39aa88698bc84b882798b1ac9be45d0ea",
+        "code_analyzer/web/app.py": "c784c97feef2a0f832b20d1b9aa422994f43255a3190f41f4a7569869e3d510b",
+        "code_analyzer/language_providers/atlas_provider.py": "f3f37e6fed3ba49f4ac506f0b72cad47b4fe2db50bc5b2bf2138b46227a1fe3d",
+        "requirements-core.txt": "6ffaca9382dac95ffe0cdd88c4cc08bf186a64a93e948a8a3abd78c8938b2bdb",
+        "requirements.txt": "7d42a5abc9cd928651f27a7dd319317d8a4aa3d5ed4935e9e563eb08552b16aa"
+      },
+      "anchors": [
+        {
+          "path": "code_analyzer/integrations/pah.py",
+          "line": 83,
+          "match": "\"command\": [sys.executable"
+        },
+        {
+          "path": "code_analyzer/integrations/pah.py",
+          "line": 43,
+          "match": "available = find_spec(\"flask\")"
+        },
+        {
+          "path": "code_analyzer/api.py",
+          "line": 12,
+          "match": "from pah_jobs.exchange import observed"
+        },
+        {
+          "path": "code_analyzer/web/app.py",
+          "line": 58,
+          "match": "from pah_shared import static_asset"
+        },
+        {
+          "path": "code_analyzer/language_providers/atlas_provider.py",
+          "line": 8,
+          "match": "from ._atlas_engine.analysis import analyze_file"
+        }
+      ],
+      "asset_paths": [
+        "code_analyzer/web/static/atlas.css",
+        "code_analyzer/web/static/atlas.js",
+        "code_analyzer/web/static/catalog.css",
+        "code_analyzer/web/static/catalog.js",
+        "code_analyzer/web/static/pah-compat.css",
+        "code_analyzer/web/static/pah-module-theme.css",
+        "code_analyzer/web/static/refactor.css",
+        "code_analyzer/web/static/refactor.js",
+        "code_analyzer/web/static/repository_map.js",
+        "code_analyzer/web/static/repository_session.js",
+        "code_analyzer/web/static/similarity.css",
+        "code_analyzer/web/static/similarity.js",
+        "code_analyzer/web/templates/refactor_controls.html",
+        "code_analyzer/web/templates/report.html"
+      ],
+      "static_import_scan": {
+        "files_parsed": 68,
+        "parse_errors": [],
+        "external_top_level_import_observations": {
+          "flask": {
+            "count": 3,
+            "examples": [
+              {
+                "path": "code_analyzer/web/app.py",
+                "line": 9
+              },
+              {
+                "path": "code_analyzer/web/atlas_routes.py",
+                "line": 14
+              },
+              {
+                "path": "flask_similarity_routes.py",
+                "line": 11
+              }
+            ]
+          },
+          "numpy": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "code_analyzer/similarity/clustering.py",
+                "line": 8
+              }
+            ]
+          },
+          "pah_jobs": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "code_analyzer/api.py",
+                "line": 12
+              },
+              {
+                "path": "code_analyzer/session.py",
+                "line": 10
+              }
+            ]
+          },
+          "pah_shared": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "code_analyzer/web/app.py",
+                "line": 58
+              }
+            ]
+          }
+        }
+      }
+    },
+    "tech_documents": {
+      "archive": "Research_Document_Workbench-main(4).zip",
+      "archive_sha256": "8049318cd9724dc1e1f8bb29b4714bd4fe068a33f5965a834e1dd354fd8f9f89",
+      "archive_comment_unverified_revision": "a791962fac873cfb75bd1ff4969a56db3377b920",
+      "baseline_basis": "December 4 archive; user confirmed unchanged December 9",
+      "repository_directory": "Research_Document_Workbench-main",
+      "distribution": "research-document-workbench",
+      "version": "0.6.14",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools>=68"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [],
+      "base_dependency_field_present": false,
+      "extras": {
+        "notebook": [
+          "nbformat>=5.10,<6",
+          "jupyter_client>=8.6,<9",
+          "ipykernel>=6.29,<8",
+          "nbconvert>=7.16,<8"
+        ],
+        "web": [
+          "Flask>=3.0,<4",
+          "nbformat>=5.10,<6",
+          "jupyter_client>=8.6,<9",
+          "ipykernel>=6.29,<8",
+          "nbconvert>=7.16,<8"
+        ],
+        "dev": [
+          "pytest>=8"
+        ]
+      },
+      "host_selected_extra": "web",
+      "selected_direct_requirements": [
+        "Flask>=3.0,<4",
+        "nbformat>=5.10,<6",
+        "jupyter_client>=8.6,<9",
+        "ipykernel>=6.29,<8",
+        "nbconvert>=7.16,<8"
+      ],
+      "scripts": {},
+      "entry_points": {
+        "pah.runtimes": {
+          "tech_documents": "tech_documents.pah_integration:WorkbenchRuntimeAdapter"
+        }
+      },
+      "package_data_declaration": {},
+      "requirements_files": {
+        "requirements-core.txt": [
+          "# Core project, text, diagram, and LaTeX helpers use only the Python standard library.",
+          "# Notebook read/write/execution is optional at the API level and uses the notebook extra."
+        ],
+        "requirements.txt": [
+          "Flask==3.1.0",
+          "nbformat>=5.10,<6",
+          "jupyter_client>=8.6,<9",
+          "ipykernel>=6.29,<8",
+          "nbconvert>=7.16,<8"
+        ]
+      },
+      "adapter_source": "tech_documents/pah_integration.py",
+      "manifest_prior_owner_contract": "host_declaration_unverified",
+      "manifest_prior_distribution": "research-document-workbench",
+      "source_files_sha256": {
+        "pyproject.toml": "b678ae19c20c5b3a7d0313bacf41467c67c3d355af8a6c076f6ed37d4561a22f",
+        "tech_documents/pah_integration.py": "62e6c75834d184d7e75f0e543a51bcf33e4e8af45df38024f0eb7026bbeb8fd2",
+        "tech_documents/api.py": "ab9951e1ffa0f92210d8ad2073286d1d22f2f9891875711f367d09af03e74611",
+        "tech_documents/web/app.py": "464ae56a8c76927e84e3fa90d1227f07ebb77011c7841850cd925c8abb7f993f",
+        "tech_documents/web/templates/index.html": "516bfc16859d72d0e5ae33a16d184dc5c2cdb44bcdbc83529099490c45ff2d48",
+        "scripts/vendor_ace.py": "b126aff31097bccf8c05abd434dcfaabba456d6c88d37208cef11c9d35d5584c",
+        "scripts/vendor_reveal.py": "4e6a94be9b0598b40a01c8cc81a8c9509d45746ed79479a734d591fbe2458768",
+        "tech_documents/compilation.py": "49bb0ef95ba266c594505dd162b01294b3fbb96b77b03c4aa7d177b6f427d86e",
+        "tech_documents/notebook_exports.py": "972b066f2d3f424ee58cd580a3532fcf1264d85895b4ec99d62b266d66f778e5",
+        "tech_documents/presentations/previews.py": "ef427d8c410347fcd7038a34efb029a297b6d6e1efe4e91532a6573ced888656",
+        "system_requirements.sh": "38f0dda35d5a513425e13b1cf4d6aa42861485c94c955cf99b9c0ac8d3f7c4e7",
+        "requirements.txt": "e2fbfa59064e63c8394e3a17831ca6c24a61c525ff4b6f18213fa76999ac8377",
+        "requirements-core.txt": "1e7cfbe920de893277f85d2273f8d6fd86e370d5779fd6dce8174b5b224e9023"
+      },
+      "anchors": [
+        {
+          "path": "tech_documents/pah_integration.py",
+          "line": 56,
+          "match": "\"command\": [sys.executable"
+        },
+        {
+          "path": "tech_documents/pah_integration.py",
+          "line": 19,
+          "match": "\"available\": True"
+        },
+        {
+          "path": "tech_documents/api.py",
+          "line": 17,
+          "match": "from pah_jobs.exchange import observed"
+        },
+        {
+          "path": "tech_documents/web/app.py",
+          "line": 37,
+          "match": "template_folder=\"templates\""
+        },
+        {
+          "path": "tech_documents/web/templates/index.html",
+          "line": 604,
+          "match": "marked@14.1.2"
+        },
+        {
+          "path": "tech_documents/web/templates/index.html",
+          "line": 610,
+          "match": "mermaid@11"
+        },
+        {
+          "path": "tech_documents/web/templates/index.html",
+          "line": 612,
+          "match": "/static/vendor/ace/ace.js"
+        },
+        {
+          "path": "tech_documents/web/templates/index.html",
+          "line": 613,
+          "match": "/static/vendor/reveal/dist/reveal.js"
+        },
+        {
+          "path": "scripts/vendor_ace.py",
+          "line": 11,
+          "match": "ACE_VERSION ="
+        },
+        {
+          "path": "scripts/vendor_reveal.py",
+          "line": 10,
+          "match": "VERSION ="
+        },
+        {
+          "path": "tech_documents/compilation.py",
+          "line": 97,
+          "match": "shutil.which(\"latexmk\")"
+        },
+        {
+          "path": "tech_documents/notebook_exports.py",
+          "line": 93,
+          "match": "shutil.which(\"quarto\")"
+        },
+        {
+          "path": "tech_documents/presentations/previews.py",
+          "line": 46,
+          "match": "shutil.which(\"pdftoppm\")"
+        },
+        {
+          "path": "system_requirements.sh",
+          "line": 4,
+          "match": "sudo apt update"
+        },
+        {
+          "path": "requirements.txt",
+          "line": 1,
+          "match": "Flask==3.1.0"
+        }
+      ],
+      "asset_paths": [
+        "tech_documents/web/static/app.js",
+        "tech_documents/web/static/highlight_compat.js",
+        "tech_documents/web/static/pah-compat.css",
+        "tech_documents/web/static/pah-module-theme.css",
+        "tech_documents/web/static/styles.css",
+        "tech_documents/web/templates/index.html"
+      ],
+      "static_import_scan": {
+        "files_parsed": 34,
+        "parse_errors": [],
+        "external_top_level_import_observations": {
+          "flask": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "tech_documents/web/app.py",
+                "line": 9
+              },
+              {
+                "path": "tech_documents/web/app.py",
+                "line": 389
+              }
+            ]
+          },
+          "ipykernel": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "tech_documents/notebooks.py",
+                "line": 56
+              }
+            ]
+          },
+          "jupyter_client": {
+            "count": 2,
+            "examples": [
+              {
+                "path": "tech_documents/notebooks.py",
+                "line": 35
+              },
+              {
+                "path": "tech_documents/notebooks.py",
+                "line": 51
+              }
+            ]
+          },
+          "nbconvert": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "tech_documents/notebook_exports.py",
+                "line": 229
+              }
+            ]
+          },
+          "nbformat": {
+            "count": 5,
+            "examples": [
+              {
+                "path": "tech_documents/notebook_exports.py",
+                "line": 228
+              },
+              {
+                "path": "tech_documents/notebooks.py",
+                "line": 25
+              },
+              {
+                "path": "tech_documents/notebooks.py",
+                "line": 46
+              },
+              {
+                "path": "tech_documents/presentation_transfer.py",
+                "line": 63
+              }
+            ]
+          },
+          "pah_jobs": {
+            "count": 3,
+            "examples": [
+              {
+                "path": "tech_documents/api.py",
+                "line": 17
+              },
+              {
+                "path": "tech_documents/notebook_exports.py",
+                "line": 14
+              },
+              {
+                "path": "tech_documents/notebooks.py",
+                "line": 83
+              }
+            ]
+          }
+        }
+      }
+    },
+    "reference_manager": {
+      "archive": "Research_Paper_Repository_Manager-main(2).zip",
+      "archive_sha256": "915fe0f7a761e7f494c6ae41ac81846d737a680d0801996b586bb2f8edd3b94f",
+      "archive_comment_unverified_revision": "63994e3a7e7f9eee364c9839b35c8f4fa27f8c9b",
+      "baseline_basis": "December 4 archive; user confirmed unchanged December 9",
+      "repository_directory": "Research_Paper_Repository_Manager-main",
+      "distribution": "research-paper-repository-manager",
+      "version": "0.4.0",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools>=68"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [
+        "PyMuPDF>=1.24"
+      ],
+      "base_dependency_field_present": true,
+      "extras": {
+        "web": [
+          "Flask>=3.0,<4"
+        ],
+        "dev": [
+          "pytest>=8",
+          "Flask>=3.0,<4"
+        ]
+      },
+      "host_selected_extra": "web",
+      "selected_direct_requirements": [
+        "PyMuPDF>=1.24",
+        "Flask>=3.0,<4"
+      ],
+      "scripts": {},
+      "entry_points": {
+        "pah.runtimes": {
+          "reference_manager": "reference_manager.integrations.pah:create_runtime_adapter"
+        }
+      },
+      "package_data_declaration": {
+        "reference_manager.web": [
+          "static/*"
+        ]
+      },
+      "requirements_files": {
+        "requirements-core.txt": [
+          "PyMuPDF>=1.24"
+        ],
+        "requirements.txt": [
+          "-r requirements-core.txt",
+          "Flask>=3.0,<4"
+        ]
+      },
+      "adapter_source": "reference_manager/integrations/pah.py",
+      "manifest_prior_owner_contract": "host_declaration_unverified",
+      "manifest_prior_distribution": "research-paper-repository-manager",
+      "source_files_sha256": {
+        "pyproject.toml": "54855369f77fb760f9108aac6b57c1c24cbaef4738b3e6dd1b7fd2b1113bb324",
+        "reference_manager/integrations/pah.py": "e836ed2137bd0e6cb0a70fee5adf205a70c757bebedf40d4649b2a7b78e2dec4",
+        "reference_manager/services/pdf_metadata.py": "87c84216608e406506a256e760033f3b500135b4538505d018c9b4ea4f15c70e",
+        "reference_manager/web/routes/research_search_routes.py": "3e3a40a742ba1e1bfcbca1af12e521ee51274af2a2bada90458830929a0d4c03",
+        "requirements-core.txt": "128c637531fb80934b9740b6ae7c560da0b4344473e74a4be56d4a2015f2642e",
+        "requirements.txt": "2c5327e07e31145d4ea52631924e59926559e59e247d59c32ba5a09d20ea493f"
+      },
+      "anchors": [
+        {
+          "path": "reference_manager/integrations/pah.py",
+          "line": 76,
+          "match": "\"command\": [sys.executable"
+        },
+        {
+          "path": "reference_manager/services/pdf_metadata.py",
+          "line": 7,
+          "match": "import fitz"
+        },
+        {
+          "path": "reference_manager/web/routes/research_search_routes.py",
+          "line": 22,
+          "match": "/ \"modules\" / \"paper_searcher\""
+        },
+        {
+          "path": "reference_manager/web/routes/research_search_routes.py",
+          "line": 50,
+          "match": "[sys.executable, str(run_file)]"
+        },
+        {
+          "path": "reference_manager/web/routes/research_search_routes.py",
+          "line": 13,
+          "match": "SEARCH_PORT = 8770"
+        }
+      ],
+      "asset_paths": [
+        "reference_manager/web/static/index.html",
+        "reference_manager/web/static/pah-compat.css",
+        "reference_manager/web/static/pah-module-theme.css"
+      ],
+      "static_import_scan": {
+        "files_parsed": 37,
+        "parse_errors": [],
+        "external_top_level_import_observations": {
+          "fitz": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "reference_manager/services/pdf_metadata.py",
+                "line": 7
+              }
+            ]
+          },
+          "flask": {
+            "count": 10,
+            "examples": [
+              {
+                "path": "reference_manager/web/app.py",
+                "line": 3
+              },
+              {
+                "path": "reference_manager/web/routes/checkpoint_routes.py",
+                "line": 3
+              },
+              {
+                "path": "reference_manager/web/routes/common.py",
+                "line": 3
+              },
+              {
+                "path": "reference_manager/web/routes/config_routes.py",
+                "line": 5
+              }
+            ]
+          }
+        }
+      }
+    },
+    "research_search": {
+      "archive": "Literature_Review_Collector-main(1).zip",
+      "archive_sha256": "004da76e252f6528a5b6fcadac3c671cdde0e03ac0c8aac9b9f0cf4968b25d36",
+      "archive_comment_unverified_revision": "d288c12f5aff1041a6696dc5d8b98e873a9698d7",
+      "baseline_basis": "December 4 archive; user confirmed unchanged December 9",
+      "repository_directory": "Literature_Review_Collector-main",
+      "distribution": "research-paper-searcher",
+      "version": "0.11.0",
+      "requires_python": ">=3.10",
+      "build_system": {
+        "requires": [
+          "setuptools>=68",
+          "wheel"
+        ],
+        "build-backend": "setuptools.build_meta"
+      },
+      "base_dependencies": [
+        "Flask>=3.0,<4"
+      ],
+      "base_dependency_field_present": true,
+      "extras": {},
+      "host_selected_extra": null,
+      "selected_direct_requirements": [
+        "Flask>=3.0,<4"
+      ],
+      "scripts": {},
+      "entry_points": {},
+      "package_data_declaration": {},
+      "requirements_files": {
+        "requirements-dev.txt": [
+          "-r requirements.txt",
+          "pytest>=8,<9"
+        ],
+        "requirements.txt": [
+          "Flask>=3.0,<4"
+        ]
+      },
+      "adapter_source": null,
+      "manifest_prior_owner_contract": "pending_owner_verification",
+      "manifest_prior_distribution": null,
+      "source_files_sha256": {
+        "pyproject.toml": "f87a1f83cd7e8498a91c8a875d5c85b11ed234d5569373482ac6b1b54c5b0fa4",
+        "run.py": "ff576ae70673c5054a374233142796c759d1ee5e409aac0509a3b718e1e500ac",
+        "paper_searcher/web/app.py": "57f02fab30329af110ddfad0b9d6255b83345bbba24c290dba46bbd5233b247e",
+        "README.md": "8bf809cde7204b5ce9e3ea95f45277bf54b91ec1500f724696cb876c4c5d9370",
+        "requirements-dev.txt": "b2cf40cfde63ffcd654d233d12aebeb06ea2092d1cbd22aa25c34efacfcfd804",
+        "requirements.txt": "bf8e22efe0dc59e74cc0e0d7a406ff60071bc0d927bf6e1001a4ade8c958a58d"
+      },
+      "anchors": [
+        {
+          "path": "run.py",
+          "line": 1,
+          "match": "from paper_searcher.web.app import app"
+        },
+        {
+          "path": "run.py",
+          "line": 5,
+          "match": "port=8770"
+        },
+        {
+          "path": "paper_searcher/web/app.py",
+          "line": 241,
+          "match": "static_folder=\"static\""
+        },
+        {
+          "path": "paper_searcher/web/app.py",
+          "line": 246,
+          "match": "send_from_directory(app.static_folder, \"index.html\")"
+        },
+        {
+          "path": "README.md",
+          "line": 5,
+          "match": "intentionally independent"
+        },
+        {
+          "path": "README.md",
+          "line": 35,
+          "match": "OPENALEX_API_KEY"
+        }
+      ],
+      "asset_paths": [
+        "paper_searcher/web/static/index.html",
+        "paper_searcher/web/static/pah-compat.css",
+        "paper_searcher/web/static/pah-module-theme.css"
+      ],
+      "static_import_scan": {
+        "files_parsed": 21,
+        "parse_errors": [],
+        "external_top_level_import_observations": {
+          "flask": {
+            "count": 1,
+            "examples": [
+              {
+                "path": "paper_searcher/web/app.py",
+                "line": 3
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
