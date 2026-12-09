@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 
 from .components import ECOSYSTEM, GitComponent, PythonComponent
+from .source_classification import SourceObservation, inspect_source
 
 
 class SourceLocationError(ValueError):
@@ -33,10 +34,20 @@ def config_file(root: Path) -> Path:
 
 def _settings(root: Path) -> dict[str, str]:
     path = config_file(root)
-    if not path.is_file():
+    if not path.exists() and not path.is_symlink():
         return {}
+    if not path.is_file():
+        raise SourceLocationError(f"Source-location config is not a readable file: {path}")
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"Duplicate configuration key: {key}")
+            result[key] = value
+        return result
+
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs)
     except (OSError, ValueError) as exc:
         raise SourceLocationError(f"Invalid PAH source-location config at {path}: {exc}") from exc
     if not isinstance(raw, dict) or raw.get("version") != 1 or not isinstance(raw.get("sources"), dict):
@@ -74,21 +85,17 @@ def _editable_install_path(root: Path, key: str) -> Path | None:
         url = urlparse(info.get("url", ""))
         if url.scheme != "file" or url.netloc not in {"", "localhost"}:
             return None
-        candidate = Path(unquote(url.path)).resolve()
-        if not _not_embedded(root, candidate):
-            return None
-        if not candidate.is_dir() or not ((candidate / "pyproject.toml").is_file() or (candidate / "setup.py").is_file()):
-            return None
-        git_top = _git_top(candidate)
-        if git_top is not None and git_top != candidate:
-            return None
-        return candidate
+        # Keep the original path, even if stale, nested, or a symlink. The
+        # canonical classifier, not metadata discovery, decides eligibility.
+        return Path(unquote(url.path))
     except (metadata.PackageNotFoundError, OSError, ValueError, TypeError, AttributeError):
         return None
 
 
 def _source_candidate(root: Path, key: str, fallback: str | Path | None = None) -> tuple[Path, str]:
-    """Select a candidate using the existing precedence, retaining its origin."""
+    """Select exactly one candidate; never substitute a lower-priority source
+    after an invalid selection. Fallback is a legacy path-projection argument.
+    """
     if key not in KNOWN_KEYS:
         return (root / fallback if fallback is not None else root).expanduser(), "host_or_fallback"
     override = _env_override(key)
@@ -100,28 +107,76 @@ def _source_candidate(root: Path, key: str, fallback: str | Path | None = None) 
     if fallback is None:
         fallback = root.parent / SOURCE_NAMES[key]
     default = (root / fallback).expanduser()
-    if default.is_dir():
+    # Existing invalid files and dangling symlinks are evidence, not absence.
+    if default.exists() or default.is_symlink():
         return default, "default"
     editable = _editable_install_path(root, key)
     return (editable, "editable_metadata") if editable is not None else (default, "default")
 
 
 def source_path(root: Path, key: str, fallback: str | Path | None = None) -> Path:
-    """Resolve a configured source, or an adjacent default. Never scan user files."""
-    return _source_candidate(root.resolve(), key, fallback)[0].resolve()
+    """Legacy location projection ONLY; not a validation or execution gate.
 
-
-def inspect_resolved_source(root: Path, key: str):
-    """Read-only classification of the same candidate used by legacy resolution.
-
-    Registration/installer enforcement is migrated separately in 02B/03A.
+    Existing consumers migrate in 03B/03C/05. New consumers must use
+    resolve_source and require_source rather than checking Path.exists().
     """
-    from .source_classification import inspect_source
-    component = ECOSYSTEM.component(key)
+    candidate, origin = _source_candidate(root.resolve(), key, fallback)
+    # Discovery now retains invalid editable candidates for diagnostics. Do not
+    # expose those newly retained paths to legacy install/update consumers.
+    if origin == "editable_metadata":
+        observation = inspect_source(root, key, candidate, origin=origin)
+        if not observation.standalone_eligible:
+            raise SourceLocationError(f"{key}: {observation.diagnostic}")
+    return candidate.resolve()
+
+
+def resolve_source(root: Path, key: str) -> SourceObservation:
+    """Resolve and classify the manifest-owned candidate without side effects.
+
+    Unlike source_path, unknown IDs fail closed and caller-specific fallback
+    paths cannot override the canonical manifest location.
+    """
+    try:
+        component = ECOSYSTEM.component(key)
+    except KeyError as exc:
+        raise SourceLocationError(f"Unknown component: {key!r}") from exc
     if component.role == "companion":
         return inspect_source(root, component.key, None, origin="unresolved")
-    path, origin = _source_candidate(root.resolve(), component.key)
+    try:
+        path, origin = _source_candidate(root.resolve(), component.key)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return SourceObservation(component.key, "resolution_error", None, None,
+                                 "unknown", "unverified", str(exc),
+                                 component.package.distribution if component.package else None)
     return inspect_source(root, component.key, path, origin=origin)
+
+
+def inspect_resolved_source(root: Path, key: str) -> SourceObservation:
+    """Compatibility name for the canonical validated resolver."""
+    return resolve_source(root, key)
+
+
+def require_source(root: Path, key: str, *, git_only: bool = False) -> Path:
+    """Require a fresh eligible standalone observation, optionally Git-only.
+
+    This verifies location and static identity, not provenance, dependency
+    readiness or authorization. Mutation callers must recheck their own
+    operation-specific preconditions immediately before executing.
+    """
+    observation = resolve_source(root, key)
+    if not observation.standalone_eligible or observation.resolved_path is None:
+        raise SourceLocationError(f"{observation.component_id}: {observation.status} ({observation.origin}): {observation.diagnostic}")
+    if git_only and observation.source_kind != "git":
+        raise SourceLocationError(f"{observation.component_id}: independent Git checkout required; found {observation.source_kind}.")
+    return Path(observation.resolved_path)
+
+
+def source_snapshot(root: Path) -> dict:
+    """Read-only per-component observations; not a transactional filesystem lock."""
+    observations = [resolve_source(root, key).to_dict() for key in ECOSYSTEM.components]
+    return {"schema": "pah-source-snapshot@1", "host_root": str(root.resolve()),
+            "components": observations, "installation_verified": False,
+            "execution_authorized": False}
 
 
 def _not_embedded(root: Path, path: Path) -> bool:
@@ -140,7 +195,6 @@ def _git_top(path: Path) -> Path | None:
 
 def validate_source_path(root: Path, key: str, raw_path: str) -> Path:
     """Require the canonical static identity and standalone ownership observation."""
-    from .source_classification import inspect_source
     if key not in KNOWN_KEYS:
         raise SourceLocationError(f"Unrecognized standalone component: {key}")
     if not isinstance(raw_path, str) or not raw_path.strip():
@@ -208,6 +262,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="PAH source checkout")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="Show resolved source directories")
+    actions.add_parser("snapshot", help="Observe all declared component sources (JSON)")
+    required_parser = actions.add_parser("require", help="Print a validated standalone source path, or fail")
+    required_parser.add_argument("key", choices=sorted(set(ECOSYSTEM.components) | set(ECOSYSTEM.aliases)))
+    required_parser.add_argument("--git-only", action="store_true", help="Require an independent Git checkout")
     inspect_parser = actions.add_parser("inspect", help="Classify a source without modifying it (JSON)")
     inspect_parser.add_argument("key", choices=sorted(set(ECOSYSTEM.components) | set(ECOSYSTEM.aliases)))
     inspect_parser.add_argument("--path", type=Path, help="Inspect an explicit candidate instead of resolving it")
@@ -233,8 +291,11 @@ def main(argv: list[str] | None = None) -> int:
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     args = parser.parse_args(argv)
     try:
-        if args.action == "inspect":
-            from .source_classification import inspect_source
+        if args.action == "snapshot":
+            print(json.dumps(source_snapshot(args.root), indent=2, sort_keys=True))
+        elif args.action == "require":
+            print(require_source(args.root, args.key, git_only=args.git_only))
+        elif args.action == "inspect":
             if args.bundle_root is not None and args.path is None:
                 parser.error("--bundle-root requires --path")
             observation = (inspect_source(args.root, args.key, args.path, bundle_root=args.bundle_root)

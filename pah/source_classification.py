@@ -125,7 +125,9 @@ def inspect_source(host_root: Path, component_id: str, candidate: str | Path | N
         in_bundle = bundle is not None and (resolved == bundle or bundle in resolved.parents)
         if bundle is not None and not in_bundle:
             return record("invalid", "invalid", "Candidate is outside the proposed bundle root.")
-        if component.role != "host" and (resolved == host or host in resolved.parents) and not in_bundle:
+        if component.role != "host" and (resolved == host or host in resolved.parents
+                                         or lexical == host or host in lexical.parents
+                                         or lexical == host_root.absolute() or host_root.absolute() in lexical.parents) and not in_bundle:
             return record("prohibited", "invalid", "Standalone source must be outside PAH.")
         if not resolved.exists():
             if lexical.is_symlink():

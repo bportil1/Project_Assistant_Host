@@ -71,7 +71,12 @@ def plan_clone(root: Path, key: str, *, remote: str | None = None,
         branch = os.environ.get(f"PAH_CLONE_BRANCH_{key.upper()}") or None
     if branch is not None and (not branch or branch.startswith("-") or any(c.isspace() or ord(c) < 32 for c in branch)):
         raise CloneError("Invalid requested branch/tag.")
-    candidate = destination if destination is not None else _source_candidate(root.resolve(), key)[0]
+    if destination is None:
+        candidate, candidate_origin = _source_candidate(root.resolve(), key)
+        if candidate_origin == "editable_metadata":
+            raise CloneError("Editable-install metadata is not acquisition destination authority; provide --destination explicitly.")
+    else:
+        candidate = destination
     target = _destination(root, candidate)
     return {"schema": "pah-git-acquisition-plan@1", "component_id": key,
             "remote": url, "remote_origin": origin, "transport": transport,
@@ -98,7 +103,14 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
             raise CloneError(f"Environment override for {key} is active; registration would be ineffective.")
         _settings(root)
     target = Path(plan["destination"])
-    raw_target = destination if destination is not None else _source_candidate(root.resolve(), key)[0]
+    if destination is None:
+        raw_target, candidate_origin = _source_candidate(root.resolve(), key)
+        if candidate_origin == "editable_metadata":
+            raise CloneError("Editable-install metadata is not acquisition destination authority; provide --destination explicitly.")
+    else:
+        raw_target = destination
+    if _destination(root, raw_target) != target:
+        raise CloneError("Destination changed after acquisition planning.")
     # Avoid inherited repository state, URL rewriting, credential helpers,
     # templates, filters and recursive submodule network access. SSH agent and
     # ordinary OS SSH configuration remain available to the user's Git process.
