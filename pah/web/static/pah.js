@@ -3110,6 +3110,98 @@
     }
   }
 
+  let environmentSourceRequest = 0;
+  let environmentSourceBusy = false;
+
+  function renderEnvironmentSources(data) {
+    const list = $('pahEnvironmentSourcesList');
+    const status = $('pahEnvironmentSourcesStatus');
+    list.replaceChildren();
+    if (data?.schema !== 'pah-source-configuration@1' || !Array.isArray(data.components)) {
+      throw new Error('Unexpected source configuration response.');
+    }
+    status.textContent = data.configuration_error || `Registry: ${data.config_path} — local observations only`;
+    for (const item of data.components) {
+      const row = document.createElement('li');
+      const label = document.createElement('strong');
+      label.textContent = item.label || item.component_id;
+      row.append(label);
+      const line = (text, className = 'small-muted') => {
+        const span = document.createElement('span');
+        span.className = className;
+        span.textContent = text;
+        row.append(span);
+      };
+      line(`${item.source_kind} · ${item.status}`, item.standalone_eligible ? 'pah-environment-ready' : 'pah-environment-warning');
+      line(`Saved: ${item.saved_path || 'Not explicitly configured'}`);
+      line(`Candidate (${item.origin}): ${item.candidate || 'None'}`);
+      if (item.resolved_path && item.resolved_path !== item.candidate) line(`Resolved: ${item.resolved_path}`);
+      if (item.environment_override) line(`Environment override: ${item.environment_override}`);
+      line(item.diagnostic || '');
+      if (item.editable) {
+        const actions = document.createElement('div');
+        actions.className = 'pah-environment-actions';
+        const locate = document.createElement('button');
+        locate.type = 'button'; locate.textContent = 'Locate source';
+        locate.setAttribute('aria-label', `Locate source for ${label.textContent}`);
+        locate.onclick = () => {
+          const path = window.prompt(`Absolute standalone source directory for ${label.textContent}:`, item.saved_path || item.resolved_path || '');
+          if (path === null || !path.trim()) return;
+          saveEnvironmentSource(item.component_id, path.trim());
+        };
+        actions.append(locate);
+        if (item.saved_path) {
+          const reset = document.createElement('button');
+          reset.type = 'button'; reset.textContent = 'Clear saved path';
+          reset.setAttribute('aria-label', `Clear saved path for ${label.textContent}`);
+          reset.onclick = () => {
+            if (window.confirm(`Clear the saved path for ${label.textContent} and resume normal discovery? No files will be moved.`)) saveEnvironmentSource(item.component_id, null);
+          };
+          actions.append(reset);
+        }
+        row.append(actions);
+      }
+      list.append(row);
+    }
+  }
+
+  function setEnvironmentSourceBusy(busy) {
+    environmentSourceBusy = busy;
+    $('pahEnvironmentSourcesRefresh').disabled = busy;
+    for (const button of $('pahEnvironmentSourcesList').querySelectorAll('button')) button.disabled = busy;
+  }
+
+  async function refreshEnvironmentSources() {
+    if (!$('pahEnvironmentSourcesList') || environmentSourceBusy) return;
+    const request = ++environmentSourceRequest;
+    $('pahEnvironmentSourcesList').replaceChildren();
+    $('pahEnvironmentSourcesStatus').textContent = 'Checking canonical source configuration…';
+    try {
+      const data = await api('/api/components/source-configuration');
+      if (request !== environmentSourceRequest) return;
+      renderEnvironmentSources(data);
+    } catch (error) {
+      if (request !== environmentSourceRequest) return;
+      $('pahEnvironmentSourcesStatus').textContent = `Source configuration unavailable — ${error.message}`;
+    }
+  }
+
+  async function saveEnvironmentSource(key, path) {
+    if (environmentSourceBusy) return;
+    ++environmentSourceRequest;
+    setEnvironmentSourceBusy(true);
+    try {
+      const data = await api('/api/components/source-configuration', {method: 'POST', body: JSON.stringify({key, path})});
+      renderEnvironmentSources(data);
+      $('pahEnvironmentSourcesStatus').textContent += ' · Saved; installation and running instances unchanged.';
+    } catch (error) {
+      $('pahEnvironmentSourcesList').replaceChildren();
+      $('pahEnvironmentSourcesStatus').textContent = `Save outcome not confirmed — ${error.message}. Refresh before retrying.`;
+    } finally {
+      setEnvironmentSourceBusy(false);
+    }
+  }
+
   function selectEnvironmentPanel(key, {focus = false, refresh = true} = {}) {
     const tabs = [...document.querySelectorAll('[data-env-tab]')];
     const selected = tabs.find(tab => tab.dataset.envTab === key);
@@ -3125,6 +3217,7 @@
     if (key === 'applications') refreshEnvironmentModules();
     if (key === 'infrastructure') refreshSharedInfrastructure();
     if (key === 'runtime') refreshEnvironment().catch(() => {});
+    if (key === 'sources') refreshEnvironmentSources();
   }
 
   function openHostEnvironmentDialog() {
@@ -5905,6 +5998,7 @@
   $('pahEnvironmentClose').onclick = () => $('pahEnvironmentDialog').close();
   $('pahEnvironmentSharedRefresh').onclick = () => refreshSharedInfrastructure().catch(() => {});
   $('pahEnvironmentModulesRefresh').onclick = refreshEnvironmentModules;
+  $('pahEnvironmentSourcesRefresh').onclick = refreshEnvironmentSources;
   $('pahEnvironmentPythonRefresh').onclick = () => refreshEnvironment().catch(() => {});
   $('pahEnvironmentManageModules').onclick = () => $('workspaceResourcesButton').click();
   $('pahEnvironmentJobs').onclick = () => {

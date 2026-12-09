@@ -263,6 +263,12 @@ def configure_source(root: Path, key: str, path: str | None) -> Path | None:
         settings[key] = str(selected)
     else:
         settings.pop(key, None)
+    _write_settings(root, settings)
+    return selected
+
+
+def _write_settings(root: Path, settings: dict[str, str]) -> None:
+    """Publish the existing version-one registry without rewriting source trees."""
     output = config_file(root)
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary = None
@@ -276,7 +282,101 @@ def configure_source(root: Path, key: str, path: str | None) -> Path | None:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return selected
+
+
+def source_configuration(root: Path) -> dict:
+    """Read-only configuration view; source validity is not runtime readiness."""
+    try:
+        saved = _settings(root)
+        error = None
+    except SourceLocationError as exc:
+        saved, error = {}, str(exc)
+    records = []
+    for key, component in ECOSYSTEM.components.items():
+        observation = resolve_source(root, key).to_dict()
+        override = _env_override(key) if key in KNOWN_KEYS else None
+        records.append({**observation, "label": component.label,
+                        "saved_path": saved.get(key), "environment_override": override,
+                        "editable": key in KNOWN_KEYS and not override and error is None})
+    return {"schema": "pah-source-configuration@1", "host_root": str(root.resolve()),
+            "config_path": str(config_file(root)), "configuration_error": error,
+            "components": records, "installation_verified": False,
+            "execution_authorized": False}
+
+
+def _portable_base(base: Path) -> Path:
+    base = base.expanduser()
+    if not base.is_absolute() or not base.is_dir():
+        raise SourceLocationError("Provide an existing absolute portable base directory.")
+    return base.resolve()
+
+
+def _portable_relative(key: str, raw: str) -> str:
+    if (key not in KNOWN_KEYS or not isinstance(raw, str) or not raw
+            or any(part in {"", ".", ".."} for part in raw.split("/"))
+            or "\\" in raw or ":" in raw or any(ord(char) < 32 for char in raw)):
+        raise SourceLocationError(f"Invalid portable relative mapping for {key!r}.")
+    return raw
+
+
+def export_portable_sources(root: Path, base: Path) -> dict:
+    """Export saved mappings only; never capture environment or inferred paths."""
+    base = _portable_base(base)
+    mappings = {}
+    for key, raw in sorted(_settings(root).items()):
+        path = validate_source_path(root, key, raw)
+        if path == base or not path.is_relative_to(base):
+            raise SourceLocationError(f"{key}: saved source must be a strict descendant of the portable base.")
+        mappings[key] = _portable_relative(key, path.relative_to(base).as_posix())
+    return {"schema": "pah-portable-sources@1", "sources": mappings}
+
+
+def _read_portable(path: Path) -> dict:
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise SourceLocationError(f"Duplicate portable key: {key}")
+            result[key] = value
+        return result
+    try:
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    except (OSError, ValueError) as exc:
+        raise SourceLocationError(f"Invalid portable source document: {exc}") from exc
+
+
+def import_portable_sources(root: Path, document: dict, base: Path, *, apply: bool = False) -> dict:
+    """Preview or merge validated relative mappings into the existing registry.
+
+    No source directories are created or moved. Unlisted mappings are preserved.
+    """
+    base = _portable_base(base)
+    if (not isinstance(document, dict) or set(document) != {"schema", "sources"}
+            or document["schema"] != "pah-portable-sources@1"
+            or not isinstance(document["sources"], dict)):
+        raise SourceLocationError("Invalid portable source schema.")
+    settings = dict(_settings(root))
+    changes = []
+    for key, raw in sorted(document["sources"].items()):
+        _portable_relative(key, raw)
+        if _env_override(key):
+            raise SourceLocationError(f"Environment override for {key} is active; remove it before importing.")
+        candidate = base / raw
+        try:
+            resolved = candidate.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise SourceLocationError(f"{key}: portable mapping cannot be resolved: {exc}") from exc
+        if resolved == base or not resolved.is_relative_to(base):
+            raise SourceLocationError(f"{key}: portable mapping escapes the selected base.")
+        selected = validate_source_path(root, key, str(candidate))
+        if selected != resolved or not selected.is_relative_to(base):
+            raise SourceLocationError(f"{key}: source changed during portable mapping validation.")
+        changes.append({"component_id": key, "previous_path": settings.get(key), "selected_path": str(selected)})
+        settings[key] = str(selected)
+    if apply and changes:
+        _write_settings(root, settings)
+    return {"schema": "pah-portable-source-import@1", "base": str(base),
+            "applied": bool(apply), "changes": changes, "installation_verified": False}
 
 
 def resolved_python_component(root: Path, component: PythonComponent) -> PythonComponent:
@@ -307,6 +407,13 @@ def main(argv: list[str] | None = None) -> int:
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="Show resolved source directories")
     actions.add_parser("snapshot", help="Observe all declared component sources (JSON)")
+    actions.add_parser("configuration", help="Show saved and effective source locations (JSON)")
+    export_parser = actions.add_parser("export-portable", help="Export saved mappings relative to an explicit base")
+    export_parser.add_argument("--base", type=Path, required=True)
+    import_parser = actions.add_parser("import-portable", help="Preview or merge portable mappings")
+    import_parser.add_argument("document", type=Path)
+    import_parser.add_argument("--base", type=Path, required=True)
+    import_parser.add_argument("--apply", action="store_true", help="Save all validated mappings; default is preview")
     required_parser = actions.add_parser("require", help="Print a validated standalone source path, or fail")
     required_parser.add_argument("key", choices=sorted(set(ECOSYSTEM.components) | set(ECOSYSTEM.aliases)))
     required_parser.add_argument("--git-only", action="store_true", help="Require an independent Git checkout")
@@ -335,7 +442,13 @@ def main(argv: list[str] | None = None) -> int:
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     args = parser.parse_args(argv)
     try:
-        if args.action == "snapshot":
+        if args.action == "configuration":
+            print(json.dumps(source_configuration(args.root), indent=2, sort_keys=True))
+        elif args.action == "export-portable":
+            print(json.dumps(export_portable_sources(args.root, args.base), indent=2, sort_keys=True))
+        elif args.action == "import-portable":
+            print(json.dumps(import_portable_sources(args.root, _read_portable(args.document), args.base, apply=args.apply), indent=2, sort_keys=True))
+        elif args.action == "snapshot":
             print(json.dumps(source_snapshot(args.root), indent=2, sort_keys=True))
         elif args.action == "require":
             print(require_source(args.root, args.key, git_only=args.git_only))
@@ -360,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.key}: {selected} (configuration saved; source unchanged)")
         elif args.action == "reset":
             configure_source(args.root, args.key, None)
-            print(f"{args.key}: reset to the sibling default (source unchanged)")
+            print(f"{args.key}: saved mapping cleared; normal discovery resumes (source unchanged)")
         else:
             for key in sorted(KNOWN_KEYS):
                 observation = inspect_resolved_source(args.root, key)

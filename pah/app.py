@@ -828,6 +828,17 @@ def create_app(
         """Read-only readiness of mandatory shared infrastructure, not a science module."""
         return jsonify({"ok": True, "shared": shared_infrastructure_snapshot(Path(__file__).resolve().parents[1])})
 
+    @app.get("/api/components/source-configuration")
+    def component_source_configuration():
+        return jsonify({"ok": True, **component_versions.source_configuration()})
+
+    @app.post("/api/components/source-configuration")
+    def component_source_configuration_save():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) != {"key", "path"} or not isinstance(payload["key"], str) or (payload["path"] is not None and not isinstance(payload["path"], str)):
+            raise ComponentVersionError("Provide a component key and an explicit path or null to clear the saved mapping.")
+        return jsonify({"ok": True, **component_versions.configure_source_only(payload["key"], payload["path"])})
+
     @app.get("/api/components/status")
     def component_versions_status():
         return jsonify({"ok": True, **component_versions.snapshot()})

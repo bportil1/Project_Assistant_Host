@@ -16,7 +16,7 @@ from typing import Iterable, Sequence
 from .components import GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
 from .source_locations import (
     source_path, configure_source, resolved_git_component, resolved_python_component,
-    SourceLocationError, require_source,
+    SourceLocationError, require_source, source_configuration,
 )
 from .lifecycle import (
     LifecycleError,
@@ -489,7 +489,7 @@ class ComponentVersionManager:
         self._last_fetch_at: str | None = None
         self._compatibility: dict = {"status": "unknown", "checked_at": None, "results": []}
 
-    def set_source_location(self, key: str, path: str | None) -> dict:
+    def configure_source_only(self, key: str, path: str | None) -> dict:
         """Configure an explicit standalone source path without touching its contents."""
         with self._lock:
             if key not in self._by_key and key != "pah_shared":
@@ -499,6 +499,16 @@ class ComponentVersionManager:
             except (SourceLocationError, OSError) as exc:
                 raise ComponentVersionError(str(exc)) from exc
             self._compatibility = {"status": "unknown", "checked_at": None, "results": []}
+            return source_configuration(self.root)
+
+    def source_configuration(self) -> dict:
+        with self._lock:
+            return source_configuration(self.root)
+
+    def set_source_location(self, key: str, path: str | None) -> dict:
+        # Preserve the legacy component-version response contract.
+        with self._lock:
+            self.configure_source_only(key, path)
             return self.snapshot()
 
     def _select(self, keys: Iterable[str] | None) -> tuple[GitComponent, ...]:

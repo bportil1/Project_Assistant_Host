@@ -613,6 +613,20 @@
         <div class="pah-environment-actions">
           <button id="toolsComponentVersions" type="button"><span>Component Versions &amp; Sources…</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
         </div>
+        <h4>Local source configuration</h4>
+        <p class="small-muted">Saved paths are separate from effective candidates. Changing a path does not move source files, reinstall packages or retarget existing instances. Restart PAH after reconciling editable installations.</p>
+        <div class="pah-environment-actions">
+          <button id="pahEnvironmentSourcesRefresh" type="button">Refresh local source observations</button>
+        </div>
+        <p id="pahEnvironmentSourcesStatus" role="status" class="small-muted">Source configuration not checked.</p>
+        <ul id="pahEnvironmentSourcesList" class="pah-environment-module-list pah-source-list" aria-label="Standalone component sources"></ul>
+        <details>
+          <summary>Portable source configuration (local CLI)</summary>
+          <p class="small-muted">Export explicitly saved paths beneath a common base. On another machine, preview with its local base before applying. Unlisted mappings are preserved. No sources are copied.</p>
+          <pre class="pah-environment-python">python -m pah.source_locations export-portable --base ~/cluster &gt; sources.json
+python -m pah.source_locations import-portable sources.json --base ~/cluster
+python -m pah.source_locations import-portable sources.json --base ~/cluster --apply</pre>
+        </details>
         <p class="small-muted">Opening this panel does not fetch, update, install or run compatibility tests. Remote actions in the component manager remain explicit; use local inspection for offline work.</p>
       </section>
       <section id="pahEnvRuntimePanel" role="tabpanel" aria-labelledby="pahEnvRuntimeTab" data-env-panel="runtime" hidden>

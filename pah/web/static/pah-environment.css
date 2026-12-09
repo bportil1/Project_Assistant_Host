@@ -150,3 +150,9 @@
   .pah-environment-module-list { grid-template-columns: minmax(0, 1fr); }
 }
 .pah-environment-infrastructure span { overflow-wrap: anywhere; }
+
+/* REL-LC-03D: long local paths remain readable in source diagnostics. */
+.pah-source-list { grid-template-columns: minmax(0, 1fr); }
+.pah-source-list li { min-width: 0; overflow-wrap: anywhere; }
+.pah-source-list .pah-environment-actions { margin: 4px 0 0; }
+#pahEnvironmentSourcesStatus { overflow-wrap: anywhere; }
