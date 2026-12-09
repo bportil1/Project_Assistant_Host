@@ -615,6 +615,19 @@
           <button id="pahAcquireExecute" type="button" hidden disabled>Apply reviewed source action</button>
           <span id="pahAcquireStatus" role="status" aria-live="polite" class="small-muted"></span>
         </div>
+        <div id="pahInstallPanel" class="pah-environment-infrastructure pah-acquire-panel" hidden>
+          <strong id="pahInstallTitle">Install selected application</strong>
+          <label for="pahInstallMode">Dependency mode</label>
+          <select id="pahInstallMode"><option value="offline">Offline — existing local dependencies</option><option value="online">Online — allow Python dependency downloads</option></select>
+          <span class="small-muted">Uses the existing PAH virtual environment. Stop all applications and other PAH sessions first. Setup reconciles Core and PAH_Shared as well. Restart PAH after installation.</span>
+          <button id="pahInstallReview" type="button">Review installation</button>
+          <pre id="pahInstallPlan" class="pah-environment-python" hidden></pre>
+          <label id="pahInstallNetworkLabel" hidden><input id="pahInstallNetwork" type="checkbox"> Authorize Python dependency downloads for this installation</label>
+          <button id="pahInstallStart" type="button" hidden disabled>Install reviewed selection</button>
+          <button id="pahInstallCheck" type="button">Check installation status</button>
+          <button id="pahInstallClose" type="button">Close installation panel</button>
+          <pre id="pahInstallStatus" class="pah-environment-python" role="status" aria-live="polite"></pre>
+        </div>
         <ul id="pahEnvironmentModuleList" class="pah-environment-module-list" aria-label="Available application status"><li>Checking applications…</li></ul>
         <p id="pahEnvironmentModuleScope" role="status" class="small-muted">Application context not checked.</p>
         <div class="pah-environment-actions">
@@ -634,6 +647,7 @@
         <div class="pah-environment-actions">
           <button id="pahEnvironmentSharedRefresh" type="button">Refresh readiness</button>
           <button id="pahEnvironmentSharedSource" type="button">Manage PAH_Shared source…</button>
+          <button id="pahEnvironmentSharedInstall" type="button">Install / reconcile required infrastructure…</button>
         </div>
       </section>
       <section id="pahEnvSourcesPanel" role="tabpanel" aria-labelledby="pahEnvSourcesTab" data-env-panel="sources" hidden>

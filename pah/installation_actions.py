@@ -1,0 +1,197 @@
+"""Reviewed selected legacy-host installation jobs. No source acquisition here.
+
+The running host must be restarted after a successful install. Progress is
+process state and a local diagnostic log, not a fabricated percentage.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import threading
+from uuid import uuid4
+
+from .components import ECOSYSTEM
+from .core.file_locking import interprocess_lock
+from .lifecycle import LifecycleError, _venv_python, preflight_standalone_sources
+from .offline_source_builds import offline_requested, project_metadata, verify_local_requirements
+from .installed_verification import sha256
+
+
+class InstallationActionError(ValueError):
+    pass
+
+
+def review_installation(root: Path, payload: object) -> dict:
+    if (not isinstance(payload, dict) or set(payload) != {'key', 'mode'}
+            or not isinstance(payload['key'], str) or payload['mode'] not in ('offline', 'online')):
+        raise InstallationActionError('Select one application and offline or online dependency mode.')
+    key = payload['key']
+    owner = ECOSYSTEM.components.get(key)
+    if not owner or owner.owner_contract != 'archive_metadata' or owner.role not in ('application', 'infrastructure') or not owner.package:
+        raise InstallationActionError('Component does not have a managed installation contract.')
+    root = root.resolve()
+    python = _venv_python(root)
+    if not python.is_file() or (root / '.venv').is_symlink() or not (root / '.venv/pyvenv.cfg').is_file():
+        raise InstallationActionError('Existing local PAH .venv required; run initial setup first.')
+    config = root / '.venv/pyvenv.cfg'
+    settings = dict((k.strip().lower(), v.strip().lower()) for k, v in
+                    (line.split('=', 1) for line in config.read_text(encoding='utf-8').splitlines() if '=' in line))
+    if settings.get('include-system-site-packages') != 'false':
+        raise InstallationActionError('Managed installation requires a venv without system site-packages.')
+    profile = 'core' if key == 'pah_shared' else 'custom'
+    components = [] if profile == 'core' else [key]
+    try:
+        selection = preflight_standalone_sources(root, profile=profile, components=components)
+        sources = []
+        for component_id in selection.order:
+            path = selection.paths[component_id]
+            project, _ = project_metadata(path)
+            sources.append({'key': component_id, 'path': str(path), 'distribution': project['name'],
+                            'extra': ECOSYSTEM.component(component_id).package.default_extra,
+                            'metadata_sha256': sha256(path / 'pyproject.toml')})
+    except (LifecycleError, ValueError, OSError, KeyError) as exc:
+        raise InstallationActionError(f'Installation preflight failed: {exc}') from exc
+    plan = {'schema': 'pah-installation-review@1', 'key': key, 'mode': payload['mode'],
+            'profile': profile, 'components': components, 'sources': sources,
+            'interpreter': str(python), 'venv_config_sha256': sha256(config), 'interpreter_resolved': str(python.resolve()),
+            'network_blocked': payload['mode'] == 'online' and offline_requested(),
+            'restart_required': True, 'execution_authorized': False}
+    plan['plan_token'] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+    return plan
+
+
+def _environment(plan):
+    # Do not inherit pip targets, index credentials, Python path or clone dry-run
+    # settings. Preserve source bindings explicitly, and respect existing offline policy.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('PIP_', 'PYTHON', 'PAH_', 'CONDA', 'LD_', 'DYLD_', 'GIT_'))
+           and k.upper() not in {'VIRTUAL_ENV', '__PYVENV_LAUNCHER__'}}
+    env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INPUT='1', PIP_DISABLE_PIP_VERSION_CHECK='1', GIT_ALLOW_PROTOCOL='file')
+    if plan['mode'] == 'offline':
+        env.update(PAH_LOCAL_ONLY='1', PIP_NO_INDEX='1')
+    for source in plan['sources']:
+        if source['key'] != 'pah':
+            env['PAH_SOURCE_' + source['key'].upper()] = source['path']
+    return env
+
+
+def _install(root, plan, log):
+    cmd = [plan['interpreter'], '-u', '-m', 'pah.lifecycle', '--root', str(root),
+           'setup', '--profile', plan['profile']]
+    for key in plan['components']:
+        cmd.extend(['--component', key])
+    env = _environment(plan)
+    with log.open('ab') as stream:
+        result = subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                stdout=stream, stderr=subprocess.STDOUT, check=False)
+        if result.returncode:
+            return result.returncode
+        result = subprocess.run([plan['interpreter'], '-I', '-m', 'pip', 'check'], cwd=root, env=env,
+                                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, check=False)
+        if result.returncode:
+            return result.returncode
+        requirements = [source['distribution'] + ('[' + source['extra'] + ']' if source['extra'] else '')
+                        for source in plan['sources']]
+        verify_local_requirements(plan['interpreter'], requirements, cwd=root)
+        stream.write(b'Selected installed dependency closure verified.\n')
+        return 0
+
+
+class InstallationJobs:
+    """One installation at a time per host process; cross-process managed lock.
+
+    Status is live in this host process. Local logs and terminal result files
+    survive a restart. An externally interrupted installation is not rolled back.
+    """
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._job = None
+        self._restart_pending = False
+
+    def busy(self):
+        with self._lock:
+            return bool(self._job and self._job["state"] in ("queued", "running"))
+
+    def restart_pending(self):
+        with self._lock:
+            return self._restart_pending
+
+    def status(self):
+        with self._lock:
+            if self._job is None:
+                return {'schema': 'pah-installation-job@1', 'job': None}
+            job = dict(self._job)
+            try:
+                job['log_bytes'] = Path(job['log']).stat().st_size
+            except OSError:
+                job['log_bytes'] = None
+            return {'schema': 'pah-installation-job@1', 'job': job}
+
+    def start(self, root, payload, *, active_instances=lambda: False):
+        if (not isinstance(payload, dict) or set(payload) != {'request', 'plan_token', 'allow_network'}
+                or not isinstance(payload['plan_token'], str) or type(payload['allow_network']) is not bool):
+            raise InstallationActionError('Reviewed installation request and explicit network decision required.')
+        root = root.resolve()
+        with self._lock:
+            if self._job and self._job['state'] in ('queued', 'running'):
+                raise InstallationActionError('An installation is already in progress.')
+            plan = review_installation(root, payload['request'])
+            if plan['plan_token'] != payload['plan_token']:
+                raise InstallationActionError('Installation review is stale; review again.')
+            if plan['network_blocked'] or payload['allow_network'] != (plan['mode'] == 'online'):
+                raise InstallationActionError('Dependency network authorization does not match the reviewed mode or offline policy.')
+            if active_instances():
+                raise InstallationActionError('Stop all registered application instances before modifying the host environment.')
+            identity = uuid4().hex
+            directory = root / '.pah' / 'installation-jobs' / identity
+            directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+            log = directory / 'installation.log'
+            log.touch(mode=0o600, exist_ok=False)
+            self._job = {'id': identity, 'key': plan['key'], 'state': 'queued', 'log': str(log),
+                         'message': 'Waiting for managed installation lock.', 'restart_required': False, 'exit_code': None}
+            # Non-daemon: orderly process exit waits for the installer rather than
+            # abandoning a partially modified venv. No cancellation/rollback here.
+            try:
+                threading.Thread(target=self._worker, args=(root, dict(payload['request']), plan, log, active_instances),
+                                 name='pah-installation-' + identity, daemon=False).start()
+            except RuntimeError as exc:
+                self._job.update(state='failed', message='Could not start installation worker.', restart_required=self._restart_pending)
+                raise InstallationActionError('Could not start installation worker.') from exc
+            return self.status()
+
+    def _worker(self, root, request, plan, log, active_instances):
+        started = False
+        terminal = {'state': 'failed', 'restart_required': False,
+                    'message': 'Installation aborted; inspect the local diagnostic log.'}
+        try:
+            with interprocess_lock(root / '.pah' / 'installation-execution.lock'):
+                if review_installation(root, request) != plan or active_instances():
+                    raise InstallationActionError('Source review or active instance state changed before installation.')
+                with self._lock:
+                    self._job.update(state='running', message='Running selected setup and dependency consistency checks.')
+                started = True
+                code = _install(root, plan, log)
+                terminal = {'state': 'completed' if code == 0 else 'failed', 'exit_code': code,
+                            'restart_required': True,
+                            'message': 'Selected setup and pip check passed; restart PAH to discover applications.' if code == 0 else
+                            'Installation or readiness check failed. Environment may be partially changed; inspect the local log before retrying.'}
+        except Exception as exc:
+            terminal['restart_required'] = started
+            try:
+                with log.open('a', encoding='utf-8') as stream:
+                    stream.write(f'Installation aborted: {exc}\n')
+            except OSError:
+                pass
+        finally:
+            # Publish terminal state and write its result under the same lock;
+            # a subsequent start must not replace the record before persistence.
+            with self._lock:
+                self._restart_pending = self._restart_pending or terminal['restart_required']
+                terminal['restart_required'] = self._restart_pending
+                self._job.update(terminal)
+                try:
+                    (log.parent / 'result.json').write_text(json.dumps(self._job, indent=2), encoding='utf-8')
+                except OSError:
+                    self._job['message'] += ' Could not persist terminal result.'

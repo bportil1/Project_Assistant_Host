@@ -413,3 +413,17 @@ signature. The checks are not a sandbox; do not concurrently mutate sources or
 installed environments during a launch. Full application runtime acceptance,
 artifact handoffs, legacy host imports and remaining owner-specific project
 launch contracts remain separate work.
+
+### Install an acquired application from PAH (REL-LC-05D-04)
+
+After acquiring PAH_Shared and the application source, open **Tools → Environment
+→ Applications → Install / reconcile**. Choose offline (preinstalled local
+dependencies) or explicitly authorize online Python dependency installation,
+review the selected sources and host interpreter, and apply. Core and Shared
+are reconciled along with the selected application. The Required Infrastructure
+panel also exposes a Core-profile install action. Close other applications and
+PAH sessions first. Inspect installation status and the local diagnostic log;
+restart PAH after installation, then enable the application for the workspace.
+The action does not clone repositories, provision browser/system tools or
+activate independent environments. A failed install can leave partial package
+changes. See `docs/architecture/rel-lc/REL-LC-05D_04_IN_APP_INSTALLATION.md`.

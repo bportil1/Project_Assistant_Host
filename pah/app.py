@@ -26,6 +26,7 @@ from .shared_infrastructure import shared_infrastructure_snapshot
 from .application_catalog import application_catalog
 from .acquisition_settings import acquisition_configuration, configure_remote, discover_at, preview_clone
 from .acquisition_actions import review_acquisition, execute_acquisition
+from .installation_actions import InstallationJobs, InstallationActionError, review_installation
 from .source_locations import SourceLocationError
 from .runtime_activation import verify_for_launch, staged_project_modules
 from .full_tools import FullToolManager
@@ -138,6 +139,7 @@ def create_app(
     documents = DocumentIntegration(state_dir=instance_runtime.runtime_dir / "document-engine")
     references = ReferenceIntegration(state_dir=workspaces.state_dir / "references")
     component_versions = ComponentVersionManager(Path(__file__).resolve().parents[1])
+    installation_jobs = InstallationJobs()
     full_tools = FullToolManager(
         state_dir=instance_runtime.runtime_dir / "full-tools",
         analyzer_port=instance_runtime.port("analysis"),
@@ -371,6 +373,8 @@ def create_app(
         }
 
     def start_enabled_full_tools() -> None:
+        if installation_jobs.busy() or installation_jobs.restart_pending():
+            return
         surface_modules = {
             "analysis": "code_analyzer",
             "documents": "tech_documents",
@@ -804,6 +808,17 @@ def create_app(
 
     @app.before_request
     def check_orchestration_selection():
+        # Do not intentionally start another application or mutate source settings
+        # in this host while its Python environment is being reconciled.
+        if request.method == "POST":
+            endpoint = request.endpoint or ""
+            launch = endpoint in {"orchestration_launch_new_instance", "orchestration_module_launch",
+                                  "workspace_launch_project_instance", "launcher_open_workspace", "research_search_launch"} or (
+                    request.path.startswith("/api/orchestration/") and request.path.endswith("/launch"))
+            source_change = endpoint in {"component_acquisition_execute", "component_source_configuration_save",
+                                         "component_acquisition_configuration_save"}
+            if (installation_jobs.busy() and (launch or source_change)) or (launch and installation_jobs.restart_pending()):
+                return error_response(RuntimeError("Installation in progress or restart required; wait for completion and restart PAH."), 409)
         # Opt-in optimistic concurrency: updated PAH clients attach the token
         # observed with their module profile. Older clients remain compatible.
         # Instance-ID operations are bound to their original launched child,
@@ -887,6 +902,28 @@ def create_app(
             return jsonify({"ok": True, **execute_acquisition(component_versions.root, request.get_json(silent=True))})
         except (SourceLocationError, OSError, RuntimeError) as exc:
             raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/components/installation-review")
+    def component_installation_review():
+        try:
+            return jsonify({"ok": True, **review_installation(component_versions.root, request.get_json(silent=True))})
+        except (InstallationActionError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/components/installation-start")
+    def component_installation_start():
+        try:
+            return jsonify({"ok": True, **installation_jobs.start(
+                component_versions.root, request.get_json(silent=True),
+                active_instances=lambda: bool(runtime_registry.instances()) or any(
+                    item.get("available") for key, item in full_tools.status().get("tools", {}).items()
+                    if key != "research_search"))}), 202
+        except (InstallationActionError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.get("/api/components/installation-status")
+    def component_installation_status():
+        return jsonify({"ok": True, **installation_jobs.status()})
 
     @app.post("/api/components/acquisition-discovery")
     def component_acquisition_discovery():
