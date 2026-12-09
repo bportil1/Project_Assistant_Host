@@ -293,3 +293,27 @@ def subprocess_monitor_env(workspace: str | Path) -> dict[str, str]:
     existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = package_root + (os.pathsep + existing if existing else "")
     return env
+
+
+# Transitional compatibility for existing hosted applications. All publisher
+# state and monitor-directory context must come from the same implementation
+# when the new PAH_Shared producer is installed. Keep the host reader and the
+# old host-only subprocess helper until legacy launches are retired.
+try:
+    from pah_shared.job_telemetry import exchange as _shared_producer
+except ModuleNotFoundError as exc:
+    if exc.name not in {"pah_shared", "pah_shared.job_telemetry"}:
+        raise
+else:
+    PublishedJobRegistry = _shared_producer.PublishedJobRegistry
+    monitor_root = _shared_producer.monitor_root
+    publisher = _shared_producer.publisher
+    current_job = _shared_producer.current_job
+    begin = _shared_producer.begin
+    note = _shared_producer.note
+    finish = _shared_producer.finish
+    request_cancellation = _shared_producer.request_cancellation
+    heartbeat = _shared_producer.heartbeat
+    job_scope = _shared_producer.job_scope
+    monitor_directory = _shared_producer.monitor_directory
+    observed = _shared_producer.observed

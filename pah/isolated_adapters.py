@@ -142,7 +142,7 @@ def _execute(root: Path, key: str, operation: str, context: ModuleContext | None
            and not k.startswith("PAH_MODULE_")
            and k not in {"VIRTUAL_ENV", "CONDA_PREFIX", "__PYVENV_LAUNCHER__", "PAH_WORKSPACE_ID",
                          "PAH_HOST_PROJECT_ID", "PAH_WORKSPACE_PROJECT_ID", "PAH_LAUNCH_SESSION_ID",
-                         "PAH_HOST_INSTANCE_ID"}}
+                         "PAH_HOST_INSTANCE_ID", "PAH_JOB_MONITOR_DIR"}}
     env.update(PAH_LOCAL_ONLY="1", PIP_NO_INDEX="1", GIT_ALLOW_PROTOCOL="file")
     # Owner code is trusted, not sandboxed. No host source/PYTHONPATH injection.
     try:
@@ -215,7 +215,7 @@ def prepare_process_spec(root: Path, key: str, *, context: ModuleContext | None 
     if not isinstance(env, dict) or any(not isinstance(k, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
                                       or not isinstance(v, str) or "\x00" in v for k, v in env.items()):
         raise IsolatedAdapterError("Invalid recipe environment mapping")
-    if any(k.startswith(("PYTHON", "PAH_MODULE_")) or k in {"PAH_WORKSPACE_ID", "PAH_HOST_PROJECT_ID", "PAH_WORKSPACE_PROJECT_ID", "PAH_LAUNCH_SESSION_ID", "PAH_HOST_INSTANCE_ID"} for k in env):
+    if any(k.startswith(("PYTHON", "PAH_MODULE_")) or k in {"PAH_WORKSPACE_ID", "PAH_HOST_PROJECT_ID", "PAH_WORKSPACE_PROJECT_ID", "PAH_LAUNCH_SESSION_ID", "PAH_HOST_INSTANCE_ID", "PAH_JOB_MONITOR_DIR"} for k in env):
         raise IsolatedAdapterError("Recipe attempts to set reserved interpreter or host context variables")
     if "cwd" in value and (not isinstance(value["cwd"], str) or not Path(value["cwd"]).is_absolute() or not Path(value["cwd"]).is_dir()):
         raise IsolatedAdapterError("Recipe working directory must be an existing absolute directory")

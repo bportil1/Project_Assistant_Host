@@ -23,6 +23,7 @@ class Adapter:
         assert os.environ['PAH_LOCAL_ONLY'] == '1'
         assert 'PYTHONPATH' not in os.environ
         assert 'PAH_WORKSPACE_ID' not in os.environ
+        assert 'PAH_JOB_MONITOR_DIR' not in os.environ
         print('owner logging must not corrupt protocol')
         open('incidental-relative-output', 'w').close()
         return {'module_id': self.module_id, 'available': True, 'launchable': True, 'running': True, 'url': 'http://unrelated.invalid/'}
@@ -41,6 +42,7 @@ def test_status_in_other_interpreter_without_host_import(staged, monkeypatch):
     root, python, _ = staged
     monkeypatch.setenv('PYTHONPATH', '/not/a/real/path')
     monkeypatch.setenv('PAH_WORKSPACE_ID', 'old')
+    monkeypatch.setenv('PAH_JOB_MONITOR_DIR', '/old/live/monitor')
     result = ia.inspect_adapter(root, 'ml_lab')
     assert result['interpreter'] == str(python)
     assert result['reported_available'] and result['reported_launchable']
