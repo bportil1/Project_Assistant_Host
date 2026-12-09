@@ -26,7 +26,7 @@ def test_profiles(profile, apps):
     for edge in plan['declared_dependency_edges']:
         assert plan['component_order'].index(edge['component']) < plan['component_order'].index(edge['consumer'])
     assert plan['execution_authorized'] is False and plan['installation_verified'] is False
-    assert plan['declaration_status'] == ('blocked' if 'tech_documents' in apps else 'resolved')
+    assert plan['declaration_status'] == 'resolved'
 
 
 def test_extras_and_evidence():
@@ -48,10 +48,11 @@ def test_custom_canonicalization_and_unresolved_companion():
     assert next(c for c in plan['components'] if c['component_id'] == 'research_search')['distribution'] is None
 
 
-def test_unknown_owner_does_not_invent_companion_dependency():
+def test_verified_primary_owners_do_not_invent_companion_dependency():
     plan = plan_installation('research_workbench')
     assert 'research_search' not in plan['component_order']
-    assert {d['component_id'] for d in plan['diagnostics'] if d['severity'] == 'blocker'} == {'reference_manager', 'tech_documents'}
+    assert plan['declaration_status'] == 'resolved'
+    assert not [d for d in plan['diagnostics'] if d['severity'] == 'blocker']
     assert any(d['code'] == 'research_search_relationship_unverified' for d in plan['diagnostics'])
 
 

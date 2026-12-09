@@ -64,7 +64,7 @@ def test_explicit_profile_does_not_consult_or_install_unselected_source(host, mo
     assert not (host / '.pah').exists()
 
 
-@pytest.mark.parametrize('case', ['missing_shared', 'missing_app', 'wrong_app', 'unresolved_profile', 'wrong_host'])
+@pytest.mark.parametrize('case', ['missing_shared', 'missing_app', 'wrong_app', 'missing_research_sources', 'wrong_host'])
 def test_invalid_selection_blocks_before_venv_or_acquisition(host, monkeypatch, case):
     if case != 'missing_shared':
         write_source(host, 'pah_shared')
@@ -72,8 +72,8 @@ def test_invalid_selection_blocks_before_venv_or_acquisition(host, monkeypatch, 
         write_source(host, 'ml_lab', name='other-package')
     if case == 'wrong_host':
         write_source(host, 'pah', name='wrong-host')
-    profile = 'research_workbench' if case == 'unresolved_profile' else 'custom'
-    components = [] if case == 'unresolved_profile' else ['ml_lab']
+    profile = 'research_workbench' if case == 'missing_research_sources' else 'custom'
+    components = [] if case == 'missing_research_sources' else ['ml_lab']
     monkeypatch.setattr(lifecycle, 'ensure_venv', lambda *_: pytest.fail('must not create venv'))
     monkeypatch.setattr(lifecycle, '_run', lambda *_a, **_k: pytest.fail('must not install'))
     with pytest.raises(lifecycle.LifecycleError):
@@ -142,9 +142,12 @@ def test_scope_applies_to_clone_preview_and_owner_blocker(host, monkeypatch):
     monkeypatch.setattr(lifecycle, 'ensure_venv', lambda *_: pytest.fail('preview cannot create venv'))
     assert lifecycle.setup(host, clone_missing=True, profile='core') == 0
     assert calls == [{'allow_network': False, 'keys': ('pah_shared',)}]
+    # Primary research owners are now verified at declaration level.
+    assert lifecycle.setup(host, clone_missing=True, profile='full') == 0
+    assert set(calls[-1]['keys']) == {'pah_shared', 'pypique', 'hsqa_dbn', 'ml_lab', 'code_analyzer', 'tech_documents', 'reference_manager'}
     with pytest.raises(lifecycle.LifecycleError, match='unresolved owner contracts'):
-        lifecycle.setup(host, clone_missing=True, profile='full')
-    assert len(calls) == 1
+        lifecycle.setup(host, clone_missing=True, profile='custom', components=['research_search'])
+    assert len(calls) == 2
 
 
 def test_cli_explicit_profile_and_optional_provisioning_flags(host, monkeypatch):

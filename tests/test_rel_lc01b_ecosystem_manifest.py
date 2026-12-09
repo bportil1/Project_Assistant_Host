@@ -24,7 +24,8 @@ def test_identities_and_policy():
         edge, = m.component(key).dependencies
         assert (edge.component, edge.constraint, edge.when_extra, edge.basis) == ('pah_shared', '>=0.4,<0.5', extra, 'archive_metadata')
     for key in ('tech_documents', 'reference_manager'):
-        assert m.component(key).owner_contract == 'host_declaration_unverified'
+        assert m.component(key).owner_contract == 'archive_metadata'
+        assert m.component(key).package.entry_points == (('pah.runtimes', key),)
     companion = m.component('paper_searcher')
     assert companion is m.component('research_search')
     assert companion.package is None and companion.repository_name is None
@@ -45,6 +46,10 @@ def test_immutable():
 
 def test_legacy_projection_parity():
     evidence = json.loads((Path(__file__).resolve().parents[1] / 'docs/architecture/rel-lc/REL-LC-01A_SOURCE_EVIDENCE.json').read_text())['host_declarations']
+    # 04B-02 reconciles three owner entry points using the 04A audit.
+    for row in evidence['python']:
+        if row['key'] in ('code_analyzer', 'tech_documents', 'reference_manager'):
+            row['pah_entry_points'] = [['pah.runtimes', row['key']]]
     assert json.loads(json.dumps([asdict(c) for c in PYTHON_COMPONENTS])) == evidence['python']
     actual_git = []
     for c in GIT_COMPONENTS:

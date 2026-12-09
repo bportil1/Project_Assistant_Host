@@ -93,7 +93,12 @@
         "compatibility_tests": [
           "tests"
         ],
-        "entry_points": []
+        "entry_points": [
+          [
+            "pah.runtimes",
+            "code_analyzer"
+          ]
+        ]
       },
       "dependencies": [
         {
@@ -279,7 +284,7 @@
       },
       "package": {
         "distribution": "research-document-workbench",
-        "identity_evidence": "host_declaration_unverified",
+        "identity_evidence": "archive_metadata",
         "default_extra": "web",
         "imports": [
           "tech_documents",
@@ -292,10 +297,15 @@
         "compatibility_tests": [
           "tests"
         ],
-        "entry_points": []
+        "entry_points": [
+          [
+            "pah.runtimes",
+            "tech_documents"
+          ]
+        ]
       },
       "dependencies": [],
-      "owner_contract": "host_declaration_unverified"
+      "owner_contract": "archive_metadata"
     },
     "reference_manager": {
       "role": "application",
@@ -316,7 +326,7 @@
       },
       "package": {
         "distribution": "research-paper-repository-manager",
-        "identity_evidence": "host_declaration_unverified",
+        "identity_evidence": "archive_metadata",
         "default_extra": "web",
         "imports": [
           "reference_manager",
@@ -326,10 +336,15 @@
         "compatibility_tests": [
           "tests"
         ],
-        "entry_points": []
+        "entry_points": [
+          [
+            "pah.runtimes",
+            "reference_manager"
+          ]
+        ]
       },
       "dependencies": [],
-      "owner_contract": "host_declaration_unverified"
+      "owner_contract": "archive_metadata"
     },
     "research_search": {
       "role": "companion",
