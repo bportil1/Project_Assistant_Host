@@ -111,7 +111,7 @@ def test_setup_installs_shared_before_host(monkeypatch, tmp_path: Path):
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(lifecycle, "_run", fake_run)
-    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda root, python, *, run: events.append("shared"))
+    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda root, python, **kw: events.append("shared") or "0.3.0")
     monkeypatch.setattr(lifecycle, "PYTHON_COMPONENTS", lifecycle.PYTHON_COMPONENTS[:1])
     monkeypatch.setattr(lifecycle, "_component_present", lambda root, component: True)
     lifecycle.install_python_components(tmp_path, Path("/venv/python"))

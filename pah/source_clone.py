@@ -153,11 +153,12 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
             "registered": register, "acquired": True}
 
 
-def clone_missing_sources(root: Path, *, allow_network: bool = False, dry_run: bool = False) -> list[str]:
+def clone_missing_sources(root: Path, *, allow_network: bool = False, dry_run: bool = False,
+                          keys: tuple[str, ...] | None = None) -> list[str]:
     """Legacy bulk entry point; only explicitly configured missing sources qualify."""
     failures = []
     dry_run = dry_run or os.environ.get("PAH_CLONE_DRY_RUN") == "1"
-    for key in sorted(KNOWN_KEYS):
+    for key in sorted(KNOWN_KEYS if keys is None else keys):
         try:
             observation = inspect_resolved_source(root, key)
             if observation.standalone_eligible:

@@ -26,7 +26,7 @@ _CONSTRAINT = re.compile(r"^(>=|<=|==|!=|>|<)\s*(\d+(?:\.\d+){0,3})$")
 _VERSION = re.compile(r"^\d+(?:\.\d+){0,3}$")
 
 
-def declared_constraints(root: Path) -> tuple[str, ...]:
+def declared_constraints(root: Path, *, source_paths: dict[str, Path] | None = None) -> tuple[str, ...]:
     """Read PAH and checked-out module constraints without importing packages.
 
     Installed optional module extras must agree before any pip command is run.
@@ -36,11 +36,14 @@ def declared_constraints(root: Path) -> tuple[str, ...]:
     # The standalone repositories own constraints. Never take requirements
     # from pinned or dirty PAH module snapshots.
     from .components import PYTHON_COMPONENTS
-    sources = {component.key: root / resolved_python_component(root, component).path
-               for component in PYTHON_COMPONENTS if component.key != "pah"}
+    sources = ({component.key: root / resolved_python_component(root, component).path
+                for component in PYTHON_COMPONENTS if component.key != "pah"}
+               if source_paths is None else {key: path for key, path in source_paths.items()
+                                             if key not in {"pah", "pah_shared"}})
     paths = [root / "pyproject.toml"]
     paths += [location / "pyproject.toml" for location in sources.values()]
-    paths.append(sources["code_analyzer"] / "requirements.txt")
+    if "code_analyzer" in sources:
+        paths.append(sources["code_analyzer"] / "requirements.txt")
     for path in paths:
         if not path.is_file():
             continue
@@ -182,6 +185,8 @@ def bootstrap_pah_shared(
     python: Path,
     *,
     run: Callable[..., subprocess.CompletedProcess[str]],
+    source: Path | None = None,
+    constraints: tuple[str, ...] | None = None,
 ) -> str | None:
     """Reconcile PAH_Shared with checked-out source, or validate installed wheel.
 
@@ -190,12 +195,12 @@ def bootstrap_pah_shared(
     setup/update is intentional: a package can gain browser files with NO
     change to its Python distribution version, and pip's old wheel may be stale.
     """
-    constraints = declared_constraints(root)
+    constraints = declared_constraints(root) if constraints is None else constraints
     if not constraints:
         return None
     installed = _installed_version(python, root)
     candidates: list[str] = []
-    for source in _sources(root):
+    for source in ((source,) if source is not None else _sources(root)):
         version = _source_version(source)
         if version is None:
             continue

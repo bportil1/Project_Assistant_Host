@@ -106,15 +106,18 @@ def test_setup_moves_import_shadow_before_code_analyzer_install(tmp_path, monkey
     root.mkdir()
     (root / "code_analyzer").mkdir()
     (root / "code_analyzer" / "legacy.txt").write_text("kept", encoding="utf8")
-    (root / "pyproject.toml").write_text('[project]\nname="host"\n', encoding="utf8")
+    (root / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n', encoding="utf8")
     components = (lifecycle.PYTHON_COMPONENTS[0], lifecycle.PYTHON_COMPONENTS[1])
     for component in components[1:]:
         source = (root / component.path).resolve()
         source.mkdir(parents=True)
-        (source / "pyproject.toml").write_text('[project]\nname="x"\n', encoding="utf8")
+        (source / "pyproject.toml").write_text(f'[project]\nname="{lifecycle.ECOSYSTEM.component(component.key).package.distribution}"\n', encoding="utf8")
     monkeypatch.setattr(lifecycle, "PYTHON_COMPONENTS", components)
-    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
-    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda *_a, **_k: None)
+    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_a, **_k: ())
+    shared = root.parent / "PAH_Shared"
+    shared.mkdir(exist_ok=True)
+    (shared / "pyproject.toml").write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
+    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda *_a, **_k: "0.4.0")
     monkeypatch.setattr(lifecycle, "_code_analyzer_api_status", lambda *_a, **_k: (True, None))
     calls = []
 

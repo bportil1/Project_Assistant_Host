@@ -33,7 +33,7 @@ def test_missing_standalone_checkout_is_optional_for_host(tmp_path: Path, monkey
     (host / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
     calls = []
     monkeypatch.setattr(lifecycle, "_run", lambda args, **kw: (calls.append([str(x) for x in args]), SimpleNamespace(returncode=0))[1])
-    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
+    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_a, **_k: ())
     lifecycle.install_python_components(host, Path("/unused/python"))
     assert any("-e" in args and args[-1] == "." for args in calls)
     assert not any("Code_Repository_Cataloguer" in " ".join(args) for args in calls)
@@ -48,7 +48,7 @@ def test_forged_standalone_symlink_back_to_host_is_refused(tmp_path: Path, monke
     (host / "modules" / "code_analyzer" / "pyproject.toml").write_text('[project]\n')
     (tmp_path / "Code_Repository_Cataloguer").symlink_to(host / "modules" / "code_analyzer")
     monkeypatch.setattr(lifecycle, "PYTHON_COMPONENTS", PYTHON_COMPONENTS[:2])
-    with pytest.raises(lifecycle.LifecycleError, match="source must not resolve inside PAH"):
+    with pytest.raises(lifecycle.LifecycleError, match="Embedded modules/ paths are prohibited"):
         lifecycle.preflight_standalone_sources(host)
 
 
@@ -126,25 +126,21 @@ def test_missing_optional_research_search_companion_does_not_block_preflight(tmp
             continue
         source = (host / component.path).resolve()
         source.mkdir(parents=True)
-        (source / "pyproject.toml").write_text('[project]\nname="fixture"\n')
-    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
+        (source / "pyproject.toml").write_text(f'[project]\nname="{lifecycle.ECOSYSTEM.component(component.key).package.distribution}"\n')
+    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_a, **_k: ())
     assert not (tmp_path / "Research_Paper_Repository_Manager" / "modules" / "paper_searcher").exists()
     lifecycle.preflight_standalone_sources(host)
 
 
 def test_nested_optional_source_is_refused_even_when_marked_optional(tmp_path: Path, monkeypatch):
-    from pah.components import PythonComponent
-
     host = tmp_path / "Project_Assistant_Host"
     host.mkdir()
     (host / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
-    fake_nested = PythonComponent(
-        key="bad", label="Bad nested source", path="../Other_Repo/modules/nested",
-        install_spec="../Other_Repo/modules/nested", imports=(), required=False,
-    )
-    monkeypatch.setattr(lifecycle, "PYTHON_COMPONENTS", (PYTHON_COMPONENTS[0], fake_nested))
-    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
-    with pytest.raises(lifecycle.LifecycleError, match="modules/ directory"):
+    nested = host.parent / "Other_Repo" / "modules" / "nested"
+    nested.mkdir(parents=True)
+    (nested / "pyproject.toml").write_text('[project]\nname="pyPIQUE"\n')
+    monkeypatch.setenv("PAH_SOURCE_PYPIQUE", str(nested))
+    with pytest.raises(lifecycle.LifecycleError, match="Embedded modules/ paths are prohibited"):
         lifecycle.preflight_standalone_sources(host)
 
 
@@ -163,9 +159,12 @@ def test_setup_installs_only_standalone_distributions_not_search_companion(tmp_p
             continue
         source = (host / component.path).resolve()
         source.mkdir(parents=True)
-        (source / "pyproject.toml").write_text('[project]\nname="fixture"\n')
-    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
-    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda *args, **kwargs: None)
+        (source / "pyproject.toml").write_text(f'[project]\nname="{lifecycle.ECOSYSTEM.component(component.key).package.distribution}"\n')
+    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_a, **_k: ())
+    shared = host.parent / "PAH_Shared"
+    shared.mkdir(exist_ok=True)
+    (shared / "pyproject.toml").write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
+    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda *_a, **_k: "0.4.0")
     monkeypatch.setattr(lifecycle, "_code_analyzer_api_status", lambda *args, **kwargs: (True, None))
     commands = []
 

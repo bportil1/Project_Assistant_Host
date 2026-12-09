@@ -447,20 +447,23 @@ def test_host_update_cleanliness_ignores_untracked_patch_files_but_blocks_tracke
 def test_setup_orchestrates_full_chain_and_optional_tool_failure_is_nonfatal(monkeypatch, tmp_path: Path):
     import pah.lifecycle as lifecycle
 
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
+    monkeypatch.delenv("PIP_NO_INDEX", raising=False)
+    monkeypatch.delenv("PAH_LOCAL_ONLY", raising=False)
     calls: list[str] = []
     fake_python = tmp_path / ".venv/bin/python"
 
     monkeypatch.setattr(lifecycle, "_python_ok", lambda: True)
     monkeypatch.setattr(lifecycle, "ensure_submodules", lambda root: calls.append("submodules"))
     monkeypatch.setattr(lifecycle, "ensure_venv", lambda root: calls.append("venv") or fake_python)
-    monkeypatch.setattr(lifecycle, "install_python_components", lambda root, python: calls.append("python"))
-    monkeypatch.setattr(lifecycle, "provision_assets", lambda root, python, force=False: calls.append("assets") or [])
+    monkeypatch.setattr(lifecycle, "install_python_components", lambda root, python, **kw: calls.append("python") or {"failures": [], "pip_completed": ["pah"]})
+    monkeypatch.setattr(lifecycle, "provision_assets", lambda root, python, **kw: calls.append("assets") or [])
     monkeypatch.setattr(
         lifecycle,
         "provision_system_tools",
         lambda root: calls.append("system-tools") or ["Quarto: offline"],
     )
-    monkeypatch.setattr(lifecycle, "doctor_report", lambda root: calls.append("doctor") or {"ok": True})
+    monkeypatch.setattr(lifecycle, "doctor_report", lambda root, **kw: calls.append("doctor") or {"ok": True, "shared": {"ok": True}})
     monkeypatch.setattr(lifecycle, "print_doctor", lambda report: None)
 
     assert lifecycle.setup(tmp_path) == 0

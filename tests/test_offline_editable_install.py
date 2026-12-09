@@ -28,9 +28,12 @@ def test_setup_reuses_venv_build_backend_for_every_sibling(tmp_path, monkeypatch
             continue
         source = (root / component.path).resolve()
         source.mkdir(parents=True, exist_ok=True)
-        (source / 'pyproject.toml').write_text('[project]\nname="placeholder"\n', encoding='utf8')
-    monkeypatch.setattr(lifecycle, 'declared_constraints', lambda *_: ())
-    monkeypatch.setattr(lifecycle, 'bootstrap_pah_shared', lambda *_args, **_kwargs: None)
+        (source / 'pyproject.toml').write_text(f'[project]\nname="{lifecycle.ECOSYSTEM.component(component.key).package.distribution}"\n', encoding='utf8')
+    monkeypatch.setattr(lifecycle, 'declared_constraints', lambda *_a, **_k: ())
+    shared = root.parent / "PAH_Shared"
+    shared.mkdir(exist_ok=True)
+    (shared / "pyproject.toml").write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
+    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda *_a, **_k: "0.4.0")
     monkeypatch.setattr(lifecycle, '_code_analyzer_api_status', lambda *_args, **_kwargs: (True, None))
     if offline:
         monkeypatch.setenv('PIP_NO_INDEX', '1')

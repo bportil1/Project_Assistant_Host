@@ -21,8 +21,9 @@ def test_pah_only_archive_needs_no_sibling_checkouts_or_git(tmp_path, monkeypatc
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(lifecycle, "_run", run)
-    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
-    lifecycle.install_python_components(host, Path("/venv/python"))
+    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_a, **_k: ())
+    outcome = lifecycle.install_python_components(host, Path("/venv/python"))
+    assert not outcome["shared_ready"] and outcome["failures"]
     assert len([cmd for cmd in commands if "-e" in cmd]) == 1
     assert [cmd[-1] for cmd in commands if "-e" in cmd] == ["."]
     assert not any(cmd[0] in {"git", "sudo", "apt-get"} for cmd in commands)
@@ -34,21 +35,25 @@ def test_failed_optional_checkout_does_not_abort_core(tmp_path, monkeypatch, cap
     (host / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
     repo = tmp_path / "ML_Lab"
     repo.mkdir()
-    (repo / "pyproject.toml").write_text('[project]\nname="fake-ml-lab"\n')
+    (repo / "pyproject.toml").write_text('[project]\nname="ml-lab"\n')
+    shared = tmp_path / "PAH_Shared"
+    shared.mkdir()
+    (shared / "pyproject.toml").write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
+    monkeypatch.setattr(lifecycle, "bootstrap_pah_shared", lambda *_a, **_k: "0.4.0")
     commands=[]
 
     def run(args, **kw):
         cmd=[str(x) for x in args]
         commands.append(cmd)
-        if cmd[-1] == "../ML_Lab[ui]":
+        if cmd[-1] == str(repo) + "[ui]":
             raise subprocess.CalledProcessError(1, cmd)
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(lifecycle, "_run", run)
-    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_: ())
+    monkeypatch.setattr(lifecycle, "declared_constraints", lambda *_a, **_k: ())
     lifecycle.install_python_components(host, Path("/venv/python"))
     assert any(cmd[-1] == "." for cmd in commands)
-    assert any(cmd[-1] == "../ML_Lab[ui]" for cmd in commands)
+    assert any(cmd[-1] == str(repo) + "[ui]" for cmd in commands)
     assert "Optional ML Lab unavailable" in capsys.readouterr().out
 
 
@@ -62,13 +67,14 @@ def test_registry_and_core_metadata_mark_scientific_modules_optional():
 
 
 def test_default_setup_does_not_provision_assets_or_privileged_tools(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
     commands=[]
     monkeypatch.setattr(lifecycle, "_python_ok", lambda: True)
     monkeypatch.setattr(lifecycle, "ensure_venv", lambda *_: tmp_path / ".venv/bin/python")
-    monkeypatch.setattr(lifecycle, "install_python_components", lambda *_: commands.append("core"))
+    monkeypatch.setattr(lifecycle, "install_python_components", lambda *_a, **_k: commands.append("core") or {"failures": [], "pip_completed": ["pah"]})
     monkeypatch.setattr(lifecycle, "provision_assets", lambda *_a, **_k: commands.append("assets"))
     monkeypatch.setattr(lifecycle, "provision_system_tools", lambda *_: commands.append("system"))
-    monkeypatch.setattr(lifecycle, "doctor_report", lambda *_: {"ok": True})
+    monkeypatch.setattr(lifecycle, "doctor_report", lambda *_a, **_k: {"ok": True, "shared": {"ok": True}})
     monkeypatch.setattr(lifecycle, "print_doctor", lambda *_: None)
     assert lifecycle.setup(tmp_path) == 0
     assert commands == ["core"]

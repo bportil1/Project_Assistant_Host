@@ -1,5 +1,27 @@
 # PAH — Installation Guide
 
+### Profile-scoped setup (REL-LC-03B)
+
+Preview a profile with `python3 -m pah.lifecycle plan --profile core`. To
+install selected validated local sources, run `./scripts/setup.sh --profile
+core`, `./scripts/setup.sh --profile software_quality_lab`,
+`./scripts/setup.sh --profile code_data_lab`, or
+`./scripts/setup.sh --profile custom --component ml_lab`. An explicit profile
+requires all selected sources and blocks unresolved owner contracts before
+creating the venv. Setup without a profile considers available standalone
+sources, skips missing implicit optional sources, and reports incomplete setup
+if required PAH_Shared is unavailable. Invalid or stale explicit locations
+require repair. No unselected packages are automatically removed.
+
+For local-only setup use `PAH_LOCAL_ONLY=1 PIP_NO_INDEX=1` with locally available
+build tools and dependencies. Complete offline dependency enforcement remains
+REL-LC-04C work; these flags alone do not sandbox package build code or direct
+references. Asset and system-tool provisioning are opt-in (`--with-assets`,
+`--with-system-tools`) and blocked during offline setup. The current setup
+still installs into the host venv; per-application environments are planned.
+See `docs/architecture/rel-lc/REL-LC-03B_SETUP_SELECTION.md`.
+
+
 **PREPARED & AUTHORED BY BRYAN PORTILLO**
 
 *Project Assistant Host · External installation reference · December 2026*

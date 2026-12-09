@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -22,11 +23,15 @@ from .shared_bootstrap import (
     bootstrap_pah_shared, declared_constraints, satisfies_all,
 )
 
-from .source_locations import source_path, resolved_python_component, resolved_git_component, SourceLocationError
+from .source_locations import (source_path, resolved_python_component, resolved_git_component,
+                               resolve_source, require_source, SourceLocationError)
+from .source_classification import SourceObservation
+from .installation_profiles import ProfileError, plan_installation
 from .source_clone import clone_missing_sources, CloneError
 
 from .components import (
     BROWSER_ASSETS,
+    ECOSYSTEM,
     GIT_COMPONENTS,
     PYTHON_COMPONENTS,
     SYSTEM_TOOLS,
@@ -81,17 +86,18 @@ def _component_present(root: Path, component: PythonComponent) -> bool:
     return path.is_dir() and _installable(path)
 
 
-def _asset_path(root: Path, asset: BrowserAsset, relative: str) -> Path:
+def _asset_path(root: Path, asset: BrowserAsset, relative: str, *, selection: SetupSelection | None = None) -> Path:
     """Resolve a browser asset against its actual standalone source location."""
     if asset.key.startswith("workbench_"):
         prefix = "../Research_Document_Workbench/"
         if relative.startswith(prefix):
-            return source_path(root, "tech_documents") / relative[len(prefix):]
+            return (_recheck_source(root, selection, "tech_documents") if selection is not None
+                    else source_path(root, "tech_documents")) / relative[len(prefix):]
     return root / relative
 
 
-def _asset_present(root: Path, asset: BrowserAsset) -> bool:
-    return all(_asset_path(root, asset, marker).is_file() for marker in asset.markers)
+def _asset_present(root: Path, asset: BrowserAsset, *, selection: SetupSelection | None = None) -> bool:
+    return all(_asset_path(root, asset, marker, selection=selection).is_file() for marker in asset.markers)
 
 
 def _submodule_state(root: Path) -> dict[str, str]:
@@ -129,31 +135,73 @@ def ensure_submodules(root: Path) -> None:
     print("PAH embedded submodules are not synchronized; standalone repositories own source.")
 
 
-def preflight_standalone_sources(root: Path) -> None:
-    """Reject embedded or nested source owners; permit standalone sources anywhere.
+@dataclass(frozen=True)
+class SetupSelection:
+    """One preflight observation set; not a lock or an installed-state claim."""
+    profile: str | None
+    order: tuple[str, ...]
+    observations: tuple[SourceObservation, ...]
 
-    Missing optional module checkouts never block core setup. A genuine
-    standalone Git checkout, or an installable extracted source ZIP, is valid.
+    @property
+    def paths(self) -> dict[str, Path]:
+        return {o.component_id: Path(o.resolved_path) for o in self.observations
+                if o.standalone_eligible and o.resolved_path is not None}
+
+
+def _setup_plan(profile: str | None, components: Sequence[str]) -> dict:
+    if profile is None and components:
+        raise LifecycleError("--component requires --profile custom")
+    try:
+        plan = plan_installation(profile or "full", components=components)
+    except ProfileError as exc:
+        raise LifecycleError(str(exc)) from exc
+    if profile is not None and plan["declaration_status"] == "blocked":
+        raise LifecycleError("Installation profile has unresolved owner contracts: " + "; ".join(
+            f"{d['component_id']}: {d['message']}" for d in plan["diagnostics"] if d["severity"] == "blocker"))
+    return plan
+
+
+def preflight_standalone_sources(root: Path, *, profile: str | None = None,
+                                 components: Sequence[str] = (),
+                                 allow_missing: bool = False) -> SetupSelection:
+    """Validate all selected sources before creating an environment or invoking pip.
+
+    Explicit profiles are strict. Legacy no-profile setup considers available
+    applications, skips missing optional sources and permits diagnostic Core
+    installation without Shared; it cannot claim complete installation then.
     """
-    from .source_locations import _git_top, _not_embedded
+    plan = _setup_plan(profile, components)
+    order = tuple(plan["component_order"])
+    observations = tuple(resolve_source(root, key) for key in order)
     errors = []
-    for original in PYTHON_COMPONENTS:
-        component = resolved_python_component(root, original)
-        if component.key == "pah":
-            if component.required and not _component_present(root, component):
-                errors.append(f"{component.label}: missing PAH source at {root}")
+    for observation in observations:
+        key = observation.component_id
+        if observation.standalone_eligible:
             continue
-        source = (root / component.path).resolve()
-        if not _not_embedded(root, source):
-            errors.append(f"{component.label}: source must not resolve inside PAH or a modules/ directory: {source}")
-        elif source.is_dir() and _installable(source):
-            git_top = _git_top(source)
-            if git_top is not None and git_top != source:
-                errors.append(f"{component.label}: source is inside another Git checkout ({git_top}); choose its standalone root: {source}")
-        elif component.required:
-            errors.append(f"{component.label}: missing required source at {source}")
+        missing_allowed = (observation.source_kind == "missing" and key != "pah"
+                           and (allow_missing or (profile is None and observation.origin == "default")))
+        if not missing_allowed:
+            errors.append(f"{key}: {observation.status} ({observation.origin}): {observation.diagnostic}")
     if errors:
         raise LifecycleError("Invalid standalone source location(s):\n  - " + "\n  - ".join(errors))
+    return SetupSelection(profile, order, observations)
+
+
+def _recheck_source(root: Path, selection: SetupSelection, key: str) -> Path:
+    try:
+        path = require_source(root, key)
+    except SourceLocationError as exc:
+        raise LifecycleError(str(exc)) from exc
+    if selection.paths.get(key) != path:
+        raise LifecycleError(f"{key}: selected source changed after preflight; retry setup.")
+    return path
+
+
+def _selected_component(root: Path, original: PythonComponent, path: Path) -> PythonComponent:
+    # Preserve the original host '.' spec; pass absolute validated paths for apps.
+    spec = "." if original.key == "pah" else str(path)
+    extra = ECOSYSTEM.component(original.key).package.default_extra
+    return replace(original, path=str(path), install_spec=spec + (f"[{extra}]" if extra else ""))
 
 
 def ensure_venv(root: Path, *, python_executable: str = sys.executable) -> Path:
@@ -287,64 +335,93 @@ def ensure_build_tools(root: Path, python: Path) -> None:
         )
 
 
-def install_python_components(root: Path, python: Path) -> None:
-    """Install PAH Core, then best-effort locally available sibling modules.
+def install_python_components(root: Path, python: Path, *,
+                              selection: SetupSelection | None = None) -> dict:
+    """Install the preflight-selected local sources in dependency-first order.
 
-    PAH itself is an independently installable application. Missing or broken
-    optional scientific checkouts never prevent it from being installed. The
-    optional module owns its dependencies and scientific project state.
+    This is still the legacy host interpreter installation strategy. A successful
+    pip invocation is not verified runtime readiness; REL-LC-04 owns that gate.
     """
     print("\n== Python components ==")
-    preflight_standalone_sources(root)
-    # Existing compatible tooling needs no unnecessary pip index access.
+    selection = selection or preflight_standalone_sources(root)
+    paths = selection.paths
+    failures: list[str] = []
+    installed: list[str] = []
+    skipped: list[str] = []
+    for key in paths:
+        _recheck_source(root, selection, key)
+    for observation in selection.observations:
+        if observation.component_id not in paths:
+            skipped.append(observation.component_id)
+            print(f"- {observation.component_id}: missing source; skipped ({observation.candidate})")
+    constraints = declared_constraints(root, source_paths=paths)
+    # The manifest establishes required infrastructure even if an older host
+    # package declares it only in an optional extra.
+    constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
+        ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
     ensure_build_tools(root, python)
-
-    # PAH_Shared is an optional graph-view contract for PAH Core. Modules that
-    # need it should use their own compatible standalone PAH_Shared checkout.
-    # Never install the obsolete, bundled vendor/PAH_Shared 0.3.x snapshot.
-    shared_ready = True
-    if declared_constraints(root):
+    shared_ready = False
+    if "pah_shared" in paths:
         try:
-            bootstrap_pah_shared(root, python, run=_run)
-        except SharedBootstrapError as exc:
-            shared_ready = False
-            print(f"! Optional PAH_Shared integration unavailable: {exc}")
-
-    for original in PYTHON_COMPONENTS:
-        component = resolved_python_component(root, original)
-        if not _component_present(root, component):
-            if component.required:
-                raise LifecycleError(f"Required PAH component missing: {component.label} at {component.path}")
-            print(f"- Optional {component.label}: source not installable at {(root / component.path).resolve()}; skipped (configure with python3 -m pah.source_locations set {component.key} /absolute/source/path)")
+            shared_path = _recheck_source(root, selection, "pah_shared")
+            version = bootstrap_pah_shared(root, python, run=_run, source=shared_path,
+                                           constraints=constraints)
+            if not version:
+                raise SharedBootstrapError("Shared bootstrap returned no verified version")
+            shared_ready = True
+            installed.append("pah_shared")
+        except (SharedBootstrapError, subprocess.CalledProcessError, OSError) as exc:
+            failures.append(f"pah_shared: {exc}")
+            print(f"! PAH_Shared unavailable: {exc}")
+            if selection.profile is not None:
+                raise LifecycleError(failures[-1]) from exc
+    else:
+        failures.append("pah_shared: required infrastructure source unavailable")
+    registry = {component.key: component for component in PYTHON_COMPONENTS}
+    for key in selection.order:
+        if key == "pah_shared" or key not in paths:
             continue
+        original = registry[key]
+        declaration = ECOSYSTEM.component(key)
+        if declaration.owner_contract != "archive_metadata":
+            print(f"! {key}: legacy installation; owner dependency contract remains unverified.")
+        if key != "pah" and not shared_ready:
+            skipped.append(key)
+            failures.append(f"{key}: shared infrastructure unavailable")
+            print(f"! {failures[-1]}; skipped")
+            continue
+        component = _selected_component(root, original, _recheck_source(root, selection, key))
         try:
-            if component.key == "code_analyzer":
+            if key == "code_analyzer":
                 preserve_legacy_code_analyzer_shadow(root)
-            print(f"Installing {component.label} from source: {(root / component.path).resolve()}")
+            print(f"Installing {component.label} from source: {component.path}")
             _run(_editable_install_command(python, component.install_spec), cwd=root)
-            if component.key == "code_analyzer":
+            if key == "code_analyzer":
                 api_ok, api_error = _code_analyzer_api_status(python, root=root)
                 if not api_ok:
-                    raise LifecycleError(
-                        "Code Analyzer was installed, but its public API is unavailable: "
-                        f"{api_error}"
-                    )
+                    raise LifecycleError(f"Code Analyzer public API unavailable: {api_error}")
+            installed.append(key)
         except (LifecycleError, subprocess.CalledProcessError, OSError) as exc:
-            if component.required:
+            if component.required or selection.profile is not None:
                 raise
+            failures.append(f"{component.label}: {exc}")
             print(f"! Optional {component.label} unavailable: {exc}")
     if not shared_ready:
-        print("  PAH Core remains usable; PAH_Shared-dependent graph features may be unavailable.")
+        print("! Diagnostic Core installation only; required shared infrastructure is incomplete.")
+    return {"pip_completed": installed, "skipped": skipped, "failures": failures,
+            "shared_ready": shared_ready, "installation_verified": False}
 
 
-def provision_assets(root: Path, python: Path, *, force: bool = False) -> list[str]:
+def provision_assets(root: Path, python: Path, *, force: bool = False, selection: SetupSelection | None = None) -> list[str]:
     print("\n== Browser assets ==")
     failures: list[str] = []
     for asset in BROWSER_ASSETS:
-        if _asset_present(root, asset) and not force:
+        if selection is not None and asset.key.startswith("workbench_") and "tech_documents" not in selection.paths:
+            continue
+        if _asset_present(root, asset, selection=selection) and not force:
             print(f"✓ {asset.owner}: {asset.label}")
             continue
-        script = _asset_path(root, asset, asset.script)
+        script = _asset_path(root, asset, asset.script, selection=selection)
         if not script.is_file():
             message = f"{asset.owner}: provisioning script missing: {asset.script}"
             failures.append(message)
@@ -352,7 +429,7 @@ def provision_assets(root: Path, python: Path, *, force: bool = False) -> list[s
             continue
         print(f"Provisioning {asset.owner}: {asset.label}")
         result = _run([python, script], cwd=root, check=False)
-        if result.returncode != 0 or not _asset_present(root, asset):
+        if result.returncode != 0 or not _asset_present(root, asset, selection=selection):
             message = f"{asset.owner}: failed to provision {asset.label}"
             failures.append(message)
             print(f"✗ {message}")
@@ -617,7 +694,7 @@ def _entry_point_status(
     return result.returncode == 0, [str(value) for value in missing]
 
 
-def doctor_report(root: Path) -> dict:
+def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dict:
     venv_python = _venv_python(root)
     # Installed modules are standalone siblings. Do not query legacy Git
     # submodule metadata during setup/doctor, even in an older worktree.
@@ -643,12 +720,16 @@ def doctor_report(root: Path) -> dict:
 
     # Explicit shared-runtime readiness. Installed version metadata alone does
     # not guarantee the graph renderer is present in this interpreter.
-    # Optional module requirements are reported but never gate PAH Core.
-    shared = {"ok": False, "required": False, "version": None, "missing_assets": [], "error": None}
+    # Standalone doctor retains legacy semantics until 04D; setup-scoped
+    # readiness treats Shared as required.
+    shared = {"ok": False, "required": selection is not None, "version": None, "missing_assets": [], "error": None}
     if venv_python.is_file():
         try:
             shared["version"] = _installed_version(venv_python, root)
-            constraints = declared_constraints(root)
+            constraints = (declared_constraints(root) if selection is None else declared_constraints(root, source_paths=selection.paths))
+            if selection is not None:
+                constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
+                    ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
             valid = bool(shared["version"] and satisfies_all(shared["version"], constraints))
             if valid and _graph_assets_required(shared["version"]):
                 shared["missing_assets"] = list(_installed_missing_graph_assets(venv_python, root))
@@ -659,11 +740,18 @@ def doctor_report(root: Path) -> dict:
         except SharedBootstrapError as exc:
             shared["error"] = str(exc)
     report["shared"] = shared
-    # Shared graph assets are an optional integration in a core-only checkout.
+    if shared["required"] and not shared["ok"]:
+        report["ok"] = False
 
     for original in PYTHON_COMPONENTS:
-        component = resolved_python_component(root, original)
-        present = _component_present(root, component)
+        if selection is not None:
+            if original.key not in selection.paths:
+                continue
+            component = _selected_component(root, original, _recheck_source(root, selection, original.key))
+            present = True
+        else:
+            component = resolved_python_component(root, original)
+            present = _component_present(root, component)
         item = {
             "key": component.key,
             "label": component.label,
@@ -697,8 +785,10 @@ def doctor_report(root: Path) -> dict:
         report["components"].append(item)
 
     for asset in BROWSER_ASSETS:
-        script_present = _asset_path(root, asset, asset.script).is_file()
-        present = _asset_present(root, asset)
+        if selection is not None and asset.key.startswith("workbench_") and "tech_documents" not in selection.paths:
+            continue
+        script_present = _asset_path(root, asset, asset.script, selection=selection).is_file()
+        present = _asset_present(root, asset, selection=selection)
         item = {
             "key": asset.key,
             "label": asset.label,
@@ -707,7 +797,7 @@ def doctor_report(root: Path) -> dict:
             "ok": present,
             "script_present": script_present,
             "script": asset.script,
-            "missing": [marker for marker in asset.markers if not _asset_path(root, asset, marker).is_file()],
+            "missing": [marker for marker in asset.markers if not _asset_path(root, asset, marker, selection=selection).is_file()],
         }
         if asset.required and not present:
             report["ok"] = False
@@ -736,6 +826,7 @@ def doctor_report(root: Path) -> dict:
         from .component_versions import component_version_snapshot
         report["component_versions"] = [
             component_version_snapshot(root, component) for component in GIT_COMPONENTS
+            if selection is None or component.key in selection.paths
         ]
     except Exception as exc:
         report["component_versions"] = []
@@ -759,7 +850,9 @@ def print_doctor(report: dict) -> None:
     shared = report.get("shared", {})
     detail = shared.get("error") or ("missing assets: " + ", ".join(shared.get("missing_assets", []))
                                      if shared.get("missing_assets") else "")
-    print(f"{_status_mark(shared.get('ok', False), optional=True)} Optional PAH_Shared "
+    required = shared.get("required", False)
+    print(f"{_status_mark(shared.get('ok', False), optional=not required)} "
+          f"{'Required' if required else 'Optional (legacy doctor)'} PAH_Shared "
           f"{shared.get('version') or 'not installed'}" + (f" — {detail}" if detail else ""))
 
     print("\nCOMPONENTS")
@@ -1101,25 +1194,35 @@ def setup(
     skip_system_tools: bool = True,
     clone_missing: bool = False,
     allow_network: bool = False,
+    profile: str | None = None,
+    components: Sequence[str] = (),
 ) -> int:
     if not _python_ok():
         raise LifecycleError(
             f"Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer is required; found {sys.version.split()[0]}."
         )
     print(f"PAH setup: {root}")
+    plan = _setup_plan(profile, components)
+    if (not skip_assets or force_assets or not skip_system_tools) and any(
+        os.environ.get(name) == "1" for name in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")
+    ) and os.environ.get("PAH_CLONE_DRY_RUN") != "1":
+        raise LifecycleError("Offline setup cannot provision browser assets or system tools automatically.")
     clone_failures: list[str] = []
     if clone_missing:
-        # Network access is explicitly opted into by the caller. Existing
-        # sources are never fetched, switched, replaced, or reset.
-        clone_failures = clone_missing_sources(root, allow_network=allow_network)
+        keys = tuple(key for key in plan["component_order"] if key != "pah")
         if os.environ.get("PAH_CLONE_DRY_RUN") == "1":
+            clone_failures = clone_missing_sources(root, allow_network=allow_network, keys=keys)
             return 1 if clone_failures else 0
-    # --skip-submodules remains accepted for compatibility, but neither mode
-    # touches PAH-owned Git submodule worktrees.
+        preflight_standalone_sources(root, profile=profile, components=components, allow_missing=True)
+        clone_failures = clone_missing_sources(root, allow_network=allow_network, keys=keys)
+    selection = preflight_standalone_sources(root, profile=profile, components=components)
+    print(f"Installation selection: {profile or 'available standalone sources (legacy)'}")
     python = ensure_venv(root)
-    install_python_components(root, python)
+    outcome = install_python_components(root, python, selection=selection)
     if not skip_assets or force_assets:
-        failures = provision_assets(root, python, force=force_assets)
+        asset_selection = replace(selection, observations=tuple(o for o in selection.observations
+                                  if o.component_id in outcome["pip_completed"]))
+        failures = provision_assets(root, python, force=force_assets, selection=asset_selection)
         if failures:
             print("\nAsset provisioning reported problems; optional features may be unavailable.")
     else:
@@ -1129,17 +1232,22 @@ def setup(
     else:
         print("\n== System tools ==\nOptional installation skipped (use --with-system-tools).")
     print("\n== Readiness ==")
-    report = doctor_report(root)
+    report = doctor_report(root, selection=selection)
     print_doctor(report)
-    if report["ok"]:
-        print("\nStart PAH with:")
-        print("  source .venv/bin/activate")
-        print("  python run.py /path/to/project")
-        if clone_failures:
-            print("! One or more optional repository clones failed; check the bootstrap log above.")
-            return 1
-        return 0
-    return 1
+    incomplete = list(outcome["failures"]) + clone_failures
+    incomplete.extend(f"{item['key']}: runtime readiness check failed" for item in report.get("components", []) if not item["ok"])
+    if not report.get("shared", {}).get("ok", False):
+        incomplete.append("pah_shared: installed readiness not verified")
+    if incomplete or not report["ok"]:
+        print("\nSetup incomplete (source checkouts preserved):")
+        for message in incomplete:
+            print(f"! {message}")
+        return 1
+    print("\nSelected source installation checks passed; full environment/asset parity remains pending.")
+    print("Start PAH with:")
+    print("  source .venv/bin/activate")
+    print("  python run.py /path/to/project")
+    return 0
 
 
 
@@ -1296,6 +1404,8 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
 
     setup_parser = sub.add_parser("setup", help="Install sibling source repositories, assets, and readiness")
+    setup_parser.add_argument("--profile", help="Installation profile; omit for legacy available-source setup")
+    setup_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
     setup_parser.add_argument("--skip-submodules", action="store_true", help="Compatibility flag; submodule sync never runs")
     setup_parser.add_argument(
         "--force-download", "--clone-missing", dest="clone_missing", action="store_true",
@@ -1370,11 +1480,13 @@ def main(argv: list[str] | None = None) -> int:
             return setup(
                 root,
                 skip_submodules=args.skip_submodules,
-                skip_assets=args.skip_assets,
+                skip_assets=args.skip_assets or not (args.with_assets or args.force_assets),
                 force_assets=args.force_assets,
-                skip_system_tools=args.skip_system_tools,
+                skip_system_tools=args.skip_system_tools or not args.with_system_tools,
                 clone_missing=args.clone_missing,
                 allow_network=args.allow_network,
+                profile=args.profile,
+                components=args.component,
             )
         if args.command == "update":
             return update(
@@ -1410,7 +1522,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print_doctor(report)
             return 0 if report["ok"] else 1
-    except (LifecycleError, CloneError, subprocess.CalledProcessError) as exc:
+    except (LifecycleError, SourceLocationError, SharedBootstrapError, subprocess.CalledProcessError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     return 2
