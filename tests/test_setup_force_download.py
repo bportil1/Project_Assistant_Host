@@ -83,16 +83,18 @@ def test_dry_run_never_creates_or_clones(tmp_path, monkeypatch):
 
 
 def test_no_network_when_offline_required(tmp_path, monkeypatch):
-    root = tmp_path / "Project_Assistant_Host"
-    root.mkdir()
+    from pah.source_clone import acquire_git
+    root = _sources_except(tmp_path, "pah_shared")
     monkeypatch.setenv("PIP_NO_INDEX", "1")
     with pytest.raises(CloneError, match="conflicts"):
-        clone_missing_sources(root)
+        acquire_git(root, "pah_shared", remote="https://example.invalid/shared.git", allow_network=True)
 
 
-def test_explicit_clone_owner_overrides_declared_upstreams(monkeypatch):
+def test_owner_hint_does_not_authorize_inferred_url(monkeypatch):
     monkeypatch.setenv("PAH_CLONE_OWNER", "test-account")
-    assert _clone_url("pypique")[0] == "git@github.com:test-account/pyPIQUE.git"
+    monkeypatch.delenv("PAH_CLONE_URL_PYPIQUE", raising=False)
+    with pytest.raises(CloneError, match="no explicit remote"):
+        _clone_url("pypique")
     monkeypatch.setenv("PAH_CLONE_URL_PYPIQUE", "ssh://git@example.invalid/group/pyPIQUE.git")
     assert _clone_url("pypique")[0] == "ssh://git@example.invalid/group/pyPIQUE.git"
 

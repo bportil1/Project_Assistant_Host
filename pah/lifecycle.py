@@ -1100,6 +1100,7 @@ def setup(
     force_assets: bool = False,
     skip_system_tools: bool = True,
     clone_missing: bool = False,
+    allow_network: bool = False,
 ) -> int:
     if not _python_ok():
         raise LifecycleError(
@@ -1110,7 +1111,9 @@ def setup(
     if clone_missing:
         # Network access is explicitly opted into by the caller. Existing
         # sources are never fetched, switched, replaced, or reset.
-        clone_failures = clone_missing_sources(root)
+        clone_failures = clone_missing_sources(root, allow_network=allow_network)
+        if os.environ.get("PAH_CLONE_DRY_RUN") == "1":
+            return 1 if clone_failures else 0
     # --skip-submodules remains accepted for compatibility, but neither mode
     # touches PAH-owned Git submodule worktrees.
     python = ensure_venv(root)
@@ -1296,8 +1299,9 @@ def _parser() -> argparse.ArgumentParser:
     setup_parser.add_argument("--skip-submodules", action="store_true", help="Compatibility flag; submodule sync never runs")
     setup_parser.add_argument(
         "--force-download", "--clone-missing", dest="clone_missing", action="store_true",
-        help="Explicitly clone missing standalone repositories via Git before local installation; requires network and Git access",
+        help="Legacy bulk acquisition of explicitly configured missing Git sources before setup",
     )
+    setup_parser.add_argument("--allow-network", action="store_true", help="Authorize network Git acquisition with --clone-missing (not other setup operations)")
     setup_parser.add_argument("--skip-assets", action="store_true", help="Compatibility flag; assets are skipped by default")
     setup_parser.add_argument("--with-assets", action="store_true", help="Opt in to browser asset provisioning")
     setup_parser.add_argument("--force-assets", action="store_true", help="Reprovision browser assets; implies --with-assets")
@@ -1370,6 +1374,7 @@ def main(argv: list[str] | None = None) -> int:
                 force_assets=args.force_assets,
                 skip_system_tools=args.skip_system_tools,
                 clone_missing=args.clone_missing,
+                allow_network=args.allow_network,
             )
         if args.command == "update":
             return update(

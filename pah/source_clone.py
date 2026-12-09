@@ -1,129 +1,165 @@
-"""Explicit, best-effort Git bootstrap of missing *standalone* PAH sources.
-
-This temporary setup convenience never runs during ordinary setup, doctor or
-component discovery. It never touches existing sources, Git histories, or the
-PAH/modules installation tree. No remote is contacted without --force-download.
-"""
+"""Explicit source acquisition; no inferred remotes or implicit network access."""
 from __future__ import annotations
 
 import os
 from pathlib import Path
-import shutil
+import re
 import subprocess
+import tempfile
+from urllib.parse import unquote, urlsplit
 
-from .components import GIT_COMPONENTS
-from .source_locations import (
-    SOURCE_NAMES, _git_top, _not_embedded, source_path, validate_source_path,
-    SourceLocationError,
-)
-
-
-class CloneError(RuntimeError):
-    """The opt-in clone preflight could not run safely."""
+from .source_acquisition import AcquisitionError, _destination, _publish_new
+from .source_locations import (KNOWN_KEYS, SourceLocationError, _env_override,
+                               _settings, _source_candidate, configure_source,
+                               inspect_resolved_source, validate_source_path)
+from .source_classification import inspect_source
 
 
-# Only two remote URLs are present in the inspected PAH source registry. The
-# same-account fallback below is a convenience assumption, NOT verification
-# that each other remote exists or is accessible. Override individual URLs via
-# PAH_CLONE_URL_<KEY> or the GitHub owner via PAH_CLONE_OWNER.
-_DEFAULT_OWNER = "bportil1"
+class CloneError(SourceLocationError):
+    """Explicit Git acquisition could not run safely."""
 
 
 def _clone_url(key: str) -> tuple[str, str]:
+    if key not in KNOWN_KEYS:
+        raise CloneError(f"Unknown standalone component: {key}")
     override = os.environ.get(f"PAH_CLONE_URL_{key.upper()}", "").strip()
-    if override:
-        return override, "explicit URL override"
-    component = next((c for c in GIT_COMPONENTS if c.key == key), None)
-    # If caller requests a different GitHub owner, use it for *all* repositories.
-    # Never silently combine one user's explicit owner with another's URLs.
-    owner = os.environ.get("PAH_CLONE_OWNER", _DEFAULT_OWNER).strip()
-    if not owner or "/" in owner or ":" in owner or "@" in owner or " " in owner:
-        raise CloneError("PAH_CLONE_OWNER must be a simple GitHub account/organization name.")
-    if component is not None and component.repository_url and "PAH_CLONE_OWNER" not in os.environ:
-        return component.repository_url, "repository URL declared by PAH"
-    return f"git@github.com:{owner}/{SOURCE_NAMES[key]}.git", "inferred same-account URL (verify before use)"
+    if not override:
+        raise CloneError(f"{key}: no explicit remote configured; provide --remote or PAH_CLONE_URL_{key.upper()}. Owner and manifest URL hints are not acquisition authority.")
+    return override, "explicit URL override"
 
 
-def clone_missing_sources(root: Path) -> list[str]:
-    """Attempt all missing sources; return visible failures and leave others intact.
+def _transport(remote: str) -> tuple[str, str]:
+    """Allow explicit local paths/file URLs, HTTPS and SSH only; no helper URLs."""
+    if not remote or remote.startswith("-") or any(ord(c) < 32 or ord(c) == 127 for c in remote):
+        raise CloneError("Remote must be an explicit path or supported URL without whitespace/control characters.")
+    path = Path(remote).expanduser()
+    if path.is_absolute():
+        return "file", str(path.resolve())
+    if any(c.isspace() for c in remote):
+        raise CloneError("Remote URLs must not contain whitespace.")
+    try:
+        url = urlsplit(remote)
+        if url.scheme == "file":
+            if url.netloc not in {"", "localhost"} or url.query or url.fragment:
+                raise CloneError("Only local file URLs without query or fragment are supported.")
+            path = Path(unquote(url.path))
+            if not path.is_absolute() or any(ord(c) < 32 or ord(c) == 127 for c in str(path)):
+                raise CloneError("File URL must resolve to an absolute local path.")
+            return "file", str(path.resolve())
+        if url.scheme in {"https", "ssh"} and "://" in remote:
+            if not url.hostname or url.hostname.startswith("-") or not url.path or url.query or url.fragment or url.password is not None or (url.scheme == "https" and url.username is not None):
+                raise CloneError("Remote must have a host and repository path, without embedded credentials, query or fragment.")
+            _ = url.port  # validate port syntax
+            return url.scheme, remote
+    except ValueError as exc:
+        raise CloneError("Invalid remote URL.") from exc
+    if "://" not in remote and re.fullmatch(r"(?:[A-Za-z0-9_.-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9_./~+-]+", remote):
+        return "ssh", remote
+    raise CloneError("Unsupported remote: use absolute local path, file://, https://, ssh:// or explicit SSH scp syntax.")
 
-    Caller is responsible for explicitly requesting network access. Never
-    remove a destination, reset an existing checkout, or run git pull/fetch.
-    An existing non-installable folder is a blocker to inspect, not to delete.
-    """
-    root = root.resolve()
-    if shutil.which("git") is None:
-        raise CloneError("Git is required for --force-download.")
-    if os.environ.get("PIP_NO_INDEX") == "1" or os.environ.get("PAH_LOCAL_ONLY") == "1":
-        raise CloneError("--force-download conflicts with PIP_NO_INDEX=1 or PAH_LOCAL_ONLY=1; unset offline mode explicitly.")
 
-    keys = ["pah_shared", *(component.key for component in GIT_COMPONENTS)]
-    failures: list[str] = []
-    dry_run = os.environ.get("PAH_CLONE_DRY_RUN") == "1"
-    print("\n== Missing standalone repositories (explicit network clone) ==")
-    if dry_run:
-        print("DRY RUN: showing targets only; no Git command or filesystem modification.")
+def plan_clone(root: Path, key: str, *, remote: str | None = None,
+               branch: str | None = None, destination: Path | None = None) -> dict:
+    if key not in KNOWN_KEYS:
+        raise CloneError(f"Unknown standalone component: {key}")
+    if remote is None:
+        remote, origin = _clone_url(key)
+    else:
+        origin = "explicit command argument"
+    transport, url = _transport(remote)
+    if branch is None:
+        branch = os.environ.get(f"PAH_CLONE_BRANCH_{key.upper()}") or None
+    if branch is not None and (not branch or branch.startswith("-") or any(c.isspace() or ord(c) < 32 for c in branch)):
+        raise CloneError("Invalid requested branch/tag.")
+    candidate = destination if destination is not None else _source_candidate(root.resolve(), key)[0]
+    target = _destination(root, candidate)
+    return {"schema": "pah-git-acquisition-plan@1", "component_id": key,
+            "remote": url, "remote_origin": origin, "transport": transport,
+            "requested_branch_or_tag": branch, "destination": str(target),
+            "network_required": transport != "file", "execution_authorized": False,
+            "provenance_verified": False, "installation_verified": False}
 
-    for key in keys:
-        target = source_path(root, key)
-        if not _not_embedded(root, target):
-            failure = f"{key}: unsafe target inside PAH/modules: {target}"
-            failures.append(failure)
-            print(f"! {failure}")
-            continue
-        if target.exists() or target.is_symlink():
-            if target.is_dir() and ((target / "pyproject.toml").is_file() or (target / "setup.py").is_file()):
-                try:
-                    validate_source_path(root, key, str(target))
-                    print(f"✓ {key}: existing standalone source preserved at {target}")
-                except SourceLocationError as exc:
-                    failures.append(f"{key}: {exc}")
-                    print(f"! {key}: existing source cannot be used: {exc}")
+
+def acquire_git(root: Path, key: str, *, remote: str | None = None,
+                branch: str | None = None, destination: Path | None = None,
+                allow_network: bool = False, register: bool = False) -> dict:
+    plan = plan_clone(root, key, remote=remote, branch=branch, destination=destination)
+    transport = plan["transport"]
+    if plan["network_required"]:
+        if os.environ.get("PAH_LOCAL_ONLY") == "1" or os.environ.get("PIP_NO_INDEX") == "1":
+            raise CloneError("Network acquisition conflicts with offline mode (PAH_LOCAL_ONLY/PIP_NO_INDEX).")
+        if not allow_network:
+            raise CloneError("Network acquisition requires explicit --allow-network authorization.")
+    restricted = os.environ.get("GIT_ALLOW_PROTOCOL")
+    if restricted is not None and transport not in restricted.split(":"):
+        raise CloneError("Requested transport is prohibited by GIT_ALLOW_PROTOCOL.")
+    if register:
+        if _env_override(key):
+            raise CloneError(f"Environment override for {key} is active; registration would be ineffective.")
+        _settings(root)
+    target = Path(plan["destination"])
+    raw_target = destination if destination is not None else _source_candidate(root.resolve(), key)[0]
+    # Avoid inherited repository state, URL rewriting, credential helpers,
+    # templates, filters and recursive submodule network access. SSH agent and
+    # ordinary OS SSH configuration remain available to the user's Git process.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_ALLOW_PROTOCOL=transport, GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
+               GIT_SSH_COMMAND="ssh -o BatchMode=yes", LC_ALL="C")
+    try:
+        with tempfile.TemporaryDirectory(prefix=".pah-clone-", dir=target.parent) as staging:
+            stage = Path(staging) / "source"
+            command = ["git", "-c", "http.followRedirects=false", "clone", "--no-local",
+                       "--no-recurse-submodules", "--template="]
+            if plan["requested_branch_or_tag"]:
+                command += ["--branch", plan["requested_branch_or_tag"]]
+            command += ["--", plan["remote"], str(stage)]
+            result = subprocess.run(command, cwd=staging, env=env, capture_output=True, text=True, errors="replace", check=False)
+            if result.returncode:
+                # Avoid echoing potentially credential-bearing remote diagnostics.
+                detail = result.stderr.lower()
+                category = ("authentication/access denied" if any(s in detail for s in ("authentication", "permission denied", "access denied", "could not read username", "403", "401"))
+                            else "repository, transport or revision unavailable")
+                raise CloneError(f"Git clone failed ({result.returncode}): {category}; destination not published.")
+            validate_source_path(root, key, str(stage))
+            observation = inspect_source(root, key, stage)
+            if observation.source_kind != "git":
+                raise CloneError("Cloned source is not an independent Git checkout.")
+            revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=stage,
+                                      env=env, capture_output=True, text=True, check=True).stdout.strip()
+            if _destination(root, raw_target) != target:
+                raise CloneError("Destination changed during acquisition.")
+            _publish_new(stage, target)
+    except (OSError, subprocess.CalledProcessError, AcquisitionError) as exc:
+        raise CloneError(f"Git acquisition failed: {exc}") from exc
+    if register:
+        try:
+            configure_source(root, key, str(target))
+        except (SourceLocationError, OSError, RuntimeError) as exc:
+            raise CloneError(f"Source acquired at {target}; registration failed, source retained: {exc}") from exc
+    return {**plan, "schema": "pah-git-acquisition@1", "observed_commit": revision,
+            "registered": register, "acquired": True}
+
+
+def clone_missing_sources(root: Path, *, allow_network: bool = False, dry_run: bool = False) -> list[str]:
+    """Legacy bulk entry point; only explicitly configured missing sources qualify."""
+    failures = []
+    dry_run = dry_run or os.environ.get("PAH_CLONE_DRY_RUN") == "1"
+    for key in sorted(KNOWN_KEYS):
+        try:
+            observation = inspect_resolved_source(root, key)
+            if observation.standalone_eligible:
+                print(f"{key}: existing standalone source preserved")
+                continue
+            if observation.source_kind != "missing":
+                raise CloneError(f"Existing or invalid candidate; will not overwrite: {observation.diagnostic}")
+            if dry_run:
+                import json
+                print(json.dumps(plan_clone(root, key), sort_keys=True))
             else:
-                failure = f"{key}: path already exists but is not installable: {target} (will not overwrite)"
-                failures.append(failure)
-                print(f"! {failure}")
-            continue
-        try:
-            url, url_source = _clone_url(key)
-        except CloneError as exc:
+                result = acquire_git(root, key, allow_network=allow_network)
+                print(f"{key}: acquired {result['destination']}")
+        except (SourceLocationError, OSError) as exc:
             failures.append(f"{key}: {exc}")
-            print(f"! {key}: {exc}")
-            continue
-        # Prevent cloning inside an *unrelated* source checkout, including a
-        # checkout that is itself a sibling of PAH.
-        ancestor = next((p for p in (target.parent, *target.parent.parents) if p.exists()), None)
-        if ancestor is not None and _git_top(ancestor) is not None:
-            failure = f"{key}: destination is nested in a Git checkout: {target}"
-            failures.append(failure)
-            print(f"! {failure}")
-            continue
-        print(f"→ {key}: {url_source}; destination {target}")
-        if dry_run:
-            print(f"  proposed remote: {url}")
-            continue
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            command = ["git", "clone"]
-            branch_override = os.environ.get(f"PAH_CLONE_BRANCH_{key.upper()}", "").strip()
-            component = next((item for item in GIT_COMPONENTS if item.key == key), None)
-            branch = branch_override or (component.default_branch if component and key == "hsqa_dbn" else "")
-            if branch:
-                if branch.startswith("-") or any(c.isspace() for c in branch):
-                    raise CloneError(f"Invalid clone branch name for {key}.")
-                command.extend(["--branch", branch])
-            command.extend(["--", url, str(target)])
-            completed = subprocess.run(command, cwd=root, check=False)
-            if completed.returncode != 0:
-                raise CloneError(f"git clone returned {completed.returncode}")
-            validate_source_path(root, key, str(target))
-            print(f"✓ {key}: cloned and validated at {target}")
-        except (OSError, SourceLocationError, CloneError) as exc:
-            failure = f"{key}: {exc}; destination (if created) left unchanged for inspection: {target}"
-            failures.append(failure)
-            print(f"! {failure}")
-    if failures:
-        print("\nRepository bootstrap had problems; continuing local installation of available sources.")
-        for item in failures:
-            print(f"  ! {item}")
+            print(f"! {failures[-1]}")
     return failures

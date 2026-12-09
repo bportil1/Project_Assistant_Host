@@ -204,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     """Offline CLI for configuring source locations before the PAH UI is usable."""
     import argparse
     import sys
-    parser = argparse.ArgumentParser(description="PAH standalone source locations (local only)")
+    parser = argparse.ArgumentParser(description="PAH standalone source locations and explicit acquisition")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="PAH source checkout")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="Show resolved source directories")
@@ -220,6 +220,15 @@ def main(argv: list[str] | None = None) -> int:
     archive_parser.add_argument("archive", type=Path)
     archive_parser.add_argument("--destination", type=Path, required=True)
     archive_parser.add_argument("--register", action="store_true", help="Also save the validated new source location")
+    for action in ("plan-clone", "acquire-git"):
+        git_parser = actions.add_parser(action, help="Plan or explicitly acquire one Git source")
+        git_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
+        git_parser.add_argument("--remote", help="Explicit remote; alternatively use PAH_CLONE_URL_<KEY>")
+        git_parser.add_argument("--branch", help="Requested branch/tag; otherwise use remote HEAD")
+        git_parser.add_argument("--destination", type=Path, help="New absolute destination; defaults to resolved candidate")
+        if action == "acquire-git":
+            git_parser.add_argument("--allow-network", action="store_true")
+            git_parser.add_argument("--register", action="store_true")
     reset_parser = actions.add_parser("reset", help="Remove a saved source location")
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     args = parser.parse_args(argv)
@@ -231,6 +240,12 @@ def main(argv: list[str] | None = None) -> int:
             observation = (inspect_source(args.root, args.key, args.path, bundle_root=args.bundle_root)
                            if args.path is not None else inspect_resolved_source(args.root, args.key))
             print(json.dumps(observation.to_dict(), indent=2, sort_keys=True))
+        elif args.action in {"plan-clone", "acquire-git"}:
+            from .source_clone import plan_clone, acquire_git
+            options = dict(remote=args.remote, branch=args.branch, destination=args.destination)
+            result = (plan_clone(args.root, args.key, **options) if args.action == "plan-clone"
+                      else acquire_git(args.root, args.key, **options, allow_network=args.allow_network, register=args.register))
+            print(json.dumps(result, indent=2, sort_keys=True))
         elif args.action == "acquire-zip":
             from .source_acquisition import acquire_zip
             result = acquire_zip(args.root, args.key, args.archive, args.destination, register=args.register)

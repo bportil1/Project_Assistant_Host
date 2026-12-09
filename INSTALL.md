@@ -65,23 +65,26 @@ cd /path/to/Project_Assistant_Host
 
 The setup script creates or uses `.venv`, installs PAH Core, checks the environment, and reports unavailable optional components. It does **not** require embedded Git submodules. By default it never clones a repository.
 
-### Temporary missing-repository download workaround
+### Explicit Git source acquisition (REL-LC-02C)
 
-To explicitly allow Git network access **once** and clone missing standalone sources into the resolved sibling/configured locations before installation, run:
-
-```bash
-./scripts/setup.sh --force-download --with-assets
-```
-
-`--force-download` (alias `--clone-missing`) attempts PAH_Shared and the six independently maintained applications. **Existing source directories are always preserved**: this is a missing-source clone operation, not a forced Git pull/reset. No sources are placed in PAH's `modules/` directory. If a directory exists but is not installable, PAH reports it and does not delete or overwrite it. Failed clones are reported and other installable modules may still be installed; the command returns a nonzero status when a clone fails.
-
-The two Git URLs declared in PAH's component registry (pyPIQUE and HSQA_DBN) are used unless overridden. For the other components, this *temporary* workaround constructs SSH URLs under the **assumed** GitHub account `bportil1`, using the standalone repository directory names; those URLs are not independently verified and may be incorrect or private. Change the account with `PAH_CLONE_OWNER=your-github-account`, or specify an exact source URL using `PAH_CLONE_URL_PAH_SHARED`, `PAH_CLONE_URL_CODE_ANALYZER`, `PAH_CLONE_URL_PYPIQUE`, `PAH_CLONE_URL_HSQA_DBN`, `PAH_CLONE_URL_ML_LAB`, `PAH_CLONE_URL_TECH_DOCUMENTS`, and `PAH_CLONE_URL_REFERENCE_MANAGER`. Your Git credentials and access permissions must already allow those clones; the script does not bypass authentication. For a safe preview of destinations and proposed URLs without invoking Git, run:
+Source acquisition is separate from package installation. Existing valid standalone sources need no clone. For missing sources, provide an exact remote supplied by the repository owner, not an inferred account/name. For example, using a local Git checkout as the source:
 
 ```bash
-PAH_CLONE_DRY_RUN=1 ./scripts/setup.sh --force-download --skip-assets
+python -m pah.source_locations plan-clone pypique --remote /absolute/path/to/source-repo --destination /absolute/path/to/new-checkout
+python -m pah.source_locations acquire-git pypique --remote /absolute/path/to/source-repo --destination /absolute/path/to/new-checkout --register
 ```
 
-The dry-run setting disables cloning only; the remaining local setup operations still run. For strictly offline setup use `./scripts/setup.sh` without this flag, or `PIP_NO_INDEX=1 ./scripts/setup.sh`; explicit cloning is incompatible with `PIP_NO_INDEX=1` and `PAH_LOCAL_ONLY=1`. Network access, if requested, happens on the **user's machine**, not as part of the documentation or patch-generation process.
+For a network remote, first preview with `plan-clone` using its exact SSH or HTTPS URL. Run `acquire-git` with the same arguments and add `--allow-network` only when you authorize network access on your machine. `PAH_LOCAL_ONLY=1` or `PIP_NO_INDEX=1` blocks network Git acquisition even if authorized; local file transport remains available. Existing `GIT_ALLOW_PROTOCOL` restrictions are honored. HTTPS URLs must not contain embedded credentials; SSH agent/OS SSH configuration can be used. For deterministic transport enforcement the acquisition subprocess does not use global/system Git config, URL rewriting or credential helpers, and disables terminal prompts. Private HTTPS repositories requiring credential helpers may therefore need a separately obtained local checkout. No authentication is bypassed. No remote redirects or recursive submodule cloning are enabled.
+
+`--branch` selects an explicit branch/tag; omission uses the remote's HEAD. No branch name is inferred. `--register` saves the validated source location; otherwise no registry change occurs. The destination parent must already exist, be user-controlled and outside any Git checkout. A staged clone is checked against static package metadata and published using the same atomic no-replace operation as ZIP acquisition. The observed commit is recorded, but remote ownership and installation compatibility are not certified.
+
+The legacy `./scripts/setup.sh --force-download` (alias `--clone-missing`) remains a bulk compatibility entry point. It only attempts missing components with explicit `PAH_CLONE_URL_<KEY>` settings; `PAH_CLONE_BRANCH_<KEY>` is optional. `PAH_CLONE_OWNER` and legacy manifest URL hints no longer authorize cloning. Add `--allow-network` separately for network transports. To preview the bulk operation without cloning or installing anything:
+
+```bash
+PAH_CLONE_DRY_RUN=1 ./scripts/setup.sh --clone-missing
+```
+
+Missing remote settings and invalid candidates produce visible failures; existing sources are never replaced. A non-preview bulk setup may still install available components and invoke its other explicitly selected operations; its ordinary pip/asset behavior is not a comprehensive offline guarantee. Complete offline dependency enforcement is scheduled for REL-LC-04C. Prefer the separate `acquire-git` command when you only want source acquisition.
 
 If your Python package index is unavailable or you are working offline, provide all required build/runtime wheels through your local pip configuration first. The installer now checks whether compatible build tools already exist and avoids an unnecessary pip upgrade. When prerequisites are missing, offline success requires appropriate packages to be cached or provided locally. Set `PIP_NO_INDEX=1` to prevent pip from contacting package indexes during setup.
 
