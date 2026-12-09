@@ -65,6 +65,8 @@ def test_stale_embedded_constraint_is_never_consulted(tmp_path: Path):
 
 
 def test_default_update_never_runs_any_submodule_git_command(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("PAH_LOCAL_ONLY", raising=False)
+    monkeypatch.delenv("PIP_NO_INDEX", raising=False)
     host = tmp_path / "Project_Assistant_Host"
     host.mkdir()
     (host / ".git").mkdir()

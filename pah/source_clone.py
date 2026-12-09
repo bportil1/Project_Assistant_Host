@@ -91,7 +91,7 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
     plan = plan_clone(root, key, remote=remote, branch=branch, destination=destination)
     transport = plan["transport"]
     if plan["network_required"]:
-        if os.environ.get("PAH_LOCAL_ONLY") == "1" or os.environ.get("PIP_NO_INDEX") == "1":
+        if any(os.environ.get(k, "").lower() in ("1", "true", "yes", "on") for k in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")):
             raise CloneError("Network acquisition conflicts with offline mode (PAH_LOCAL_ONLY/PIP_NO_INDEX).")
         if not allow_network:
             raise CloneError("Network acquisition requires explicit --allow-network authorization.")

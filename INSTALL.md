@@ -13,12 +13,15 @@ sources, skips missing implicit optional sources, and reports incomplete setup
 if required PAH_Shared is unavailable. Invalid or stale explicit locations
 require repair. No unselected packages are automatically removed.
 
-For local-only setup use `PAH_LOCAL_ONLY=1 PIP_NO_INDEX=1` with locally available
-build tools and dependencies. Complete offline dependency enforcement remains
-REL-LC-04C work; these flags alone do not sandbox package build code or direct
-references. Asset and system-tool provisioning are opt-in (`--with-assets`,
-`--with-system-tools`) and blocked during offline setup. The current setup
-still installs into the host venv; per-application environments are planned.
+For local-only legacy setup use `PAH_LOCAL_ONLY=1 PIP_NO_INDEX=1` with **already
+installed** build tools and runtime dependencies. Offline legacy editable
+installs check local dependency metadata, disable indexes and dependency
+acquisition, and ignore inherited pip configuration. Missing dependencies
+are an explicit failure, not an automatic installation. Asset and system-tool
+provisioning are opt-in (`--with-assets`, `--with-system-tools`) and blocked
+during offline setup. The legacy setup still installs into the host venv;
+new independent environments can instead be provisioned with local wheels
+as described below. Trusted package startup and build code are not sandboxed.
 See `docs/architecture/rel-lc/REL-LC-03B_SETUP_SELECTION.md`.
 
 
@@ -106,9 +109,42 @@ The legacy `./scripts/setup.sh --force-download` (alias `--clone-missing`) remai
 PAH_CLONE_DRY_RUN=1 ./scripts/setup.sh --clone-missing
 ```
 
-Missing remote settings and invalid candidates produce visible failures; existing sources are never replaced. A non-preview bulk setup may still install available components and invoke its other explicitly selected operations; its ordinary pip/asset behavior is not a comprehensive offline guarantee. Complete offline dependency enforcement is scheduled for REL-LC-04C. Prefer the separate `acquire-git` command when you only want source acquisition.
+Missing remote settings and invalid candidates produce visible failures; existing sources are never replaced. Prefer the separate `acquire-git` command when you only want source acquisition. In offline mode, legacy setup performs dependency-preserving editable installs; explicit local wheel provisioning is the way to install new dependency environments. Legacy setup without offline flags retains its historical pip behavior. Offline lifecycle update requires `--no-pull` without latest flags.
 
-If your Python package index is unavailable or you are working offline, provide all required build/runtime wheels through your local pip configuration first. The installer now checks whether compatible build tools already exist and avoids an unnecessary pip upgrade. When prerequisites are missing, offline success requires appropriate packages to be cached or provided locally. Set `PIP_NO_INDEX=1` to prevent pip from contacting package indexes during setup.
+### Offline source builds and independent environments (REL-LC-04C)
+
+Run the following from the standalone PAH root with Python 3.10+ and locally
+installed `packaging>=23` (and `tomli>=2` on Python 3.10). Supply trusted wheel
+files and existing parent directories. The destination venv must not exist.
+
+```bash
+python -m pah.offline_source_builds prepare-builder pah_shared \
+  --wheelhouse ~/wheelhouse/build-tools \
+  --destination ~/cluster/build-envs/pah-shared-builder
+
+python -m pah.offline_source_builds build pah_shared \
+  --build-interpreter ~/cluster/build-envs/pah-shared-builder/bin/python \
+  --wheelhouse ~/wheelhouse/applications
+
+python -m pah.offline_provisioning provision ml_lab \
+  --wheelhouse ~/wheelhouse/applications \
+  --wheelhouse ~/wheelhouse/scientific \
+  --destination ~/cluster/ML_Lab/.venv-isolated --stage
+```
+
+Build the corresponding owner wheel as well before provisioning an application.
+`prepare-builder` installs the selected source's declared build requirements
+from local wheels only; it does not register an application environment.
+`build` uses a temporary copy of the canonical standalone source and publishes
+one validated wheel without overwriting an existing wheel. Git snapshots use
+tracked and nonignored working files, not just HEAD. Extracted snapshots omit
+common runtime/build directories. Dynamic version/dependency metadata and
+symlinks are unsupported. Use stable, trusted sources and wheelhouses.
+
+The new wheel provisioning path resolves dependencies and extras locally,
+checks installed metadata and optionally stages the environment. Runtime
+activation remains gated pending REL-LC-04D. This is not a sandbox for owner
+build hooks or installed Python code. See the REL-LC-04C architecture notes.
 
 Activate the environment and launch:
 

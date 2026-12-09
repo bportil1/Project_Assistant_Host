@@ -57,6 +57,26 @@ def _run(
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = [str(value) for value in args]
+    # Legacy editable mode is intentionally dependency-preserving when offline.
+    # A no-index flag alone does not prevent direct-reference acquisition.
+    from .offline_source_builds import offline_requested, legacy_editable_preflight, verify_local_requirements
+    if offline_requested() and cmd[1:4] == ["-m", "pip", "install"]:
+        from .offline_provisioning import _offline_env
+        if "-e" not in cmd or cmd.index("-e") != len(cmd) - 2:
+            raise LifecycleError("Offline legacy setup cannot acquire build tools or dependencies; prepare them locally or use offline_provisioning.")
+        flags = cmd[4:-2]
+        if any(flag not in {"--no-index", "--no-deps", "--no-build-isolation"} for flag in flags):
+            raise LifecycleError("Unsupported offline legacy pip arguments")
+        try:
+            requirement, local_spec = legacy_editable_preflight(cmd[0], cmd[-1], cwd=cwd)
+            result = subprocess.run([cmd[0], "-I", "-m", "pip", "--disable-pip-version-check", "--no-input",
+                "--no-cache-dir", "install", "--no-index", "--no-deps", "--no-build-isolation", "-e", local_spec],
+                cwd=cwd, check=check, text=True, capture_output=capture, env=_offline_env())
+            if result.returncode == 0:
+                verify_local_requirements(cmd[0], [requirement], cwd=cwd)
+            return result
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            raise LifecycleError(f"Offline editable installation incomplete: {exc}") from exc
     return subprocess.run(
         cmd,
         cwd=cwd,
@@ -315,8 +335,8 @@ def preserve_legacy_code_analyzer_shadow(root: Path) -> Path | None:
 def ensure_build_tools(root: Path, python: Path) -> None:
     """Do not contact package indexes just to upgrade tools already in the venv.
 
-    If build tools are missing or old, pip follows the caller's PIP_NO_INDEX/
-    index configuration. No source checkout is fetched or modified here.
+    In offline mode missing build tools require explicit local provisioning.
+    Online legacy mode retains its historical pip behavior.
     """
     probe = (
         "from importlib.metadata import version; import re; "
@@ -330,6 +350,9 @@ def ensure_build_tools(root: Path, python: Path) -> None:
     if result.returncode == 0:
         print("Build tooling already available in PAH .venv (pip, setuptools>=68, wheel).")
         return
+    from .offline_source_builds import offline_requested
+    if offline_requested():
+        raise LifecycleError("Offline setup needs locally prepared pip, setuptools>=68 and wheel; no automatic acquisition attempted.")
     print("Installing required Python build tooling in PAH .venv.")
     command = [python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel"]
     attempt = _run(command, cwd=root, check=False)
@@ -376,7 +399,7 @@ def install_python_components(root: Path, python: Path, *,
                 raise SharedBootstrapError("Shared bootstrap returned no verified version")
             shared_ready = True
             installed.append("pah_shared")
-        except (SharedBootstrapError, subprocess.CalledProcessError, OSError) as exc:
+        except (SharedBootstrapError, LifecycleError, subprocess.CalledProcessError, OSError) as exc:
             failures.append(f"pah_shared: {exc}")
             print(f"! PAH_Shared unavailable: {exc}")
             if selection.profile is not None:
@@ -442,7 +465,8 @@ def provision_assets(root: Path, python: Path, *, force: bool = False, selection
             failures.append(message)
             print(f"✗ {message}")
             continue
-        if any(os.environ.get(name) == "1" for name in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")):
+        from .offline_source_builds import offline_requested
+        if offline_requested():
             message = f"{asset.owner}: {asset.label}: offline mode prohibits provisioning scripts"
             failures.append(message)
             print(f"✗ {message}")
@@ -585,6 +609,9 @@ def _install_quarto(*, manager: str, cwd: Path) -> None:
 
 def provision_system_tools(root: Path) -> list[str]:
     """Best-effort installation for optional tools PAH can provision safely."""
+    from .offline_source_builds import offline_requested
+    if offline_requested():
+        raise LifecycleError("Offline mode prohibits automatic system tool installation.")
     print("\n== Optional feature tools ==")
     manager = _package_manager()
     failures: list[str] = []
@@ -1286,9 +1313,8 @@ def setup(
         )
     print(f"PAH setup: {root}")
     plan = _setup_plan(profile, components)
-    if (not skip_assets or force_assets or not skip_system_tools) and any(
-        os.environ.get(name) == "1" for name in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")
-    ) and os.environ.get("PAH_CLONE_DRY_RUN") != "1":
+    from .offline_source_builds import offline_requested
+    if (not skip_assets or force_assets or not skip_system_tools) and offline_requested() and os.environ.get("PAH_CLONE_DRY_RUN") != "1":
         raise LifecycleError("Offline setup cannot provision browser assets or system tools automatically.")
     clone_failures: list[str] = []
     if clone_missing:
@@ -1413,6 +1439,9 @@ def update(
         raise LifecycleError("Git is required for PAH update.")
     if not (root / ".git").exists():
         raise LifecycleError("PAH update must be run from a Git checkout.")
+    from .offline_source_builds import offline_requested
+    if offline_requested() and (not no_pull or latest_modules or latest_shared):
+        raise LifecycleError("Offline mode prohibits repository updates; use --no-pull without latest flags.")
     if latest_shared and no_pull:
         raise LifecycleError("--latest-shared requires a pull-enabled update; omit --no-pull.")
 

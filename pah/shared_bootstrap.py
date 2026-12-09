@@ -29,8 +29,9 @@ _VERSION = re.compile(r"^\d+(?:\.\d+){0,3}$")
 def declared_constraints(root: Path, *, source_paths: dict[str, Path] | None = None) -> tuple[str, ...]:
     """Read PAH and checked-out module constraints without importing packages.
 
-    Installed optional module extras must agree before any pip command is run.
-    Code Analyzer's standalone requirements.txt is also a supported input.
+    An explicit setup selection uses only installed default extras and active
+    markers in the lifecycle interpreter. The unscoped historical diagnostic
+    projection still scans the available source texts (including requirements.txt).
     """
     constraints: list[str] = []
     # The standalone repositories own constraints. Never take requirements
@@ -48,6 +49,46 @@ def declared_constraints(root: Path, *, source_paths: dict[str, Path] | None = N
                     raise SharedBootstrapError(f"{key}: source changed before shared constraint inspection")
             except SourceLocationError as exc:
                 raise SharedBootstrapError(str(exc)) from exc
+    if source_paths is not None:
+        # The selected setup recipe installs declared package metadata, not every
+        # development/capability extra mentioned in a source file. The lifecycle
+        # command normally runs in the host venv (or its base Python on first setup).
+        from packaging.requirements import Requirement
+        from packaging.utils import canonicalize_name
+        from .components import ECOSYSTEM
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+        for key, location in {"pah": root, **sources}.items():
+            path = location / "pyproject.toml"
+            if not path.is_file():
+                continue
+            if not path.resolve().is_relative_to(location.resolve()):
+                raise SharedBootstrapError(f"Dependency metadata escapes its source directory: {path}")
+            try:
+                with path.open("rb") as stream:
+                    project = tomllib.load(stream).get("project", {})
+                extra = ECOSYSTEM.component(key).package.default_extra
+                groups = [(project.get("dependencies", []), "")]
+                if extra:
+                    groups.append((project.get("optional-dependencies", {}).get(extra, []), extra))
+                for requirements, selected_extra in groups:
+                    for raw in requirements:
+                        req = Requirement(raw)
+                        if canonicalize_name(req.name) != "pah-shared":
+                            continue
+                        if req.marker and not req.marker.evaluate({"extra": selected_extra}):
+                            continue
+                        if req.url:
+                            raise SharedBootstrapError(f"{key}: direct PAH_Shared reference is not supported")
+                        # Preserve conventional lower-bound-first order in diagnostics.
+                        constraint = ",".join(str(spec) for spec in sorted(req.specifier, key=lambda spec: (not spec.operator.startswith(">"), str(spec))))
+                        if constraint and constraint not in constraints:
+                            constraints.append(constraint)
+            except (OSError, ValueError, TypeError) as exc:
+                raise SharedBootstrapError(f"{key}: invalid dependency metadata: {exc}") from exc
+        return tuple(constraints)
     paths = [root / "pyproject.toml"]
     paths += [location / "pyproject.toml" for location in sources.values()]
     if "code_analyzer" in sources:

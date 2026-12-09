@@ -62,7 +62,8 @@ def test_registry_and_core_metadata_mark_scientific_modules_optional():
     assert all(not c.required for c in BROWSER_ASSETS)
     root = Path(__file__).resolve().parents[1]
     text = (root / "pyproject.toml").read_text()
-    assert 'dependencies = ["Flask>=3.0,<4"]' in text
+    assert '"Flask>=3.0,<4"' in text
+    assert '"packaging>=23"' in text
     assert 'graph = ["pah-shared>=0.4,<0.5"]' in text
 
 
