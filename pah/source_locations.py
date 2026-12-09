@@ -88,19 +88,41 @@ def _editable_install_path(root: Path, key: str) -> Path | None:
         return None
 
 
-def source_path(root: Path, key: str, fallback: str | Path | None = None) -> Path:
-    """Resolve a configured source, or an adjacent default. Never scan user files."""
+def _source_candidate(root: Path, key: str, fallback: str | Path | None = None) -> tuple[Path, str]:
+    """Select a candidate using the existing precedence, retaining its origin."""
     if key not in KNOWN_KEYS:
-        return (root / fallback).expanduser().resolve() if fallback is not None else root.resolve()
-    specified = _env_override(key) or _settings(root).get(key)
+        return (root / fallback if fallback is not None else root).expanduser(), "host_or_fallback"
+    override = _env_override(key)
+    if override:
+        return Path(override).expanduser(), "environment"
+    specified = _settings(root).get(key)
     if specified:
-        return Path(specified).expanduser().resolve()
+        return Path(specified).expanduser(), "saved"
     if fallback is None:
         fallback = root.parent / SOURCE_NAMES[key]
-    default = (root / fallback).expanduser().resolve()
+    default = (root / fallback).expanduser()
     if default.is_dir():
-        return default
-    return _editable_install_path(root, key) or default
+        return default, "default"
+    editable = _editable_install_path(root, key)
+    return (editable, "editable_metadata") if editable is not None else (default, "default")
+
+
+def source_path(root: Path, key: str, fallback: str | Path | None = None) -> Path:
+    """Resolve a configured source, or an adjacent default. Never scan user files."""
+    return _source_candidate(root.resolve(), key, fallback)[0].resolve()
+
+
+def inspect_resolved_source(root: Path, key: str):
+    """Read-only classification of the same candidate used by legacy resolution.
+
+    Registration/installer enforcement is migrated separately in 02B/03A.
+    """
+    from .source_classification import inspect_source
+    component = ECOSYSTEM.component(key)
+    if component.role == "companion":
+        return inspect_source(root, component.key, None, origin="unresolved")
+    path, origin = _source_candidate(root.resolve(), component.key)
+    return inspect_source(root, component.key, path, origin=origin)
 
 
 def _not_embedded(root: Path, path: Path) -> bool:
@@ -215,6 +237,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="PAH source checkout")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="Show resolved source directories")
+    inspect_parser = actions.add_parser("inspect", help="Classify a source without modifying it (JSON)")
+    inspect_parser.add_argument("key", choices=sorted(set(ECOSYSTEM.components) | set(ECOSYSTEM.aliases)))
+    inspect_parser.add_argument("--path", type=Path, help="Inspect an explicit candidate instead of resolving it")
+    inspect_parser.add_argument("--bundle-root", type=Path, help="Proposed bundle context; never grants install eligibility")
     set_parser = actions.add_parser("set", help="Choose an existing standalone source (ZIP or Git)")
     set_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     set_parser.add_argument("path")
@@ -222,7 +248,14 @@ def main(argv: list[str] | None = None) -> int:
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     args = parser.parse_args(argv)
     try:
-        if args.action == "set":
+        if args.action == "inspect":
+            from .source_classification import inspect_source
+            if args.bundle_root is not None and args.path is None:
+                parser.error("--bundle-root requires --path")
+            observation = (inspect_source(args.root, args.key, args.path, bundle_root=args.bundle_root)
+                           if args.path is not None else inspect_resolved_source(args.root, args.key))
+            print(json.dumps(observation.to_dict(), indent=2, sort_keys=True))
+        elif args.action == "set":
             selected = configure_source(args.root, args.key, args.path)
             print(f"{args.key}: {selected} (configuration saved; source unchanged)")
         elif args.action == "reset":
@@ -230,11 +263,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.key}: reset to the sibling default (source unchanged)")
         else:
             for key in sorted(KNOWN_KEYS):
-                path = source_path(args.root, key)
-                package = path.is_dir() and ((path / "pyproject.toml").is_file() or (path / "setup.py").is_file())
-                top = _git_top(path) if path.is_dir() else None
-                kind = "Git source" if package and top == path else "installable source (no Git)" if package else "missing/not installable"
-                print(f"{key:<19} {kind:<28} {path}")
+                observation = inspect_resolved_source(args.root, key)
+                print(f"{key:<19} {observation.source_kind + ' / ' + observation.status:<28} {observation.resolved_path or observation.candidate or '—'}")
+                if not observation.standalone_eligible:
+                    print(f"  {observation.diagnostic}")
     except (SourceLocationError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
