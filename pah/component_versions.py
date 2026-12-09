@@ -26,7 +26,6 @@ from .lifecycle import (
     _is_git_repo,
     _run,
     _venv_python,
-    advance_latest_modules,
     ensure_compatibility_test_dependencies,
     git_component_snapshot,
 )
@@ -381,109 +380,6 @@ def run_selected_compatibility_tests(root: Path, components: Sequence[GitCompone
     return {"ok": overall, "results": results, "checked_at": _utc_now()}
 
 
-def _changed_paths(repo: Path) -> set[str]:
-    tracked = set(_git_output(repo, ["diff", "--name-only"], check=False).splitlines())
-    staged = set(_git_output(repo, ["diff", "--cached", "--name-only"], check=False).splitlines())
-    untracked = set(_git_output(repo, ["ls-files", "--others", "--exclude-standard"], check=False).splitlines())
-    return {path.strip() for path in tracked | staged | untracked if path.strip()}
-
-
-def _allowed_nested_pointer_changes(root: Path, components: Sequence[GitComponent]) -> dict[Path, set[str]]:
-    allowed: dict[Path, set[str]] = {}
-    for component in components:
-        owner, relative, _ = _component_owner(root, component)
-        if owner is not None and relative:
-            allowed.setdefault(owner.resolve(), set()).add(relative)
-    return allowed
-
-
-def _ensure_safe_component_trees(
-    root: Path,
-    components: Sequence[GitComponent],
-    *,
-    allow_selected_nested_pointers: bool = False,
-) -> None:
-    allowed = _allowed_nested_pointer_changes(root, components) if allow_selected_nested_pointers else {}
-    repos: dict[Path, str] = {}
-    for component in components:
-        repo = (root / component.path).resolve()
-        repos[repo] = component.label
-        owner, _, _ = _component_owner(root, component)
-        if owner is not None and owner != root:
-            repos.setdefault(owner.resolve(), str(owner))
-
-    problems: list[str] = []
-    for repo, label in repos.items():
-        if not _is_git_repo(repo):
-            problems.append(f"{label}: not a Git repository")
-            continue
-        conflicts = _git_output(repo, ["diff", "--name-only", "--diff-filter=U"], check=False).splitlines()
-        if conflicts:
-            problems.append(f"{label}: unresolved conflicts")
-            continue
-        changes = _changed_paths(repo)
-        unexpected = changes - allowed.get(repo, set())
-        if unexpected:
-            preview = "; ".join(sorted(unexpected)[:4])
-            problems.append(f"{label}: working tree has unrelated changes ({preview})")
-    if problems:
-        raise ComponentVersionError("Cannot change/record component revisions:\n  - " + "\n  - ".join(problems))
-
-
-def _fetch_components(root: Path, components: Sequence[GitComponent]) -> list[dict]:
-    results: list[dict] = []
-    for component in components:
-        repo = (root / component.path).resolve()
-        snap = git_component_snapshot(root, component)
-        if not snap.get("ok"):
-            if component.required:
-                raise ComponentVersionError(f"{component.label} is not a Git repository at {component.path}.")
-            results.append({"key": component.key, "status": "skipped", "reason": "repository unavailable"})
-            continue
-        if not snap.get("upstream") or not snap.get("branch"):
-            raise ComponentVersionError(f"{component.label} has no checked-out tracking branch. Configure its upstream in the standalone repository first.")
-        remote, branch = snap["upstream"].split("/", 1)
-        result = _run(
-            ["git", "fetch", "--prune", remote, branch],
-            cwd=repo,
-            check=False,
-            capture=True,
-        )
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout or "git fetch failed").strip()
-            raise ComponentVersionError(f"Failed to fetch {component.label}: {detail}")
-        results.append({"key": component.key, "status": "fetched"})
-    return results
-
-
-def _staged_paths(repo: Path) -> set[str]:
-    output = _git_output(repo, ["diff", "--cached", "--name-only"], check=False)
-    return {line.strip() for line in output.splitlines() if line.strip()}
-
-
-def _commit_gitlinks(repo: Path, paths: Sequence[str], message: str) -> str | None:
-    allowed = {path for path in paths if path}
-    if not allowed:
-        return None
-    pre_staged = _staged_paths(repo)
-    unexpected = pre_staged - allowed
-    if unexpected:
-        raise ComponentVersionError(
-            f"Refusing to record component versions in {repo}: unrelated staged changes exist: "
-            + ", ".join(sorted(unexpected))
-        )
-    for path in sorted(allowed):
-        _run(["git", "add", "--", path], cwd=repo)
-    staged = _staged_paths(repo) & allowed
-    if not staged:
-        return None
-    result = _run(["git", "commit", "-m", message], cwd=repo, check=False, capture=True)
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "git commit failed").strip()
-        raise ComponentVersionError(f"Unable to record component versions in {repo}: {detail}")
-    return _git_output(repo, ["rev-parse", "HEAD"], check=False)
-
-
 class ComponentVersionManager:
     """Stateful coordinator used by the PAH version/dependency panel."""
 
@@ -535,24 +431,6 @@ class ComponentVersionManager:
             raise ComponentVersionError("Select at least one managed component.")
         return tuple(normalized)
 
-    def _expand_update_ancestors(self, components: Sequence[GitComponent]) -> tuple[GitComponent, ...]:
-        """Include managed parent repositories required to advance nested modules safely."""
-        selected = {item.key: item for item in components}
-        changed = True
-        while changed:
-            changed = False
-            for component in tuple(selected.values()):
-                owner, _, _ = _component_owner(self.root, component)
-                if owner is None or owner == self.root:
-                    continue
-                for candidate in self.components:
-                    if (self.root / resolved_git_component(self.root, candidate).path).resolve() == owner.resolve() and candidate.key not in selected:
-                        selected[candidate.key] = resolved_git_component(self.root, candidate)
-                        changed = True
-                        break
-        order = {item.key: index for index, item in enumerate(self.components)}
-        return tuple(sorted(selected.values(), key=lambda item: order.get(item.key, 9999)))
-
     def snapshot(self) -> dict:
         with self._lock:
             items = [component_version_snapshot(self.root, component) for component in self.components]
@@ -577,94 +455,69 @@ class ComponentVersionManager:
                 "compatibility": dict(self._compatibility),
             }
 
-    def fetch(self, keys: Iterable[str] | None = None) -> dict:
+    def _update_keys(self, keys: Iterable[str] | None) -> tuple[str, ...]:
+        if isinstance(keys, (str, bytes, dict)) or keys is None or not isinstance(keys, Iterable):
+            raise ComponentVersionError("Explicitly select canonical standalone components.")
+        selected = []
+        for key in keys:
+            if not isinstance(key, str) or key not in self._by_key:
+                raise ComponentVersionError("Unknown managed component selection.")
+            if key not in ECOSYSTEM.components:
+                raise ComponentVersionError("Legacy embedded or custom repositories are not update targets.")
+            if key not in selected:
+                selected.append(key)
+        if not selected:
+            raise ComponentVersionError("Explicitly select canonical standalone components.")
+        return tuple(selected)
+
+    def plan_update(self, keys: Iterable[str]) -> dict:
+        from .repository_updates import plan_update, RepositoryUpdateError, RepositoryInspectionError
         with self._lock:
-            selected = self._select(keys)
-            fetched = _fetch_components(self.root, selected)
+            try:
+                return {"plans": [plan_update(self.root, key) for key in self._update_keys(keys)]}
+            except (RepositoryUpdateError, RepositoryInspectionError, OSError, ValueError) as exc:
+                raise ComponentVersionError(str(exc)) from exc
+
+    def fetch(self, keys: Iterable[str] | None = None, *, allow_network: bool = False) -> dict:
+        from .repository_updates import refresh_upstream, RepositoryUpdateError, RepositoryInspectionError
+        with self._lock:
+            selected = self._update_keys(keys)
+            fetched = []
+            try:
+                for key in selected:
+                    fetched.append(refresh_upstream(self.root, key, allow_network=allow_network))
+            except (RepositoryUpdateError, RepositoryInspectionError, OSError, ValueError) as exc:
+                completed = ", ".join(item["key"] for item in fetched) or "none"
+                raise ComponentVersionError(f"Refresh stopped; completed: {completed}. {exc}") from exc
             self._last_fetch_at = _utc_now()
             return {"fetched": fetched, **self.snapshot()}
 
-    def update(self, keys: Iterable[str], *, run_tests: bool = True) -> dict:
+    def update(self, keys: Iterable[str], *, run_tests: bool = False, plan_tokens: dict | None = None) -> dict:
+        from .repository_updates import apply_update, plan_update, RepositoryUpdateError, RepositoryInspectionError
         with self._lock:
-            requested = self._select(keys)
-            selected = self._expand_update_ancestors(requested)
-            available: list[GitComponent] = []
-            skipped: list[dict] = []
-            for component in selected:
-                snap = git_component_snapshot(self.root, component)
-                if snap.get("ok"):
-                    available.append(component)
-                elif component.required:
-                    raise ComponentVersionError(f"{component.label} is not a Git repository at {component.path}.")
-                else:
-                    skipped.append({"key": component.key, "label": component.label, "reason": "repository unavailable"})
-            if not available:
-                raise ComponentVersionError("None of the selected components are available Git repositories.")
-            try:
-                report = advance_latest_modules(self.root, tuple(available))
-            except LifecycleError as exc:
-                raise ComponentVersionError(str(exc)) from exc
-            if skipped:
-                report["skipped"] = skipped
-            installs = _install_selected(self.root, tuple(available))
-            compatibility = None
+            selected = self._update_keys(keys)
             if run_tests:
-                compatibility = run_selected_compatibility_tests(self.root, tuple(available))
-                self._compatibility = {
-                    "status": "passed" if compatibility["ok"] else "failed",
-                    "checked_at": compatibility["checked_at"],
-                    "results": compatibility["results"],
-                }
-            else:
-                self._compatibility = {"status": "unknown", "checked_at": None, "results": []}
-            self._last_fetch_at = _utc_now()
-            return {
-                "updated": report,
-                "requested_keys": [item.key for item in requested],
-                "expanded_keys": [item.key for item in selected],
-                "installs": installs,
-                "compatibility_run": compatibility,
-                **self.snapshot(),
-            }
+                raise ComponentVersionError("Run compatibility tests separately after installation reconciliation.")
+            if not isinstance(plan_tokens, dict) or set(plan_tokens) != set(selected):
+                raise ComponentVersionError("Review exact update plans first; one plan token per selected component is required.")
+            results = []
+            try:
+                # Preflight the whole selection before changing the first checkout.
+                for key in selected:
+                    if plan_update(self.root, key)["plan_token"] != plan_tokens[key]:
+                        raise RepositoryUpdateError(f"{key}: reviewed plan is stale.")
+                for key in selected:
+                    results.append(apply_update(self.root, key, plan_token=plan_tokens[key]))
+            except (RepositoryUpdateError, RepositoryInspectionError, OSError, ValueError) as exc:
+                completed = ", ".join(item["key"] for item in results) or "none"
+                raise ComponentVersionError(f"Update stopped; completed: {completed}. {exc}") from exc
+            self._compatibility = {"status": "unknown", "checked_at": None, "results": []}
+            return {"updated": {"components": results, "parent_changes": {}},
+                    "requested_keys": list(selected), "expanded_keys": list(selected),
+                    "installs": [], "compatibility_run": None, **self.snapshot()}
 
     def restore_pinned(self, keys: Iterable[str]) -> dict:
-        with self._lock:
-            selected = self._select(keys)
-            # Backward-compatible API guard: standalone source owners have no
-            # parent gitlinks. Fail before any repository or install operation.
-            for component in selected:
-                item = component_version_snapshot(self.root, component)
-                if item.get("ok") and not item.get("pinned"):
-                    raise ComponentVersionError(
-                        f"{component.label} is a standalone repository; no parent-pinned revision exists to restore."
-                    )
-            _ensure_safe_component_trees(self.root, selected, allow_selected_nested_pointers=True)
-            restored: list[dict] = []
-            available: list[GitComponent] = []
-            for component in sorted(selected, key=lambda item: item.path.count("/"), reverse=True):
-                item = component_version_snapshot(self.root, component)
-                if not item.get("ok"):
-                    if component.required:
-                        raise ComponentVersionError(f"{component.label} is not a Git repository at {component.path}.")
-                    restored.append({"key": component.key, "changed": False, "status": "skipped"})
-                    continue
-                pinned = item.get("pinned")
-                if not pinned:
-                    raise ComponentVersionError(
-                        f"{component.label} has no parent gitlink recorded at HEAD; there is no pinned revision to restore."
-                    )
-                repo = (self.root / component.path).resolve()
-                before = item.get("checked_out")
-                if before != pinned:
-                    result = _run(["git", "checkout", "--detach", pinned], cwd=repo, check=False, capture=True)
-                    if result.returncode != 0:
-                        detail = (result.stderr or result.stdout or "git checkout failed").strip()
-                        raise ComponentVersionError(f"Unable to restore {component.label}: {detail}")
-                restored.append({"key": component.key, "old": before, "new": pinned, "changed": before != pinned})
-                available.append(component)
-            installs = _install_selected(self.root, tuple(available))
-            self._compatibility = {"status": "unknown", "checked_at": None, "results": []}
-            return {"restored": restored, "installs": installs, **self.snapshot()}
+        raise ComponentVersionError("A standalone repository has no parent-pinned revision to restore.")
 
     def test(self, keys: Iterable[str] | None = None) -> dict:
         with self._lock:
@@ -678,81 +531,4 @@ class ComponentVersionManager:
             return {"compatibility_run": report, **self.snapshot()}
 
     def record(self, keys: Iterable[str], *, message: str | None = None) -> dict:
-        """Create local parent commits that record selected submodule gitlinks.
-
-        No push is performed.  Nested component pointers are committed in their
-        immediate parent first, then the resulting parent revision is recorded
-        in PAH.  Existing unrelated staged changes cause a hard refusal.
-        """
-        with self._lock:
-            selected = self._select(keys)
-            for component in selected:
-                item = component_version_snapshot(self.root, component)
-                if item.get("ok") and not item.get("pinned"):
-                    raise ComponentVersionError(
-                        f"{component.label} is a standalone repository; its revision belongs to its own Git history, not a PAH parent gitlink."
-                    )
-            _ensure_safe_component_trees(self.root, selected, allow_selected_nested_pointers=True)
-            message = (message or "Record PAH component versions").strip()
-            if not message:
-                raise ComponentVersionError("A commit message is required to record component versions.")
-
-            commits: list[dict] = []
-
-            # Record deepest selected gitlinks in their immediate parent repos.
-            owner_paths: dict[Path, set[str]] = {}
-            owner_labels: dict[Path, set[str]] = {}
-            for component in sorted(selected, key=lambda item: item.path.count("/"), reverse=True):
-                item = component_version_snapshot(self.root, component)
-                if not item.get("ok"):
-                    if component.required:
-                        raise ComponentVersionError(f"{component.label} is not a Git repository at {component.path}.")
-                    continue
-                owner_raw = item.get("owner_repo")
-                relative = item.get("owner_relative_path")
-                if not owner_raw or not relative:
-                    raise ComponentVersionError(f"{component.label} is not recorded as a submodule gitlink by a parent repository.")
-                if item.get("checked_out") == item.get("pinned"):
-                    continue
-                owner = Path(owner_raw).resolve()
-                owner_paths.setdefault(owner, set()).add(relative)
-                owner_labels.setdefault(owner, set()).add(component.label)
-
-            # A nested commit changes the owning managed repository's HEAD.  By
-            # committing deepest owners first, the root gitlink can then record
-            # that new parent revision in the same action.
-            non_root_owners = sorted(
-                (owner for owner in owner_paths if owner != self.root),
-                key=lambda path: len(path.parts),
-                reverse=True,
-            )
-            for owner in non_root_owners:
-                paths = sorted(owner_paths[owner])
-                sha = _commit_gitlinks(owner, paths, message)
-                if sha:
-                    commits.append({
-                        "repo": str(owner),
-                        "commit": sha,
-                        "paths": paths,
-                        "labels": sorted(owner_labels.get(owner, set())),
-                    })
-
-            # Determine which direct PAH gitlinks should be recorded.  This
-            # includes direct selections plus managed parent repos changed by a
-            # nested commit above.
-            root_paths: set[str] = set(owner_paths.get(self.root, set()))
-            for component in self.components:
-                item = component_version_snapshot(self.root, component)
-                if item.get("owner_repo") == str(self.root) and item.get("checked_out") != item.get("pinned"):
-                    repo_path = (self.root / component.path).resolve()
-                    if any(Path(entry["repo"]).resolve() == repo_path for entry in commits):
-                        if item.get("owner_relative_path"):
-                            root_paths.add(item["owner_relative_path"])
-
-            root_sha = _commit_gitlinks(self.root, sorted(root_paths), message)
-            if root_sha:
-                commits.append({"repo": str(self.root), "commit": root_sha, "paths": sorted(root_paths), "labels": ["PAH host"]})
-
-            if not commits:
-                raise ComponentVersionError("No selected component pointer differs from its recorded parent revision.")
-            return {"commits": commits, **self.snapshot()}
+        raise ComponentVersionError("A standalone repository owns its own Git history; parent gitlink recording is disabled.")

@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 
-from pah.component_versions import ComponentVersionManager, component_version_snapshot
+import pytest
+
+from pah.component_versions import ComponentVersionError, ComponentVersionManager, component_version_snapshot
 from pah.components import GitComponent
 
 
@@ -64,61 +66,36 @@ def _host_with_submodule(tmp_path: Path) -> tuple[Path, Path, Path, GitComponent
     return host, module, remote, component, first, latest
 
 
-def test_component_status_distinguishes_pinned_checkout_and_explicit_remote_fetch(tmp_path: Path):
+def test_legacy_component_status_is_read_only_and_refresh_is_refused(tmp_path: Path):
     host, module, _, component, first, latest = _host_with_submodule(tmp_path)
     manager = ComponentVersionManager(host, components=(component,))
-
     before = manager.snapshot()["components"][0]
-    assert before["pinned"] == first
-    assert before["checked_out"] == first
-    # Remote tracking refs are intentionally not refreshed by a local snapshot.
-    assert before["remote_head"] == first
-    assert before["status"] == "current"
+    assert before["pinned"] == before["checked_out"] == before["remote_head"] == first
     assert manager.snapshot()["last_fetch_at"] is None
-
-    fetched = manager.fetch(["demo"])
-    item = fetched["components"][0]
-    assert item["remote_head"] == latest
-    assert item["status"] == "update_available"
-    assert item["behind"] == 1
-    assert fetched["last_fetch_at"]
+    with pytest.raises(ComponentVersionError, match="not update targets"):
+        manager.fetch(["demo"])
+    assert _git(module, "rev-parse", "HEAD") == first != latest
+    assert manager.snapshot()["components"][0]["remote_head"] == first
 
 
-def test_update_then_record_turns_checked_out_revision_into_new_parent_pin(tmp_path: Path):
-    host, module, _, component, first, latest = _host_with_submodule(tmp_path)
+def test_update_and_record_cannot_mutate_legacy_parent_gitlink(tmp_path: Path):
+    host, module, _, component, first, _ = _host_with_submodule(tmp_path)
     manager = ComponentVersionManager(host, components=(component,))
-    manager.fetch(["demo"])
-
-    updated = manager.update(["demo"], run_tests=False)
-    item = updated["components"][0]
-    assert _git(module, "rev-parse", "HEAD") == latest
-    assert item["checked_out"] == latest
-    assert item["pinned"] == first
-    assert item["status"] == "pinned_mismatch"
-    assert item["recordable"] is True
-
-    recorded = manager.record(["demo"], message="Record demo component")
-    item = recorded["components"][0]
-    assert item["pinned"] == latest
-    assert item["checked_out"] == latest
-    assert item["status"] == "current"
-    assert recorded["commits"]
-    assert _git(host, "log", "-1", "--pretty=%s") == "Record demo component"
-
-
-def test_restore_pinned_reverts_unrecorded_component_update(tmp_path: Path):
-    host, module, _, component, first, latest = _host_with_submodule(tmp_path)
-    manager = ComponentVersionManager(host, components=(component,))
-    manager.fetch(["demo"])
-    manager.update(["demo"], run_tests=False)
-    assert _git(module, "rev-parse", "HEAD") == latest
-
-    restored = manager.restore_pinned(["demo"])
-    item = restored["components"][0]
+    host_head = _git(host, "rev-parse", "HEAD")
+    with pytest.raises(ComponentVersionError, match="not update targets"):
+        manager.update(["demo"])
+    with pytest.raises(ComponentVersionError, match="parent gitlink"):
+        manager.record(["demo"])
     assert _git(module, "rev-parse", "HEAD") == first
-    assert item["checked_out"] == first
-    assert item["pinned"] == first
-    assert item["status"] == "update_available"
+    assert _git(host, "rev-parse", "HEAD") == host_head
+
+
+def test_restore_pinned_is_retired_without_checkout_changes(tmp_path: Path):
+    host, module, _, component, first, _ = _host_with_submodule(tmp_path)
+    manager = ComponentVersionManager(host, components=(component,))
+    with pytest.raises(ComponentVersionError, match="parent-pinned"):
+        manager.restore_pinned(["demo"])
+    assert _git(module, "rev-parse", "HEAD") == first
 
 
 def test_dirty_component_is_reported_without_being_modified(tmp_path: Path):
@@ -238,20 +215,16 @@ def _host_with_nested_submodule(tmp_path: Path):
     return host, parent_checkout, child_checkout, parent_component, child_component, parent_first, child_first, child_latest
 
 
-def test_nested_update_auto_includes_parent_and_record_commits_parent_then_host(tmp_path: Path):
+def test_nested_legacy_update_cannot_expand_ancestors_or_record_gitlinks(tmp_path: Path):
     host, parent, child, parent_component, child_component, parent_first, child_first, child_latest = _host_with_nested_submodule(tmp_path)
     manager = ComponentVersionManager(host, components=(parent_component, child_component))
-
-    manager.fetch(["child"])
-    updated = manager.update(["child"], run_tests=False)
-    assert updated["requested_keys"] == ["child"]
-    assert updated["expanded_keys"] == ["parent", "child"]
-    assert _git(child, "rev-parse", "HEAD") == child_latest
-    assert component_version_snapshot(host, child_component)["pinned"] == child_first
-
-    recorded = manager.record(["child"], message="Record nested versions")
-    assert len(recorded["commits"]) == 2
-    parent_after = _git(parent, "rev-parse", "HEAD")
-    assert parent_after != parent_first
-    assert component_version_snapshot(host, child_component)["pinned"] == child_latest
-    assert component_version_snapshot(host, parent_component)["pinned"] == parent_after
+    host_head = _git(host, "rev-parse", "HEAD")
+    with pytest.raises(ComponentVersionError, match="not update targets"):
+        manager.fetch(["child"])
+    with pytest.raises(ComponentVersionError, match="not update targets"):
+        manager.update(["child"])
+    with pytest.raises(ComponentVersionError, match="parent gitlink"):
+        manager.record(["child"])
+    assert _git(parent, "rev-parse", "HEAD") == parent_first
+    assert _git(child, "rev-parse", "HEAD") == child_first != child_latest
+    assert _git(host, "rev-parse", "HEAD") == host_head

@@ -190,8 +190,10 @@ def test_git_update_fast_forwards_current_tracked_branch_without_switching(tmp_p
     manager.fetch(["pypique"])
     before = next(x for x in manager.snapshot()["components"] if x["key"] == "pypique")
     assert before["behind"] == 1 and before["status"] == "update_available"
-    monkeypatch.setattr(cv, "_install_selected", lambda *_: [{"status": "not_run"}])
-    finished = manager.update(["pypique"], run_tests=False)
+    monkeypatch.setattr(cv, "_install_selected", lambda *_: pytest.fail("Repository update must not install"))
+    reviewed = manager.plan_update(["pypique"])["plans"][0]
+    finished = manager.update(["pypique"], plan_tokens={"pypique": reviewed["plan_token"]})
+    assert finished["installs"] == []
     item = next(x for x in finished["components"] if x["key"] == "pypique")
     assert item["branch"] == "custom-main"
     assert item["status"] == "current"

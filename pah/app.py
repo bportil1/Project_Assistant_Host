@@ -854,7 +854,12 @@ def create_app(
     @app.post("/api/components/fetch")
     def component_versions_fetch():
         payload = request.get_json(silent=True) or {}
-        return jsonify({"ok": True, **component_versions.fetch(payload.get("keys"))})
+        return jsonify({"ok": True, **component_versions.fetch(payload.get("keys"), allow_network=payload.get("allow_network") is True)})
+
+    @app.post("/api/components/update-plan")
+    def component_versions_update_plan():
+        payload = request.get_json(silent=True) or {}
+        return jsonify({"ok": True, **component_versions.plan_update(payload.get("keys") or [])})
 
     @app.post("/api/components/update")
     def component_versions_update():
@@ -863,7 +868,8 @@ def create_app(
             "ok": True,
             **component_versions.update(
                 payload.get("keys") or [],
-                run_tests=bool(payload.get("run_tests", True)),
+                run_tests=payload.get("run_tests") is True,
+                plan_tokens=payload.get("plan_tokens"),
             ),
         })
 

@@ -987,7 +987,7 @@ def print_doctor(report: dict) -> None:
         checked = item.get("checked_out_short") or "—"
         remote = item.get("remote_head_short") or "—"
         print(f"{mark} {item['label']} — {item.get('status_label', status)}; pinned={pinned}, checked-out={checked}, remote={remote}")
-    print("  Remote values are cached; use the Component Versions panel or an explicit git fetch to refresh them.")
+    print("  Remote values are cached; use pah.repository_updates refresh to refresh them explicitly.")
 
     print("\nOPTIONAL / SYSTEM TOOLS")
     for item in report["tools"]:
@@ -1067,137 +1067,25 @@ def git_component_snapshot(root: Path, component: GitComponent) -> dict:
     }
 
 
-def preflight_latest_modules(
-    root: Path,
-    components: Sequence[GitComponent] = GIT_COMPONENTS,
-) -> list[dict]:
-    """Validate every managed module before the first repository is changed."""
-    problems: list[str] = []
-    snapshots: list[dict] = []
-    for original in components:
-        component = resolved_git_component(root, original)
-        snap = git_component_snapshot(root, component)
-        snapshots.append(snap)
-        if not snap["ok"]:
-            if component.required:
-                problems.append(f"{component.label}: {snap['reason']} at {component.path}")
-            continue
-        if snap["conflicts"]:
-            problems.append(f"{component.label}: unresolved conflicts: {', '.join(snap['conflicts'])}")
-        if snap["dirty"]:
-            preview = "; ".join(snap["changes"][:4])
-            problems.append(f"{component.label}: working tree is dirty ({preview})")
-        if snap["branch"] is None:
-            problems.append(f"{component.label}: detached HEAD; update this repository manually first")
-        elif not snap.get("upstream"):
-            problems.append(f"{component.label}: no upstream tracking branch; configure it in the standalone repository")
-        else:
-            tracking_remote = snap["upstream"].split("/", 1)[0]
-            repo = (root / component.path).resolve()
-            if not _git_output(repo, ["remote", "get-url", tracking_remote], check=False):
-                problems.append(f"{component.label}: remote '{tracking_remote}' is not configured")
-    if problems:
-        joined = "\n  - ".join(problems)
-        raise LifecycleError(
-            "Latest-module update preflight failed. No module branches were changed:\n  - " + joined
-        )
-    return snapshots
+def preflight_latest_modules(root: Path, components: Sequence[GitComponent] = GIT_COMPONENTS) -> list[dict]:
+    """Compatibility entry point: preview canonical update plans only."""
+    from .repository_updates import plan_update, RepositoryUpdateError, RepositoryInspectionError
+    try:
+        return [plan_update(root, item.key) for item in components]
+    except (RepositoryUpdateError, RepositoryInspectionError, OSError, ValueError) as exc:
+        raise LifecycleError(str(exc)) from exc
 
 
-def _checkout_development_branch(repo: Path, component: GitComponent) -> None:
-    branch = component.default_branch
-    remote_ref = f"{component.remote}/{branch}"
-    local_exists = _run(
-        ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
-        cwd=repo,
-        check=False,
-    ).returncode == 0
-    if local_exists:
-        _run(["git", "checkout", branch], cwd=repo)
-    else:
-        _run(["git", "checkout", "-b", branch, "--track", remote_ref], cwd=repo)
-
-
-def _advance_one_git_component(root: Path, component: GitComponent) -> dict:
-    """Fast-forward the current tracked branch without switching branches."""
-    repo = (root / component.path).resolve()
-    before = _git_output(repo, ["rev-parse", "HEAD"])
-    current_branch = _git_output(repo, ["symbolic-ref", "--short", "HEAD"], check=False)
-    upstream = _git_output(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], check=False)
-    if not current_branch or not upstream or "/" not in upstream:
-        raise LifecycleError(f"{component.label}: no checked-out branch with a remote upstream; refusing to change it.")
-    remote, remote_branch = upstream.split("/", 1)
-    print(f"\n-- {component.label} --")
-    print(f"Path: {repo}")
-    print(f"Fetching configured upstream {upstream}")
-    _run(["git", "fetch", "--prune", remote, remote_branch], cwd=repo)
-    # A branch or upstream changed during fetch is a race; refuse to merge.
-    now = _git_output(repo, ["symbolic-ref", "--short", "HEAD"], check=False)
-    tracking = _git_output(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], check=False)
-    if now != current_branch or tracking != upstream:
-        raise LifecycleError(f"{component.label}: branch/upstream changed during fetch; refusing to merge.")
-    _run(["git", "merge", "--ff-only", upstream], cwd=repo)
-    after = _git_output(repo, ["rev-parse", "HEAD"])
-    return {
-        "key": component.key,
-        "label": component.label,
-        "path": component.path,
-        "branch": current_branch,
-        "upstream": upstream,
-        "old": before,
-        "new": after,
-        "changed": before != after,
-    }
-
-
-def _pointer_change_lines(repo: Path) -> list[str]:
-    if not _is_git_repo(repo):
-        return []
-    output = _git_output(repo, ["status", "--short"], check=False)
-    return [line for line in output.splitlines() if line.strip()]
-
-
-def advance_latest_modules(
-    root: Path,
-    components: Sequence[GitComponent] = GIT_COMPONENTS,
-) -> dict:
-    """Advance managed module development branches without committing pointers."""
-    preflight_latest_modules(root, components)
-    print("\n== Latest managed modules ==")
-    print("All managed repositories passed local-state preflight.")
-    results: list[dict] = []
-    for component in sorted((resolved_git_component(root, item) for item in components), key=lambda item: item.path.count("/")):
-        results.append(_advance_one_git_component(root, component))
-
-    parent_changes: dict[str, list[str]] = {}
-    root_changes = _pointer_change_lines(root)
-    if root_changes:
-        parent_changes["PAH host"] = root_changes
-    # Nested module checkouts are not development roots or update targets.
-    # Do not inspect or mutate Reference Manager's companion submodules here.
-    print("\n== Module revision summary ==")
-    for item in results:
-        old = item["old"][:10]
-        new = item["new"][:10]
-        marker = "updated" if item["changed"] else "already current"
-        print(f"{item['label']:<22} {old} -> {new}  {marker}")
-    if parent_changes:
-        print("\nSubmodule pointer changes are intentionally left uncommitted for review:")
-        for parent, lines in parent_changes.items():
-            print(f"  {parent}")
-            for line in lines:
-                print(f"    {line}")
-    else:
-        print("\nNo parent submodule pointer changes were produced.")
-    return {"components": results, "parent_changes": parent_changes}
+def advance_latest_modules(root: Path, components: Sequence[GitComponent] = GIT_COMPONENTS) -> dict:
+    raise LifecycleError("Bulk latest-module mutation is retired. Use pah.repository_updates refresh, plan and apply for each selected repository.")
 
 
 def ensure_compatibility_test_dependencies(root: Path, python: Path) -> None:
     """Ensure the developer-only test runner exists before compatibility checks.
 
-    Normal PAH setup installs runtime dependencies only. ``--latest-modules`` is
-    explicitly a developer workflow, so it may install the host ``dev`` extra on
-    demand rather than making pytest a runtime requirement for every PAH user.
+    Normal PAH setup installs runtime dependencies only. Explicit compatibility
+    tests may install the host ``dev`` extra on demand rather than making pytest
+    a runtime requirement for every PAH user.
     """
     probe = _run([python, "-c", "import pytest"], cwd=root, check=False, capture=True)
     if probe.returncode == 0:
@@ -1354,68 +1242,7 @@ def setup(
 
 
 def advance_shared_checkout(root: Path) -> None:
-    """Explicitly fast-forward a local PAH_Shared Git checkout.
-
-    This is only called by ``update --latest-shared``. Setup and --no-pull
-    never use network, and we never fetch an arbitrary PAH_SHARED_SOURCE path
-    or rewrite a dirty/detached checkout.
-    """
-    if os.environ.get("PAH_SHARED_SOURCE") or os.environ.get("PAH_SOURCE_PAH_SHARED"):
-        raise LifecycleError(
-            "--latest-shared does not pull PAH_SHARED_SOURCE overrides; "
-            "update that explicitly selected checkout yourself."
-        )
-    sources = (source_path(root, "pah_shared"),)
-    checkout = next((p for p in sources if _source_version(p) is not None), None)
-    if checkout is None or not _is_git_repo(checkout):
-        raise LifecycleError(
-            "--latest-shared needs an existing PAH_Shared Git checkout (usually ../PAH_Shared). "
-            "Clone it locally first, or use PAH_SHARED_SOURCE for offline setup."
-        )
-    top_level = _git_output(checkout, ["rev-parse", "--show-toplevel"], check=False)
-    if not top_level or Path(top_level).resolve() != checkout.resolve():
-        raise LifecycleError(f"PAH_Shared source is not its own Git checkout: {checkout}")
-    if _git_output(checkout, ["status", "--porcelain"], check=False):
-        raise LifecycleError(f"PAH_Shared checkout is dirty: {checkout}; commit or stash changes first.")
-    branch = _git_output(checkout, ["symbolic-ref", "--short", "HEAD"], check=False)
-    if not branch:
-        raise LifecycleError(f"PAH_Shared checkout is detached: {checkout}; refusing to advance it.")
-    tracking = _git_output(checkout, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], check=False)
-    if not tracking:
-        raise LifecycleError(f"PAH_Shared checkout has no upstream: {checkout}; configure its tracking branch.")
-    print(f"\n== PAH_Shared checkout ==\nFast-forwarding {checkout} ({branch} from {tracking})")
-    _run(["git", "pull", "--ff-only"], cwd=checkout)
-
-
-def _reenter_update(
-    root: Path,
-    *,
-    latest_modules: bool,
-    latest_shared: bool,
-    skip_assets: bool,
-    skip_tests: bool,
-    skip_system_tools: bool,
-) -> int:
-    command = [
-        sys.executable,
-        "-m",
-        "pah.lifecycle",
-        "--root",
-        str(root),
-        "update",
-        "--no-pull",
-    ]
-    if latest_modules:
-        command.append("--latest-modules")
-    if latest_shared:
-        command.append("--latest-shared")
-    if skip_assets:
-        command.append("--skip-assets")
-    if skip_tests:
-        command.append("--skip-tests")
-    if skip_system_tools:
-        command.append("--skip-system-tools")
-    return _run(command, cwd=root, check=False).returncode
+    raise LifecycleError("Implicit shared update is retired. Use pah.repository_updates for pah_shared.")
 
 
 def update(
@@ -1428,48 +1255,11 @@ def update(
     skip_tests: bool = False,
     skip_system_tools: bool = False,
 ) -> int:
-    if shutil.which("git") is None:
-        raise LifecycleError("Git is required for PAH update.")
-    if not (root / ".git").exists():
-        raise LifecycleError("PAH update must be run from a Git checkout.")
-    from .offline_source_builds import offline_requested
-    if offline_requested() and (not no_pull or latest_modules or latest_shared):
-        raise LifecycleError("Offline mode prohibits repository updates; use --no-pull without latest flags.")
-    if latest_shared and no_pull:
-        raise LifecycleError("--latest-shared requires a pull-enabled update; omit --no-pull.")
-
-    print(f"PAH compatible update: {root}")
-    if not no_pull:
-        if latest_modules:
-            dirty = _host_dirty(root)
-            if dirty:
-                preview = "; ".join(dirty[:6])
-                raise LifecycleError(
-                    "--latest-modules requires clean tracked PAH host state before updating "
-                    f"({preview}). Commit or stash host changes first."
-                )
-            untracked = _host_untracked(root)
-            if untracked:
-                preview = ", ".join(untracked[:6])
-                print(f"Untracked host files will be left untouched: {preview}")
-        print("\n== Host repository ==")
-        # Host Git pull must not recurse into PAH's legacy embedded submodules.
-        _run(["git", "-c", "submodule.recurse=false", "pull", "--ff-only"], cwd=root)
-        if latest_shared:
-            advance_shared_checkout(root)
-        # Re-enter after pulling so newly updated lifecycle code is used.
-        return _reenter_update(
-            root,
-            latest_modules=latest_modules,
-            latest_shared=False,  # already fast-forwarded before re-entry
-            skip_assets=skip_assets,
-            skip_tests=skip_tests,
-            skip_system_tools=skip_system_tools,
-        )
-
-    # Embedded module snapshots are deployment history only, never updated here.
-    if latest_modules:
-        advance_latest_modules(root)
+    if not no_pull or latest_modules or latest_shared:
+        from .offline_source_builds import offline_requested
+        detail = " Offline mode prohibits repository network operations." if offline_requested() else ""
+        raise LifecycleError("Repository mutation is separate from installation. Use python -m pah.repository_updates refresh, plan and apply; then run update --no-pull for local reconciliation." + detail)
+    print(f"PAH local installation reconciliation: {root}")
 
     setup_command = [
         sys.executable,
@@ -1488,13 +1278,6 @@ def update(
     if setup_result.returncode != 0:
         return setup_result.returncode
 
-    if latest_modules and not skip_tests:
-        python = _venv_python(root)
-        test_report = run_component_tests(root, python)
-        if not test_report["ok"]:
-            print("\n✗ One or more compatibility test suites failed. Review standalone sources before continuing.")
-            return 1
-        print("\n✓ Compatibility tests passed. Standalone source history remains independently owned.")
     return 0
 
 
@@ -1527,22 +1310,22 @@ def _parser() -> argparse.ArgumentParser:
         help="Do not attempt automatic installation of recommended Graphviz/Quarto tools",
     )
 
-    update_parser = sub.add_parser("update", help="Update PAH and install sibling sources without touching embedded modules")
+    update_parser = sub.add_parser("update", help="Reconcile local installation after separately reviewed repository updates")
     update_parser.add_argument("--no-pull", action="store_true", help="Do not contact the PAH remote; reconcile the current checkout only")
     update_parser.add_argument("--skip-assets", action="store_true")
     update_parser.add_argument(
         "--latest-modules",
         action="store_true",
-        help="Explicit developer mode: advance clean standalone repository branches only",
+        help="Retired: use pah.repository_updates for each selected repository",
     )
     update_parser.add_argument(
         "--latest-shared", action="store_true",
-        help="Explicitly fast-forward a clean, tracking PAH_Shared checkout before local reinstall",
+        help="Retired: use pah.repository_updates for pah_shared",
     )
     update_parser.add_argument(
         "--skip-tests",
         action="store_true",
-        help="With --latest-modules, skip host/module compatibility test suites",
+        help="Retained for compatibility; tests are now a separate operation",
     )
     update_parser.add_argument(
         "--skip-system-tools",

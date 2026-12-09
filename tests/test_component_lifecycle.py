@@ -162,37 +162,34 @@ def _remote_with_detached_worktree(tmp_path: Path) -> tuple[Path, Path, str]:
     return root, work, latest
 
 
-def test_latest_module_update_switches_clean_detached_checkout_and_fast_forwards(tmp_path: Path):
+def test_legacy_bulk_update_cannot_switch_detached_noncanonical_checkout(tmp_path: Path):
     root, work, latest = _remote_with_detached_worktree(tmp_path)
     component = GitComponent(key="demo", label="Demo", path="module")
-
-    snapshots = preflight_latest_modules(root, (component,))
-    assert snapshots[0]["detached"] is True
-    report = advance_latest_modules(root, (component,))
-
-    assert _git(work, "branch", "--show-current") == "main"
-    assert _git(work, "rev-parse", "HEAD") == latest
-    assert (work / "value.txt").read_text(encoding="utf-8") == "two\n"
-    assert report["components"][0]["changed"] is True
+    old = _git(work, "rev-parse", "HEAD")
+    with pytest.raises(LifecycleError, match="canonical standalone"):
+        preflight_latest_modules(root, (component,))
+    with pytest.raises(LifecycleError, match="retired"):
+        advance_latest_modules(root, (component,))
+    assert _git(work, "branch", "--show-current") == ""
+    assert _git(work, "rev-parse", "HEAD") == old != latest
 
 
-def test_latest_module_preflight_blocks_dirty_repository_before_changes(tmp_path: Path):
+def test_legacy_preflight_cannot_mutate_dirty_noncanonical_checkout(tmp_path: Path):
     root, work, _ = _remote_with_detached_worktree(tmp_path)
     component = GitComponent(key="demo", label="Demo", path="module")
     (work / "local.txt").write_text("unsaved\n", encoding="utf-8")
-
-    with pytest.raises(LifecycleError, match="working tree is dirty"):
+    with pytest.raises(LifecycleError, match="canonical standalone"):
         preflight_latest_modules(root, (component,))
+    assert (work / "local.txt").read_text() == "unsaved\n"
 
 
-def test_latest_module_preflight_blocks_unexpected_feature_branch(tmp_path: Path):
+def test_legacy_preflight_never_selects_a_default_branch(tmp_path: Path):
     root, work, _ = _remote_with_detached_worktree(tmp_path)
     component = GitComponent(key="demo", label="Demo", path="module")
     _git(work, "checkout", "-b", "feature")
-
-    with pytest.raises(LifecycleError, match="expected 'main'"):
+    with pytest.raises(LifecycleError, match="canonical standalone"):
         preflight_latest_modules(root, (component,))
-
+    assert _git(work, "branch", "--show-current") == "feature"
 
 
 def test_compatibility_tests_install_host_dev_extra_when_pytest_is_missing(monkeypatch, tmp_path: Path):
@@ -278,30 +275,12 @@ def test_entry_point_probe_reports_missing_or_unloadable_registrations(monkeypat
 
 
 
-def test_latest_module_preflight_rejects_wrong_canonical_remote(monkeypatch, tmp_path: Path):
+def test_legacy_preflight_does_not_use_repository_url_hint(monkeypatch, tmp_path: Path):
     import pah.lifecycle as lifecycle
-    from pah.components import GitComponent
-
-    component = GitComponent(
-        key="demo",
-        label="Demo",
-        path="module",
-        repository_url="git@github.com:owner/expected.git",
-    )
-    snapshot = {
-        "key": "demo",
-        "label": "Demo",
-        "path": "module",
-        "ok": True,
-        "conflicts": [],
-        "dirty": False,
-        "changes": [],
-        "remote_url": "git@github.com:owner/wrong.git",
-        "branch": "main",
-    }
-    monkeypatch.setattr(lifecycle, "git_component_snapshot", lambda root, item: snapshot)
-
-    with pytest.raises(lifecycle.LifecycleError, match="expected.*owner/expected.git"):
+    component = GitComponent(key="demo", label="Demo", path="module",
+                             repository_url="https://example.invalid/expected.git")
+    monkeypatch.setattr(lifecycle, "_run", lambda *a, **k: pytest.fail("Unexpected Git execution"))
+    with pytest.raises(lifecycle.LifecycleError, match="canonical standalone"):
         lifecycle.preflight_latest_modules(tmp_path, (component,))
 
 def test_recommended_graphviz_and_quarto_tools_have_automatic_installers():
@@ -467,49 +446,15 @@ def test_setup_orchestrates_full_chain_and_optional_tool_failure_is_nonfatal(mon
     assert calls == ["venv", "python", "assets", "system-tools", "doctor"]
 
 
-def test_latest_shared_disallows_implicit_fetch_or_dirty_checkout(monkeypatch, tmp_path):
+def test_latest_shared_flag_disallows_implicit_mutation(monkeypatch, tmp_path):
     from pah import lifecycle
-    from pah.shared_bootstrap import _source_version
-
-    root = tmp_path / "PAH"
-    root.mkdir()
-    (root / ".git").mkdir()
-    (tmp_path / "PAH_Shared").mkdir()
-    src = tmp_path / "PAH_Shared"
-    (src / "pyproject.toml").write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
-    with pytest.raises(lifecycle.LifecycleError, match="--latest-shared requires"):
-        lifecycle.update(root, no_pull=True, latest_shared=True)
-
-    monkeypatch.setattr(lifecycle, "_is_git_repo", lambda *_: True)
-    monkeypatch.setattr(lifecycle, "_git_output", lambda _repo, args, **_k:
-                        str(src) if args[:2] == ["rev-parse", "--show-toplevel"] else " M changes.py")
-    with pytest.raises(lifecycle.LifecycleError, match="dirty"):
-        lifecycle.advance_shared_checkout(root)
+    monkeypatch.setattr(lifecycle, "_run", lambda *a, **k: pytest.fail("Unexpected Git execution"))
+    with pytest.raises(lifecycle.LifecycleError, match="Repository mutation is separate"):
+        lifecycle.update(tmp_path, no_pull=True, latest_shared=True)
 
 
-def test_latest_shared_performs_only_explicit_ff_only_update(monkeypatch, tmp_path):
+def test_legacy_shared_update_requires_canonical_review(monkeypatch, tmp_path):
     from pah import lifecycle
-
-    root = tmp_path / "PAH"
-    root.mkdir()
-    checkout = tmp_path / "PAH_Shared"
-    checkout.mkdir()
-    (checkout / "pyproject.toml").write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
-    monkeypatch.setattr(lifecycle, "_is_git_repo", lambda *_: True)
-
-    def git_result(_repo, args, **kw):
-        if args[:2] == ["rev-parse", "--show-toplevel"]:
-            return str(checkout)
-        if args[:2] == ["status", "--porcelain"]:
-            return ""
-        if args[:2] == ["symbolic-ref", "--short"]:
-            return "main"
-        if args[:2] == ["rev-parse", "--abbrev-ref"]:
-            return "origin/main"
-        raise AssertionError(args)
-
-    monkeypatch.setattr(lifecycle, "_git_output", git_result)
-    commands = []
-    monkeypatch.setattr(lifecycle, "_run", lambda args, **kw: commands.append((args, kw)))
-    lifecycle.advance_shared_checkout(root)
-    assert commands == [(["git", "pull", "--ff-only"], {"cwd": checkout})]
+    monkeypatch.setattr(lifecycle, "_run", lambda *a, **k: pytest.fail("Unexpected Git execution"))
+    with pytest.raises(lifecycle.LifecycleError, match="pah.repository_updates for pah_shared"):
+        lifecycle.advance_shared_checkout(tmp_path)

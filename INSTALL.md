@@ -310,7 +310,16 @@ For the actual user workflow after installation, see the [PAH User Manual](USER_
 
 Open **Tools → Component Versions**. Each row offers **Locate source** for choosing the exact standalone source directory. **Locate PAH_Shared** configures the independent shared-UI checkout. The controls never clone a source repository or alter existing files merely by saving a path.
 
-**Run Compatibility Checks** can inspect locally available sources, including ZIP extractions, provided the PAH virtual environment has compatible test dependencies. **Update Selected** and **Update All Repositories** only operate on detected independent Git checkouts. They require a clean worktree, an active branch with a configured upstream, and explicit user confirmation. PAH fetches and fast-forwards that tracked branch; it does not invent or change upstreams, switch branches, write inside `PAH/modules/`, or commit module revisions to PAH.
+**Run Compatibility Checks** remains a separate operation. REL-LC-05B replaces combined fetch/update/reinstall with an explicit repository CLI. Until the REL-LC-05C panel migration, the old update buttons cannot submit the required reviewed plan tokens. Use the CLI from PAH root:
+
+```bash
+python -m pah.repository_updates plan pypique
+python -m pah.repository_updates refresh pypique
+python -m pah.repository_updates plan pypique
+python -m pah.repository_updates apply pypique --plan-token TOKEN_FROM_REVIEWED_PLAN
+```
+
+The refresh command above assumes an explicitly configured local remote. SSH/HTTPS requires separately authorized `--allow-network` and non-offline mode. Review the exact target commit and copy its token; the apply command performs no network access or installation. Use `pah` or `pah_shared` to target those repositories. The old combined `update.sh` pull and `--latest-modules`/`--latest-shared` operations are retired. `PAH_LOCAL_ONLY=1 PIP_NO_INDEX=1 ./scripts/update.sh --no-pull` can explicitly reconcile a legacy installation if its local dependencies are prepared. Managed independent environments require rebuilding/reprovisioning and verification after source changes. Stop affected running instances before updating. See `docs/architecture/rel-lc/REL-LC-05B_REPOSITORY_UPDATES.md`.
 
 If setup is run without access to package indexes, first ensure Flask, build tools, `pah-shared` (when required), and module-specific dependencies are available in the selected local environment. A source ZIP alone does not supply every Python dependency.
 

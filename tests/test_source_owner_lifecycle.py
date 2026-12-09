@@ -64,22 +64,12 @@ def test_stale_embedded_constraint_is_never_consulted(tmp_path: Path):
     assert declared_constraints(host) == (">=0.4,<0.5",)
 
 
-def test_default_update_never_runs_any_submodule_git_command(tmp_path: Path, monkeypatch):
-    monkeypatch.delenv("PAH_LOCAL_ONLY", raising=False)
-    monkeypatch.delenv("PIP_NO_INDEX", raising=False)
+def test_default_update_requires_separately_reviewed_repository_operation(tmp_path: Path, monkeypatch):
     host = tmp_path / "Project_Assistant_Host"
     host.mkdir()
-    (host / ".git").mkdir()
-    calls = []
-
-    def fake_run(args, **kwargs):
-        calls.append([str(x) for x in args])
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(lifecycle, "_run", fake_run)
-    monkeypatch.setattr(lifecycle, "_reenter_update", lambda *args, **kwargs: 0)
-    assert lifecycle.update(host) == 0
-    assert calls == [["git", "-c", "submodule.recurse=false", "pull", "--ff-only"]]
+    monkeypatch.setattr(lifecycle, "_run", lambda *a, **k: pytest.fail("Implicit Git or install execution"))
+    with pytest.raises(lifecycle.LifecycleError, match="Repository mutation is separate"):
+        lifecycle.update(host)
 
 
 def test_no_pull_update_runs_setup_without_submodule_sync(tmp_path: Path, monkeypatch):

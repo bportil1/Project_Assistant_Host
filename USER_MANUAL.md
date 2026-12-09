@@ -173,7 +173,7 @@ PAH does not turn an ordinary directory into a Git repository automatically. Use
 
 Local status, diffs, staging, commits, and branch operations are separate from remote synchronization. Remote Git operations require **Manual Remote** to be enabled for the relevant workspace/session and an explicit fetch, pull, or push request. No background remote synchronization is implied.
 
-PAH does not own sibling modules' Git history. Those are standalone repositories with their own revision and update lifecycles. **Tools → Component Versions** can report installed component information and offer explicitly initiated checks or updates where supported.
+PAH does not own sibling modules' Git history. Those are standalone repositories with their own revision and update lifecycles. **Tools → Component Versions** reports repository state; source-only updates use the reviewed `pah.repository_updates` CLI until the REL-LC-05C panel migration. Repository updates do not reinstall packages or run compatibility tests. See the installation guide for the refresh, plan, and apply workflow.
 
 ## 9. Storage, boundaries, and safe use
 
