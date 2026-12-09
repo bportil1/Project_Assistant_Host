@@ -415,6 +415,7 @@ class WorkspaceManager:
         activate: bool = False,
         enabled_modules=None,
         resources: dict[str, Any] | None = None,
+        projects: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Create a research workspace, optionally with its initial resource map.
 
@@ -456,6 +457,32 @@ class WorkspaceManager:
                     "relative_path": _relative_resource_path(raw_binding.get("relative_path")),
                 }
 
+            # Validate every first-class project before committing any workspace.
+            if projects is not None and not isinstance(projects, list):
+                raise WorkspaceError("Initial projects must be a list.")
+            project_bindings = []
+            seen_ids, seen_paths = set(), set()
+            for item in projects or []:
+                if not isinstance(item, dict):
+                    raise WorkspaceError("Each initial project must be an object.")
+                project_name = str(item.get("name") or "").strip()
+                if not project_name:
+                    raise WorkspaceError("Project name must not be empty.")
+                project_id = _clean_id(item.get("id") or project_name, field_name="project id")
+                root_id = _clean_id(item.get("root_id"), field_name="root id")
+                if root_id not in self._state.get("shared_roots", {}):
+                    raise WorkspaceError(f"Unknown registered root: {root_id}")
+                binding = {"id": project_id, "name": project_name, "root_id": root_id,
+                           "relative_path": _relative_resource_path(item.get("relative_path"))}
+                snapshot = self._project_snapshot(binding)
+                if not snapshot["available"]:
+                    raise WorkspaceError(f"Project {project_name!r} is not available: {snapshot['status']}")
+                if project_id in seen_ids or snapshot["path"] in seen_paths:
+                    raise WorkspaceError("Initial project identities and resolved paths must be distinct.")
+                seen_ids.add(project_id)
+                seen_paths.add(snapshot["path"])
+                project_bindings.append(binding)
+
             default_modules = self._available_module_ids if enabled_modules is None else enabled_modules
             module_profile = list(dict.fromkeys(
                 _clean_module_id(value) for value in (default_modules or ())
@@ -465,7 +492,7 @@ class WorkspaceManager:
                 "name": display_name,
                 "resources": resource_bindings,
                 "enabled_modules": module_profile,
-                "projects": [],
+                "projects": project_bindings,
             }
             if activate:
                 repository = self.resolve_resource("repository", workspace_id=selected_id)

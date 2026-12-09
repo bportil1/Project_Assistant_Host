@@ -329,7 +329,8 @@ def create_app(
 
     def workspace_initialization_snapshot() -> dict:
         """Describe everything needed by the New Research Workspace flow."""
-        installed = list(module_registry.all())
+        installed = [item for item in module_registry.all()
+                     if not is_shared_infrastructure_module(item.module_id)]
         modules = []
         for manifest in installed:
             payload = manifest.to_dict()
@@ -1662,15 +1663,21 @@ def create_app(
 
     @app.post("/api/research-workspaces/initialize")
     def initialize_research_workspace():
-        payload = request.get_json(force=True) or {}
+        payload = request.get_json(force=True)
+        if not isinstance(payload, dict):
+            return error_response(ValueError("Initialization request must be an object"))
         enabled_modules = payload.get("enabled_modules", [])
         resources = payload.get("resources", {})
+        projects = payload.get("projects", [])
+        if not isinstance(projects, list):
+            return error_response(ValueError("projects must be a JSON list"))
         if not isinstance(enabled_modules, list):
             return error_response(ValueError("enabled_modules must be a JSON list"))
         if not isinstance(resources, dict):
             return error_response(ValueError("resources must be a JSON object keyed by resource role"))
 
-        installed_ids = {item.module_id for item in module_registry.all()}
+        installed_ids = {item.module_id for item in module_registry.all()
+                         if not is_shared_infrastructure_module(item.module_id)}
         unavailable_modules = sorted({str(value) for value in enabled_modules if str(value) not in installed_ids})
         if unavailable_modules:
             return error_response(ValueError(
@@ -1715,6 +1722,7 @@ def create_app(
             activate=bool(payload.get("activate", True)),
             enabled_modules=enabled_modules,
             resources=resources,
+            projects=projects,
         )
         if workspace.get("active"):
             lab_artifacts.clear()

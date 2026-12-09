@@ -46,3 +46,10 @@ p {line-height:1.55;font-size:13px;color:var(--muted);}.welcome-lead {margin:0 0
 #welcomeCreateStatus:empty {display:none;}
 #welcomeReviewSaved[hidden],#welcomeStartupStatus[hidden] {display:none;}
 .welcome-dialog h1:focus-visible,.welcome-dialog h2:focus-visible {outline:2px solid #8ec8eb;outline-offset:4px;}
+
+.welcome-step fieldset {border:1px solid var(--border);border-radius:7px;margin:14px 0;padding:12px;min-width:0;}
+.welcome-step fieldset[hidden] {display:none;}
+.welcome-project-row {border-bottom:1px solid var(--border);padding:0 0 12px;margin-bottom:10px;}
+.welcome-step select,.welcome-step textarea {width:100%;font:inherit;padding:8px;border:1px solid #647b8c;border-radius:6px;background:#101b26;color:var(--ink);}
+.welcome-step input[type="checkbox"] {width:auto;margin-left:8px;}
+.welcome-step fieldset button,.welcome-step form > button {font:inherit;font-size:13px;background:#293747;color:var(--ink);border:1px solid #566a7c;border-radius:6px;padding:8px;}

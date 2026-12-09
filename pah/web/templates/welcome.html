@@ -25,28 +25,48 @@
       </section>
       <section id="welcomeCreate" class="welcome-step" hidden aria-labelledby="createTitle">
         <h2 id="createTitle" tabindex="-1">Create a workspace</h2>
-        <p>A workspace can contain multiple equally first-class projects. This creates an empty workspace; no project, module, or existing session is selected automatically.</p>
+        <p>A workspace can contain multiple equally first-class projects. Start empty or explicitly choose registered project roots and installed applications. No existing session is selected automatically.</p>
         <form id="welcomeCreateForm" aria-busy="false">
           <label for="welcomeWorkspaceName">Workspace name</label>
           <input id="welcomeWorkspaceName" name="name" maxlength="120" required autocomplete="off" placeholder="Research workspace">
+          <div class="welcome-actions"><button type="button" id="welcomeConfigure">Choose projects and applications</button></div>
+          <fieldset id="welcomeInitialConfig" hidden>
+            <legend>Initial workspace configuration</legend>
+            <p>Projects refer to existing registered local roots. Register new roots in Tools → Environment; nothing is copied or initialized here.</p>
+            <p id="welcomeInitialRootStatus" role="status"></p>
+            <div id="welcomeProjectRows"></div>
+            <button type="button" id="welcomeAddProject">Add project</button>
+            <h3>Installed applications</h3>
+            <div id="welcomeInitialModules"></div>
+            <p>No applications are enabled unless selected. PAH_Shared is infrastructure, not an application.</p>
+          </fieldset>
           <p id="welcomeCreateStatus" role="status" aria-live="polite"></p>
           <div class="welcome-actions"><button type="button" id="welcomeReviewSaved" hidden>Review saved workspaces</button><button type="button" data-back>Back</button><button type="submit" class="primary">Create Workspace</button></div>
         </form>
       </section>
       <section id="welcomeLoad" class="welcome-step" hidden aria-labelledby="loadTitle">
         <h2 id="loadTitle" tabindex="-1">Load an existing workspace</h2>
-        <p>Choose a workspace to visit its own page. No applications or processes are automatically started.</p>
+        <p>Choose a workspace to visit its own page. Review saved projects and resource availability below. Live instances can be inspected after opening; stopped applications must be deliberately launched. No automatic restoration is performed.</p>
         <div id="welcomeWorkspaceList" class="welcome-workspace-list" aria-label="Saved workspaces" aria-live="polite" aria-busy="false">Loading workspaces…</div>
         <div class="welcome-actions"><button type="button" data-back>Back</button><button type="button" id="welcomeReload">Refresh list</button></div>
       </section>
       <section id="welcomeHandoff" class="welcome-step" hidden aria-labelledby="handoffTitle">
         <h2 id="handoffTitle" tabindex="-1">PAH handoff packages</h2>
         <p class="welcome-notice">Planning entry only. Package creation and Git subtree assembly are not implemented yet; no repository will be created or modified here.</p>
-        <div class="handoff-options">
-          <article><h3>Software Quality Lab</h3><p>PAH Core · PAH_Shared · pyPIQUE · HSQA_DBN</p></article>
-          <article><h3>Code &amp; Data Lab</h3><p>PAH Core · PAH_Shared · Code Analyzer · ML_Lab</p></article>
-        </div>
-        <p>Planned handoffs will include pinned upstream revisions, source attribution, and selective update review.</p>
+        <form id="welcomeHandoffForm">
+          <label for="welcomeHandoffProfile">Lab profile</label>
+          <select id="welcomeHandoffProfile">
+            <option value="software_quality">Software Quality Lab</option>
+            <option value="code_data">Code &amp; Data Lab</option>
+          </select>
+          <div id="welcomeHandoffComponents" class="handoff-options"></div>
+          <label for="welcomeHandoffDestination">Proposed local destination</label>
+          <input id="welcomeHandoffDestination" required placeholder="/path/to/new/handoff">
+          <p>Enter local source paths, requested revisions and attribution for all four components. Changing the lab profile clears component inputs. No path, revision, license or destination is verified by this form. The P2 builder must perform verification and a real dry-run before assembly.</p>
+          <button type="submit">Preview handoff plan</button>
+          <label for="welcomeHandoffPreview">Unverified planning JSON (copy to retain)</label>
+          <textarea id="welcomeHandoffPreview" rows="8" readonly></textarea>
+        </form>
         <div class="welcome-actions"><button type="button" data-back>Back</button><a href="/launcher">Review existing workspaces</a></div>
       </section>
       <p id="welcomeError" class="welcome-error" role="alert" hidden></p>

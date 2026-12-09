@@ -33,7 +33,8 @@ def test_startup_choices_and_workspace_entry_are_explicit():
     assert 'not implemented yet' in template
     assert 'id="welcomeWorkspaceList"' in template
     assert 'id="welcomeCreateForm"' in template
-    assert 'body:JSON.stringify({name, activate:false, enabled_modules:[]})' in script
+    assert ' : {name, activate:false, enabled_modules:[]};' in script
+    assert 'body:JSON.stringify(payload)' in script
     assert 'dialog.addEventListener(\'cancel\', event => event.preventDefault())' in script
     assert 'dialog.showModal()' in script
     assert '#welcomeChoices[hidden]' in stylesheet

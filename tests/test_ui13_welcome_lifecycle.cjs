@@ -120,3 +120,18 @@ test('invalid successful-create response never navigates or silently retries', a
   const pending=h.submit();h.calls[0].resolve(json({ok:true,workspace:{id:'..'}}));await pending;
   assert.equal(h.navigations.length,0);assert.equal(h.el('submit').disabled,true);
 });
+
+test('initialization response cannot change another startup journey', async () => {
+  const h=harness(); h.choose('create');
+  const pending=h.el('welcomeConfigure').listeners.click();
+  assert.equal(h.el('submit').disabled,true);
+  assert.equal(h.calls[0].url,'/api/research-workspaces/initialization');
+  h.back('create'); h.choose('handoff');
+  h.calls[0].resolve(json({ok:true,shared_roots:[{id:'local',available:true}],modules:[]}));
+  await pending;
+  assert.equal(h.el('welcomeInitialModules').children.length,0);
+  assert.equal(h.el('welcomeError').hidden,true);
+  h.back('handoff'); h.choose('create');
+  assert.equal(h.el('submit').disabled,false);
+  assert.equal(h.el('welcomeConfigure').disabled,false);
+});

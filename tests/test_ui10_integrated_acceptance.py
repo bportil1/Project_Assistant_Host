@@ -305,3 +305,69 @@ def test_browser_ui13_welcome_focus_and_recovery(browser):
         assert page.evaluate('window.ui13Calls.filter(c=>c.opts.method==="POST").length') == 1
     finally:
         page.close()
+
+
+def test_browser_ui14_configured_creation_and_handoff_plan(browser):
+    """Actual template and script; all requests are intercepted locally."""
+    import json
+    page = _page(browser, 'welcome.html', 'pah-welcome.js')
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    page.evaluate('''() => {
+      window.ui14Calls=[];
+      window.fetch=async (url, opts={}) => {
+        window.ui14Calls.push([url,opts.method||'GET',opts.body||null]);
+        if (opts.method==='POST') return {ok:true,json:async()=>({ok:true,workspace:{id:'new-ws'}})};
+        if (url.endsWith('/initialization')) return {ok:true,json:async()=>({ok:true,
+          shared_roots:[{id:'local',name:'Local',available:true,local_path:'/local'},{id:'missing',available:false}],
+          modules:[{module_id:'ml_lab',display_name:'ML Lab',installed:true},{module_id:'pah_shared',installed:true},{module_id:'absent',installed:false}]
+        })};
+        return {ok:true,json:async()=>({ok:true,workspaces:[{id:'old',name:'Saved',projects:[{id:'p',available:false}],resources:{datasets:{available:true}},enabled_modules:['ml_lab']}]})};
+      };
+    }''')
+    page.add_script_tag(content=(STATIC / 'pah-welcome.js').read_text())
+    page.locator('[data-choice="handoff"]').click()
+    assert page.locator('#welcomeHandoffComponents article').count() == 4
+    page.locator('#welcomeHandoffProfile').select_option('code_data')
+    titles = page.locator('#welcomeHandoffComponents h3').all_text_contents()
+    assert titles == ['Project_Assistant_Host','PAH_Shared','Code_Repository_Cataloguer','ML_Lab']
+    for i, row in enumerate(page.locator('#welcomeHandoffComponents article').all()):
+        row.locator('input').nth(0).fill(f'/local/component{i}')
+        row.locator('input').nth(1).fill('requested-ref')
+        row.locator('input').nth(2).fill('Local attribution notes')
+    page.locator('#welcomeHandoffDestination').fill('/local/distribution')
+    page.locator('#welcomeHandoffForm button[type="submit"]').click()
+    plan = json.loads(page.locator('#welcomeHandoffPreview').input_value())
+    assert plan['schema'] == 'pah-handoff-plan@1' and plan['verification'] == 'not_performed'
+    assert plan['assembly'] == 'not_performed' and len(plan['components']) == 4
+    assert page.evaluate('window.ui14Calls.length') == 0
+    page.locator('#welcomeHandoffDestination').fill('/local/changed')
+    assert page.locator('#welcomeHandoffPreview').input_value() == ''
+    page.locator('#welcomeHandoff [data-back]').click()
+    page.locator('[data-choice="load"]').click()
+    page.locator('.welcome-workspace-link').wait_for()
+    assert '1 unavailable project/resource bindings' in page.locator('.welcome-workspace-link').inner_text()
+    page.locator('#welcomeLoad [data-back]').click()
+    page.locator('[data-choice="create"]').click()
+    page.locator('#welcomeWorkspaceName').fill('New research')
+    page.locator('#welcomeConfigure').click()
+    page.locator('#welcomeInitialConfig').wait_for()
+    assert page.locator('#welcomeInitialModules input').count() == 1
+    page.locator('#welcomeInitialModules input').check()
+    for name in ('one','two'):
+        page.locator('#welcomeAddProject').click()
+        row = page.locator('.welcome-project-row').last
+        row.locator('input').nth(0).fill(name)
+        assert row.locator('select option').count() == 2
+        row.locator('select').select_option('local')
+        row.locator('input').nth(1).fill(name)
+    page.locator('#welcomeCreateForm button[type="submit"]').click()
+    page.wait_for_function("window.ui14Calls.some(x => x[1]==='POST')")
+    posted = page.evaluate("window.ui14Calls.find(x => x[1]==='POST')")
+    assert posted[0] == '/api/research-workspaces/initialize'
+    payload = json.loads(posted[2])
+    assert payload['activate'] is False and payload['resources'] == {}
+    assert payload['enabled_modules'] == ['ml_lab']
+    assert [p['relative_path'] for p in payload['projects']] == ['one','two']
+    assert not errors, errors
+    page.close()
