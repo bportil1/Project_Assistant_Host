@@ -1,8 +1,8 @@
-"""Host-only activation preparation. No browser/CLI permission or saved approval.
+"""Host-owned activation preparation. No client-provided approval.
 
 Trusted installation verification is a required host dependency, not a boolean
-provided by a user, environment variable, or adapter. Until REL-LC-04D supplies
-it the production RuntimeRegistry cannot launch staged applications.
+provided by a user, environment variable, or adapter. The production verifier
+is supplied by the host application factory.
 """
 from pathlib import Path
 

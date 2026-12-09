@@ -23,6 +23,7 @@ from .workspace_home import workspace_home_inventory, scoped_instance, local_ins
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager
 from .shared_infrastructure import shared_infrastructure_snapshot
+from .runtime_activation import verify_for_launch, staged_project_modules
 from .full_tools import FullToolManager
 from .jobs import JobMonitorAggregator
 from pah_jobs.exchange import WorkspaceJobReader
@@ -146,7 +147,7 @@ def create_app(
         module_registry=module_registry,
         current_instance_id=instance_runtime.instance_id,
     )
-    runtime_registry = RuntimeRegistry(instance_runtime=instance_runtime)
+    runtime_registry = RuntimeRegistry(instance_runtime=instance_runtime, installation_verifier=verify_for_launch)
     runtime_registry.discover_entry_points(source_root=component_versions.root)
     # Keep independently installed module runtimes authoritative. The old
     # in-host iframe surfaces are compatibility fallbacks only, not overrides.
@@ -1525,24 +1526,33 @@ def create_app(
         ))
         return render_template("workspace_overview.html", workspace=snapshot, home=home,
                                artifact_count=artifact_count, host_id=host_id,
-                               launch_modules=[m for m in PROJECT_LAUNCH_MODULES if runtime_registry.can_launch_instance(m)])
+                               launch_modules=[m for m in PROJECT_LAUNCH_MODULES if runtime_registry.can_launch_instance(m)],
+                               staged_launch_modules=[m for m in staged_project_modules(component_versions.root, PROJECT_LAUNCH_MODULES)
+                                                      if m in snapshot.get("enabled_modules", ())])
 
     @app.post("/api/research-workspaces/<workspace_id>/projects/<project_id>/modules/<module_id>/instances")
     def workspace_launch_project_instance(workspace_id: str, project_id: str, module_id: str):
         payload, error = _workspace_session_request()
         if error is not None:
             return error
-        if set(payload) - {"session_id"} or ("session_id" in payload and not isinstance(payload["session_id"], str)):
-            return error_response(WorkspaceError("Project launch accepts session identity only"), 400)
+        if set(payload) - {"session_id", "runtime_mode"} or ("session_id" in payload and not isinstance(payload["session_id"], str)):
+            return error_response(WorkspaceError("Project launch accepts session identity and runtime mode only"), 400)
+        mode = payload.get("runtime_mode", "legacy")
+        if mode not in ("legacy", "isolated"):
+            return error_response(WorkspaceError("Unknown project runtime mode"), 400)
         session_id = payload.get("session_id")
+        if mode == "isolated" and not session_id:
+            return error_response(WorkspaceError("Independent environment launch requires a session"), 400)
         # Reload the persisted catalog before resolving an explicitly named
         # workspace; this does not activate or select that workspace.
         workspaces.catalog_snapshot()
         snapshot = workspaces.workspace_snapshot(workspace_id)
         if not snapshot:
             abort(404)
-        if module_registry.get(module_id) is None or not runtime_registry.can_launch_instance(module_id):
+        if mode == "legacy" and (module_registry.get(module_id) is None or not runtime_registry.can_launch_instance(module_id)):
             return error_response(RuntimeRegistryError("No installed independent application runtime"), 409)
+        if mode == "isolated" and module_id not in staged_project_modules(component_versions.root, PROJECT_LAUNCH_MODULES):
+            return error_response(RuntimeRegistryError("No staged project application environment"), 409)
         try:
             context = project_launch_context(snapshot, project_id, module_id, runtime={
                 "instance_id": instance_runtime.instance_id,
@@ -1556,7 +1566,10 @@ def create_app(
             # Legacy identity-only requests remain explicitly unassigned.
             guard = workspace_sessions.locked_session(workspace_id, session_id) if session_id is not None else nullcontext()
             with guard:
-                record = runtime_registry.launch_instance(module_id, context=context)
+                if mode == "isolated":
+                    record = runtime_registry.launch_staged_instance(component_versions.root, module_id, context=context)
+                else:
+                    record = runtime_registry.launch_instance(module_id, context=context)
                 route = runtime_registry.route_instance(record["module_instance_id"])
         except SessionLedgerError as exc:
             return error_response(exc, 409)

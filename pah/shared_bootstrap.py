@@ -211,23 +211,38 @@ def _source_missing_graph_assets(source: Path) -> tuple[str, ...]:
 
 
 def _installed_missing_graph_assets(python: Path, root: Path) -> tuple[str, ...]:
-    """Inspect the *target interpreter* import location, not the setup interpreter.
+    """Check public graph accessibility and compare bytes to selected source.
 
-    Return every missing asset. An import error must not be mistaken for a
-    complete install. No module-side functions are called.
+    Works for legacy editable installs as well as wheels. Independent
+    activation also checks installed RECORD fingerprints.
     """
-    snippet = (
-        "import importlib.util,json,pathlib; "
-        "spec=importlib.util.find_spec('pah_shared'); "
-        "path=pathlib.Path(spec.origin).resolve().parent/'static' if spec and spec.origin else None; "
-        "print(json.dumps([name for name in " + repr(_GRAPH_ASSETS) +
-        " if path is None or not (path/name).is_file()]))"
-    )
-    result = subprocess.run([str(python), "-c", snippet], cwd=root,
-                            capture_output=True, text=True, check=False)
+    import hashlib
+    from .offline_provisioning import _offline_env
+    source = resolve_source(root, "pah_shared")
+    expected = {}
+    if source.standalone_eligible:
+        static = Path(source.resolved_path) / "src/pah_shared/static"
+        for name in _GRAPH_ASSETS:
+            path = static / name
+            expected[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    snippet = """import hashlib,json,sys
+from pah_shared import static_asset
+names, expected = json.loads(sys.argv[1])
+missing = []
+for name in names:
+    try:
+        data = static_asset(name).read_bytes()
+        if not data or (name in expected and hashlib.sha256(data).hexdigest() != expected[name]):
+            missing.append(name)
+    except (OSError, ValueError):
+        missing.append(name)
+print(json.dumps(missing))
+"""
+    result = subprocess.run([str(python), "-I", "-c", snippet, json.dumps([_GRAPH_ASSETS, expected])],
+                            cwd=root, env=_offline_env(), capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise SharedBootstrapError(
-            "Cannot inspect PAH_Shared static assets in the PAH environment: " + result.stderr.strip()
+            "Cannot inspect PAH_Shared public graph assets in the PAH environment: " + result.stderr.strip()
         )
     try:
         missing = json.loads(result.stdout)
@@ -293,7 +308,7 @@ def bootstrap_pah_shared(
             missing = _installed_missing_graph_assets(python, root)
             if missing:
                 raise SharedBootstrapError(
-                    f"PAH environment still lacks shared graph assets: {', '.join(missing)}. "
+                    f"PAH environment has missing, stale or inaccessible shared graph assets: {', '.join(missing)}. "
                     "Check the installed pah_shared import path and rebuild the local distribution."
                 )
         return installed

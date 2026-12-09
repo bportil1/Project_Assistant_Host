@@ -2,8 +2,8 @@
 
 Only explicit CLI stage/inspect operations execute a user-selected, trusted
 Python interpreter. They inspect distribution metadata, not owner entry points.
-Bindings are candidates: no launch, install, or legacy discovery path reads them
-as active runtimes until the isolated adapter/telemetry migration is accepted.
+Bindings are candidates, not persistent approval. Explicit staged launches
+reverify the selected environment; legacy discovery and launch stay unchanged.
 """
 from __future__ import annotations
 

@@ -3,7 +3,8 @@
 Scientific applications are separate module entries; PAH_Shared is infrastructure.
 The checker reuses the local source resolver and setup's target-interpreter
 probes. It never installs, downloads, imports a scientific module or edits a
-workspace. Enforcement of the required dependency is a separate P1 change.
+workspace. Setup now enforces public graph accessibility and, when a valid
+source is available, graph-asset byte parity.
 """
 from __future__ import annotations
 
@@ -62,7 +63,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         "label": declaration.label,
         "role": "core_infrastructure",
         "required": declaration.required_in_all_profiles,
-        "enforced_by_setup": True,  # 03B requires selected shared readiness; full parity is 04D.
+        "enforced_by_setup": True,
         "status": "unavailable",
         "ready": False,
         "version": None,
@@ -100,7 +101,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
                 public_missing = _unavailable_public_graph_assets(interpreter, root)
                 result["missing_assets"] = list(dict.fromkeys((*missing, *public_missing)))
             if result["missing_assets"]:
-                result.update(status="missing_assets", detail="Required graph assets are missing or unavailable through the installed package public accessor")
+                result.update(status="missing_assets", detail="Required graph assets are missing, stale or unavailable through the installed package public accessor")
             else:
                 result.update(status="ready", ready=True, detail="Compatible installed package and required assets detected")
     except (shared_bootstrap.SharedBootstrapError, OSError, ValueError) as exc:

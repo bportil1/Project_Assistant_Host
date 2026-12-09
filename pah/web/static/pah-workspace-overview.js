@@ -48,11 +48,11 @@
       status.textContent = 'Requesting independent instance…';
       try {
         const path = [home.dataset.workspaceId, project, launch.dataset.moduleId].map(encodeURIComponent);
-        const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/modules/${path[2]}/instances`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:launchSession})});
+        const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/modules/${path[2]}/instances`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:launchSession,...(launch.dataset.runtimeMode === "isolated" ? {runtime_mode:"isolated"} : {})})});
         const data = await response.json();
         const instance = data.instance;
         if (!response.ok || !data.ok) throw new Error(data.error || 'Launch failed');
-        if (instance?.workspace_id !== home.dataset.workspaceId || instance?.owner_instance_id !== home.dataset.hostId || instance?.workspace_project_id !== project || instance?.launch_session_id !== launchSession || instance?.module_id !== launch.dataset.moduleId || !instance?.module_instance_id) throw new Error('Unconfirmed instance registration');
+        if ((launch.dataset.runtimeMode === 'isolated' && instance?.runtime_mode !== 'isolated') || instance?.workspace_id !== home.dataset.workspaceId || instance?.owner_instance_id !== home.dataset.hostId || instance?.workspace_project_id !== project || instance?.launch_session_id !== launchSession || instance?.module_id !== launch.dataset.moduleId || !instance?.module_instance_id) throw new Error('Unconfirmed instance registration');
         status.textContent = 'Instance registered; browser readiness not verified. ';
         const link = document.createElement('a');
         link.href = `/workspaces/${path[0]}/instances/${encodeURIComponent(instance.module_instance_id)}/open`;

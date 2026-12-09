@@ -55,7 +55,7 @@ research-checkouts/
 ├── Code_Repository_Cataloguer/   # optional
 ├── Research_Document_Workbench/  # optional
 ├── Research_Paper_Repository_Manager/  # optional
-└── PAH_Shared/                    # optional shared graph support
+└── PAH_Shared/                    # required shared infrastructure
 ```
 
 **The sibling layout is only a default.** PAH setup, component version status, explicit Git updates and compatibility checks now use one shared standalone-source locator. Paths can be configured for repositories elsewhere on your computer, and existing editable Python installations can be recognized locally through their recorded source metadata. An extracted ZIP may be installed but is **not** a Git checkout and cannot receive a Git update.
@@ -141,9 +141,9 @@ tracked and nonignored working files, not just HEAD. Extracted snapshots omit
 common runtime/build directories. Dynamic version/dependency metadata and
 symlinks are unsupported. Use stable, trusted sources and wheelhouses.
 
-The new wheel provisioning path resolves dependencies and extras locally,
-checks installed metadata and optionally stages the environment. Runtime
-activation remains gated pending REL-LC-04D. This is not a sandbox for owner
+The wheel provisioning path resolves dependencies and extras locally, checks
+installed metadata and optionally stages the environment. Explicit project
+launches can use a staged environment after REL-LC-04D verification (see below). This is not a sandbox for owner
 build hooks or installed Python code. See the REL-LC-04C architecture notes.
 
 Activate the environment and launch:
@@ -182,7 +182,7 @@ These options can require a network connection, downloaded archives, system pack
 
 When the needed local browser assets are absent, the host may start but advanced editor/terminal features may be incomplete. Ace and xterm.js are loaded from PAH's local static assets when provisioned.
 
-PAH_Shared graph features are optional for Core in the rebased installer. To enable them, install a compatible standalone PAH_Shared distribution, following its independent setup instructions. Use a compatible independently maintained PAH_Shared installation, not an obsolete bundled copy.
+PAH_Shared is required infrastructure in every installation profile. A legacy diagnostic Core-only installation without it is incomplete. Setup checks the public graph assets and compares their contents against the selected standalone source. Use the independently maintained PAH_Shared installation, not an obsolete bundled copy.
 
 ## 4. Add standalone research applications
 
@@ -333,3 +333,68 @@ For source matching, retain the JSON output of `pah.offline_source_builds build`
 `docs/architecture/rel-lc/REL-LC-04D_01_INSTALLATION_EVIDENCE.md`.
 Existing venvs without managed evidence remain unverified. This check does not
 activate independent runtimes or replace existing packages.
+
+### Explicit staged runtime launch (REL-LC-04D-02)
+
+Use the PAH host interpreter for the following commands, with the local source
+locations already configured. First build the owner and PAH_Shared wheels and
+retain their JSON reports in the host's ignored state directory. For example,
+from the PAH checkout (the wheelhouse and prepared builder must already exist):
+
+```bash
+mkdir -p .pah/installation-build-reports
+python -m pah.offline_source_builds build pah_shared \
+  --build-interpreter ~/cluster/build-envs/pah-shared-builder/bin/python \
+  --wheelhouse ~/wheelhouse/applications \
+  > .pah/installation-build-reports/pah_shared.json
+python -m pah.offline_source_builds build ml_lab \
+  --build-interpreter ~/cluster/build-envs/pah-shared-builder/bin/python \
+  --wheelhouse ~/wheelhouse/applications \
+  > .pah/installation-build-reports/ml_lab.json
+```
+
+If matching wheels were already built, copy their original build reports into
+these exact filenames instead. Do not regenerate a report by editing it. Builds
+never overwrite an existing wheel; use a new wheelhouse for a same-version
+rebuild, and keep the old wheel/evidence together if needed. A failed build may
+leave an empty redirected report; verification rejects it.
+
+Provision a new staged environment using those wheels and its other local
+requirements as described above. Existing staged environments created before
+installation evidence was implemented cannot be retroactively approved. Use a
+new destination and explicitly clear the old binding if replacing it; clearing
+a binding does not delete or stop an existing environment or its processes.
+Ensure the host itself contains the current PAH_Shared package, including the
+04B-03 producer capability.
+
+```bash
+python -m pah.runtime_activation ml_lab
+```
+
+This is an installation and shared-capability preflight, not a launch. It
+verifies the managed receipt, dependency closure, selected wheel fingerprints,
+current owner and shared source revisions, host graph asset parity and public
+asset access in both interpreters. A positive result means launch preparation
+can be attempted. It does not prove the application's server is healthy.
+
+In Workspace Home, open **Staged independent application environments**, select
+an available project, and choose **Verify and launch staged environment**. This
+requires the application to be enabled in the workspace and a current launch
+session. This first project-launch integration is scoped to ML_Lab, pyPIQUE and
+Code Analyzer. Existing legacy launch buttons retain their original behavior;
+there is no automatic activation or fallback. A staged-only application may
+need to be explicitly enabled through the existing workspace module API until
+catalog integration is completed. The project-launch API accepts
+`runtime_mode: "isolated"` and `session_id` only; it does not accept interpreter,
+command, environment or report paths. The host rechecks installation evidence
+on each explicit launch, then checks the owner recipe and synthetic telemetry
+protocol before supervising the child. Existing instances are not retargeted.
+
+Source changes (including documentation changes in the fingerprinted tree)
+require a new matching build and staged installation. Keep build reports,
+wheelhouses and virtual environments outside owner source snapshots or ignored
+by their source checkout. A source report is trusted local evidence, not a
+signature. The checks are not a sandbox; do not concurrently mutate sources or
+installed environments during a launch. Full application runtime acceptance,
+artifact handoffs, legacy host imports and remaining owner-specific project
+launch contracts remain separate work.

@@ -54,7 +54,7 @@ class RuntimeRegistry:
         self._adapters: dict[str, Any] = {}
         self._discovery_errors: list[dict[str, str]] = []
         self._instance_runtime = instance_runtime
-        # Trusted host code only. No production verifier until REL-LC-04D.
+        # Trusted host code only; the application factory supplies the production verifier.
         self._installation_verifier = installation_verifier
         self.process_launcher = ModuleProcessLauncher(instance_runtime) if instance_runtime is not None else None
         # Captured at process launch: never replaced by the mutable host selection.
@@ -196,11 +196,10 @@ class RuntimeRegistry:
             raise RuntimeRegistryError(f"Could not launch independent {module_id!r} instance: {exc}") from exc
 
     def launch_staged_instance(self, root: Path, module_id: str, *, context: ModuleContext) -> dict:
-        """Explicit host-only isolated launch; no legacy fallback or UI activation.
+        """Explicit isolated launch; no legacy fallback.
 
         The installation verifier must check actual installed dependencies,
-        revision/assets and capability readiness for this observation. No
-        production verifier is registered in this stage. A successful metadata
+        revision/assets and capability readiness for this observation. A successful metadata
         or telemetry probe alone is not installation acceptance.
         """
         from pah.isolated_runtime import prepare_verified_launch

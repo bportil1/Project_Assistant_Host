@@ -56,6 +56,19 @@
         </article>
         {% else %}<p>No installed applications enabled for this workspace.</p>{% endfor %}
       </div>
+      {% if staged_launch_modules %}
+      <details class="workspace-staged-applications">
+        <summary>Staged independent application environments</summary>
+        <p class="note">Explicit launches verify installed files, current source-build reports and required shared infrastructure. No fallback to the legacy interpreter.</p>
+        {% for module_id in staged_launch_modules %}
+        <form class="workspace-project-launch" data-module-id="{{ module_id }}" data-runtime-mode="isolated">
+          <label>{{ module_id }} · Project <select name="project_id" required><option value="">Select a project…</option>{% for project in workspace.projects if project.available %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
+          <button type="submit" disabled>Verify and launch staged environment</button>
+          <p role="status" class="launch-status"></p>
+        </form>
+        {% endfor %}
+      </details>
+      {% endif %}
       <p class="note">Catalog and instance registration snapshot at page load, not a health or process-liveness check. Project launch is available for audited independent adapters. For other launches and detailed readiness, use host tools with an explicitly selected context. This page does not change that selection.</p>
       <a href="/host" target="_blank" rel="noopener">Open PAH Host Tools (host-wide context)</a>
     </section>
