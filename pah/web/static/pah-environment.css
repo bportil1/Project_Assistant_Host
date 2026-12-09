@@ -111,3 +111,42 @@
   background: #edf1f5; color: #304961; border-radius: 4px;
   font-size: 10px; font-weight: 650;
 }
+
+/* UI-16 — one host management surface, with distinct ownership panels. */
+.pah-environment-layout {
+  display: grid;
+  grid-template-columns: minmax(155px, 210px) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+.pah-environment-nav {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 12px; overflow-y: auto;
+  background: #e3edf4; border-right: 1px solid #c8d7e2;
+}
+.pah-environment-nav button {
+  text-align: left; white-space: normal; line-height: 1.35;
+  padding: 10px; border: 1px solid transparent; border-radius: 5px;
+  background: transparent; color: #163b5a;
+}
+.pah-environment-nav button[aria-selected="true"] {
+  background: #fff; border-color: #9eb7ca;
+  box-shadow: inset 3px 0 #246b99; font-weight: 650;
+}
+.pah-environment-nav button:focus-visible { outline: 2px solid #246b99; outline-offset: -2px; }
+.pah-environment-sections { min-width: 0; min-height: 0; }
+.pah-environment-sections section { padding: 0; border: 0; }
+.pah-environment-sections [hidden] { display: none !important; }
+.pah-environment-sections h3:not(:first-child), .pah-environment-sections h4 { margin: 18px 0 6px; color: #163b5a; }
+.pah-environment-scope { font-size: 12px; color: #385b77; }
+.pah-environment-python { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; border: 1px solid #d2dee7; padding: 8px; border-radius: 5px; font-size: 12px; }
+.pah-environment-module-list li span { overflow-wrap: anywhere; }
+.pah-environment-return { margin-left: auto; }
+@media (max-width: 620px) {
+  .pah-environment-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .pah-environment-nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-right: 0; border-bottom: 1px solid #c8d7e2; padding: 6px; }
+  .pah-environment-nav button { padding: 5px 8px; font-size: 11px; }
+  .pah-environment-sections { padding: 12px; }
+  .pah-environment-module-list { grid-template-columns: minmax(0, 1fr); }
+}
+.pah-environment-infrastructure span { overflow-wrap: anywhere; }

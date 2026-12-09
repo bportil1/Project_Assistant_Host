@@ -2945,11 +2945,13 @@
     state.moduleProfile = {
       workspace_id: data.workspace_id || null,
       context_token: data.context_token || null,
+      host_project_id: data.host_project_id || null,
       modules: data.modules || [],
       categories: data.categories || {},
     };
     renderModuleNavigation();
     renderWorkspaceModuleRows();
+    environmentModuleRequest++;
     renderEnvironmentModuleSummary();
     return data;
   }
@@ -2969,6 +2971,7 @@
     }
     renderResearchWorkspaceCatalog();
     renderModuleNavigation();
+    environmentModuleRequest++;
     renderEnvironmentModuleSummary();
     await refreshFullTools({reloadActive: false});
     await refreshMlLabStatus();
@@ -2988,6 +2991,15 @@
   // Do not infer the project of any scientific instance from this host editor root.
   function refreshHostContextSummary() {
     const workspace = activeResearchWorkspace();
+    const contextKey = JSON.stringify([workspace?.id || null, state.workspace || null]);
+    if (refreshHostContextSummary.contextKey !== contextKey) {
+      refreshHostContextSummary.contextKey = contextKey;
+      environmentModuleRequest++;
+      environmentPythonRequest++;
+      $('pahEnvironmentEditorPython').textContent = 'Editor context changed; refresh Python status.';
+      $('toolsEnvironmentStatus').textContent = 'Check';
+      renderEnvironmentModuleSummary();
+    }
     const name = $('pahActiveWorkspaceName');
     const root = $('pahActiveRepositoryRoot');
     if (name) name.textContent = workspace?.name || 'No research workspace selected';
@@ -2997,11 +3009,28 @@
     }
   }
 
-  function renderEnvironmentModuleSummary() {
+  // UI-16: Environment is a read-only projection of existing owners, not a
+  // second workspace/profile store. Check context before displaying observations.
+  let environmentModuleRequest = 0;
+  let environmentSharedRequest = 0;
+  let environmentPythonRequest = 0;
+
+  function environmentContextMatches(profile) {
+    return (profile.workspace_id || null) === (activeResearchWorkspace()?.id || null)
+      && (profile.host_project_id || null) === (state.workspace || null);
+  }
+
+  function renderEnvironmentModuleSummary(profile = state.moduleProfile) {
     const list = $('pahEnvironmentModuleList');
-    if (!list) return;
+    const scope = $('pahEnvironmentModuleScope');
+    if (!list || !scope) return;
     list.replaceChildren();
-    const modules = (state.moduleProfile.modules || []).filter(item =>
+    if (!environmentContextMatches(profile)) {
+      scope.textContent = 'Application status belongs to another host context. Refresh after synchronizing the host editor.';
+      return;
+    }
+    scope.textContent = `Host editor workspace: ${activeResearchWorkspace()?.name || 'none'} · repository: ${state.workspace || 'none'}`;
+    const modules = (profile.modules || []).filter(item =>
       !['pah_shared', 'pah-shared', 'pahshared'].includes(String(item.module_id || '').toLowerCase()));
     if (!modules.length) {
       const empty = document.createElement('li');
@@ -3015,9 +3044,31 @@
       label.textContent = item.display_name || item.module_id;
       const status = document.createElement('span');
       status.textContent = moduleStateLabel(item);
-      status.className = item.installed && item.enabled ? 'pah-environment-ready' : 'pah-environment-warning';
-      row.append(label, status);
+      // Installed/enabled is not a readiness verdict.
+      const detail = document.createElement('span');
+      const runtime = item.runtime;
+      detail.textContent = !runtime ? 'Runtime status not checked' :
+        `${runtime.available ? 'Runtime available' : 'Runtime unavailable'}${runtime.message ? ` — ${runtime.message}` : ''}`;
+      detail.className = runtime?.available ? 'pah-environment-ready' : 'pah-environment-warning';
+      const version = document.createElement('span');
+      version.className = 'small-muted';
+      version.textContent = `Catalog version: ${item.version || 'not reported'}`;
+      row.append(label, status, detail, version);
       list.appendChild(row);
+    }
+  }
+
+  async function refreshEnvironmentModules() {
+    const request = ++environmentModuleRequest;
+    $('pahEnvironmentModuleList').replaceChildren();
+    $('pahEnvironmentModuleScope').textContent = 'Checking local application status…';
+    try {
+      const profile = await api('/api/orchestration/modules');
+      if (request !== environmentModuleRequest) return;
+      renderEnvironmentModuleSummary(profile);
+    } catch (error) {
+      if (request !== environmentModuleRequest) return;
+      $('pahEnvironmentModuleScope').textContent = `Application status unavailable — ${error.message}`;
     }
   }
 
@@ -3027,11 +3078,17 @@
   async function refreshSharedInfrastructure() {
     const status = $('pahEnvironmentSharedStatus');
     const source = $('pahEnvironmentSharedSourceState');
-    if (!status || !source) return;
+    const assets = $('pahEnvironmentSharedAssets');
+    if (!status || !source || !assets) return;
+    const request = ++environmentSharedRequest;
+    assets.textContent = '';
+    source.textContent = 'Source location not checked';
+    source.title = '';
     status.textContent = 'Checking local installation…';
     status.className = '';
     try {
       const data = await api('/api/infrastructure/shared');
+      if (request !== environmentSharedRequest) return;
       const shared = data.shared || {};
       const labels = {
         ready: 'Ready', missing: 'Not installed', incompatible: 'Incompatible version',
@@ -3042,13 +3099,32 @@
       status.textContent = `${prefix}${shared.version ? ` · v${shared.version}` : ''}${shared.detail ? ` — ${shared.detail}` : ''}`;
       status.className = shared.ready ? 'pah-environment-ready' : 'pah-environment-warning';
       const sourceLabel = shared.source_available ? 'Source located' : 'Standalone source unavailable';
-      source.textContent = `${sourceLabel}${shared.source_error ? ` — ${shared.source_error}` : ''}`;
+      source.textContent = `${sourceLabel}${shared.source_path ? ` — ${shared.source_path}` : ''}${shared.source_error ? ` — ${shared.source_error}` : ''}`;
       source.title = shared.source_path || '';
+      assets.textContent = (shared.missing_assets || []).length ? `Missing or inaccessible assets: ${shared.missing_assets.join(', ')}` : '';
     } catch (error) {
+      if (request !== environmentSharedRequest) return;
       status.textContent = `Readiness unavailable — ${error.message}`;
       status.className = 'pah-environment-warning';
       source.textContent = 'Source location not checked';
     }
+  }
+
+  function selectEnvironmentPanel(key, {focus = false, refresh = true} = {}) {
+    const tabs = [...document.querySelectorAll('[data-env-tab]')];
+    const selected = tabs.find(tab => tab.dataset.envTab === key);
+    if (!selected) return;
+    for (const tab of tabs) {
+      const active = tab === selected;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(tab.getAttribute('aria-controls')).hidden = !active;
+    }
+    if (focus) selected.focus();
+    if (!refresh) return;
+    if (key === 'applications') refreshEnvironmentModules();
+    if (key === 'infrastructure') refreshSharedInfrastructure();
+    if (key === 'runtime') refreshEnvironment().catch(() => {});
   }
 
   function openHostEnvironmentDialog() {
@@ -3056,7 +3132,8 @@
     refreshHostContextSummary();
     renderEnvironmentModuleSummary();
     $('pahEnvironmentDialog').showModal();
-    refreshSharedInfrastructure().catch(() => {});
+    const selected = document.querySelector('[data-env-tab][aria-selected="true"]');
+    selectEnvironmentPanel(selected?.dataset.envTab || 'workspace', {focus: true});
   }
 
   function renderResearchWorkspaceSelectors() {
@@ -3348,7 +3425,7 @@
 
     if (data.root) {
       await refreshTree();
-      await refreshEnvironment();
+      await refreshEnvironment().catch(() => {});
       await restartTerminal();
       $('emptyEditor').querySelector('h2').textContent = 'Open a file';
       $('emptyEditor').querySelector('p').textContent = 'Select a file from the project tree, or use Documents and References for research-focused work.';
@@ -4074,17 +4151,34 @@
   }
 
   async function refreshEnvironment() {
-    if (!state.workspace) return;
-    const data = await api('/api/environment');
+    const request = ++environmentPythonRequest;
+    const summary = $('pahEnvironmentEditorPython');
+    if (summary) summary.textContent = 'Checking editor Python…';
     const environmentStatus = $('toolsEnvironmentStatus');
-    if (environmentStatus) environmentStatus.textContent = data.is_venv ? basename(data.selected) : 'system';
-    $('envStatus').textContent = `${data.version}\nInterpreter: ${data.interpreter}\nEnvironment: ${data.selected || 'system'}`;
+    if (environmentStatus) environmentStatus.textContent = 'Checking';
+    try {
+      const data = await api('/api/environment');
+      if (request !== environmentPythonRequest) return null;
+      if (!environmentContextMatches(data)) throw new Error('Host editor context changed; refresh the host editor before editing its Python environment.');
+      const unavailable = data.selected && data.selected_available === false;
+      const selected = data.selected || 'system';
+      if (environmentStatus) environmentStatus.textContent = unavailable ? 'Fallback' : data.is_venv ? basename(data.selected) : 'system';
+      const text = `${data.version}\nInterpreter: ${data.interpreter}\nSelected environment: ${selected}${unavailable ? '\nSelected interpreter is missing; effective interpreter falls back to PAH process Python.' : ''}`;
+      $('envStatus').textContent = text;
+      if (summary) summary.textContent = text;
+      return data;
+    } catch (error) {
+      if (request !== environmentPythonRequest) return null;
+      if (environmentStatus) environmentStatus.textContent = 'Unavailable';
+      if (summary) summary.textContent = `Editor Python unavailable — ${error.message}`;
+      throw error;
+    }
   }
 
   async function openEnvironmentDialog() {
     try {
-      const data = await api('/api/environment');
-      await refreshEnvironment();
+      const data = await refreshEnvironment();
+      if (!data) return;
       $('envPath').value = data.selected || '.venv';
       $('envDialog').showModal();
     } catch (error) {
@@ -5810,9 +5904,35 @@
   $('toolsEnvironment').onclick = () => openHostEnvironmentDialog();
   $('pahEnvironmentClose').onclick = () => $('pahEnvironmentDialog').close();
   $('pahEnvironmentSharedRefresh').onclick = () => refreshSharedInfrastructure().catch(() => {});
-  $('pahEnvironmentSharedSource').onclick = () => {
+  $('pahEnvironmentModulesRefresh').onclick = refreshEnvironmentModules;
+  $('pahEnvironmentPythonRefresh').onclick = () => refreshEnvironment().catch(() => {});
+  $('pahEnvironmentManageModules').onclick = () => $('workspaceResourcesButton').click();
+  $('pahEnvironmentJobs').onclick = () => {
     $('pahEnvironmentDialog').close();
-    configureComponentSource('pah_shared').catch(() => {});
+    if ($('toolsJobMonitor').getAttribute('aria-expanded') !== 'true') $('toolsJobMonitor').click();
+  };
+  const environmentTabs = [...document.querySelectorAll('[data-env-tab]')];
+  for (const tab of environmentTabs) {
+    tab.addEventListener('click', () => selectEnvironmentPanel(tab.dataset.envTab, {focus: true}));
+    tab.addEventListener('keydown', event => {
+      const index = environmentTabs.indexOf(tab);
+      const next = {ArrowDown: (index + 1) % environmentTabs.length,
+        ArrowUp: (index + environmentTabs.length - 1) % environmentTabs.length,
+        Home: 0, End: environmentTabs.length - 1}[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectEnvironmentPanel(environmentTabs[next].dataset.envTab, {focus: true});
+    });
+  }
+  for (const button of document.querySelectorAll('[data-env-return]')) {
+    button.addEventListener('click', () => {
+      button.closest('dialog').close();
+      openHostEnvironmentDialog();
+    });
+  }
+
+  $('pahEnvironmentSharedSource').onclick = () => {
+    configureComponentSource('pah_shared').then(() => refreshSharedInfrastructure()).catch(() => {});
   };
   // Open existing tool dialogs without stacking two modal windows.
   for (const id of ['workspaceNewButton', 'workspaceResourcesButton', 'moduleInstancesToggle', 'toolsComponentVersions', 'toolsPythonEnvironment']) {

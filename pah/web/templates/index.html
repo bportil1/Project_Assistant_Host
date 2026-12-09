@@ -549,9 +549,18 @@
       </div>
       <button id="pahEnvironmentClose" type="button" class="plain" aria-label="Close Environment">×</button>
     </header>
-    <div class="pah-environment-sections">
-      <section aria-labelledby="pahEnvWorkspacesTitle">
-        <h3 id="pahEnvWorkspacesTitle">Workspaces</h3>
+    <div class="pah-environment-layout">
+      <div class="pah-environment-nav" role="tablist" aria-label="Environment sections" aria-orientation="vertical">
+        <button id="pahEnvWorkspaceTab" type="button" role="tab" aria-controls="pahEnvWorkspacePanel" aria-selected="true" tabindex="0" data-env-tab="workspace">Workspaces &amp; projects</button>
+        <button id="pahEnvApplicationsTab" type="button" role="tab" aria-controls="pahEnvApplicationsPanel" aria-selected="false" tabindex="-1" data-env-tab="applications">Applications</button>
+        <button id="pahEnvInfrastructureTab" type="button" role="tab" aria-controls="pahEnvInfrastructurePanel" aria-selected="false" tabindex="-1" data-env-tab="infrastructure">Required infrastructure</button>
+        <button id="pahEnvSourcesTab" type="button" role="tab" aria-controls="pahEnvSourcesPanel" aria-selected="false" tabindex="-1" data-env-tab="sources">Sources &amp; compatibility</button>
+        <button id="pahEnvRuntimeTab" type="button" role="tab" aria-controls="pahEnvRuntimePanel" aria-selected="false" tabindex="-1" data-env-tab="runtime">Runtime &amp; instances</button>
+      </div>
+      <div class="pah-environment-sections">
+      <section id="pahEnvWorkspacePanel" role="tabpanel" aria-labelledby="pahEnvWorkspaceTab" data-env-panel="workspace">
+        <h3 id="pahEnvWorkspacesTitle">Workspaces &amp; projects</h3>
+        <p class="pah-environment-scope">Scope: host editor selection; dedicated workspace pages retain their own context.</p>
         <p class="small-muted">Select a saved host editor workspace or open its dedicated PAH page. Switching the host editor context is an explicit action.</p>
         <div class="pah-environment-actions">
           <label for="researchWorkspaceSelect">Host editor workspace</label>
@@ -560,8 +569,6 @@
           <a class="workspace-launcher-link" href="/" title="Return to the startup chooser without stopping running processes">Welcome / Startup</a>
           <a id="workspaceLauncherButton" class="workspace-launcher-link" href="/launcher" title="Open the PAH workspace directory">Workspace Directory</a>
         </div>
-      </section>
-      <section aria-labelledby="pahEnvProjectsTitle">
         <h3 id="pahEnvProjectsTitle">Projects &amp; Resources</h3>
         <p class="small-muted">This editor's repository root is separate from a workspace's first-class project associations.</p>
         <div class="pah-environment-root-row">
@@ -575,21 +582,23 @@
           <button id="workspaceResourcesButton" type="button" title="Manage workspace resources and shared roots">Workspace Resources &amp; Modules…</button>
         </div>
       </section>
-      <section aria-labelledby="pahEnvAppsTitle">
-        <h3 id="pahEnvAppsTitle">Applications &amp; Instances</h3>
-        <p class="small-muted">Readiness is derived from the installed module registry. Applications manage their own scientific workflows. PAH_Shared is shared infrastructure, not a launchable application.</p>
+      <section id="pahEnvApplicationsPanel" role="tabpanel" aria-labelledby="pahEnvApplicationsTab" data-env-panel="applications" hidden>
+        <h3 id="pahEnvAppsTitle">Applications</h3>
+        <p class="small-muted">Catalog presence, workspace enablement and runtime availability are separate. This is the host editor context, not a dedicated workspace or project-bound instance inventory.</p>
         <ul id="pahEnvironmentModuleList" class="pah-environment-module-list" aria-label="Available application status"><li>Checking applications…</li></ul>
+        <p id="pahEnvironmentModuleScope" role="status" class="small-muted">Application context not checked.</p>
         <div class="pah-environment-actions">
-          <button id="moduleInstancesToggle" type="button" aria-controls="moduleInstancesDialog" title="Manage independently running module instances">Manage Instances…</button>
-          <button id="toolsComponentVersions" type="button"><span>Component Versions &amp; Sources…</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
+          <button id="pahEnvironmentModulesRefresh" type="button">Refresh application status</button>
+          <button id="pahEnvironmentManageModules" type="button">Manage workspace selections…</button>
         </div>
       </section>
-      <section aria-labelledby="pahEnvInfrastructureTitle">
+      <section id="pahEnvInfrastructurePanel" role="tabpanel" aria-labelledby="pahEnvInfrastructureTab" data-env-panel="infrastructure" hidden>
         <h3 id="pahEnvInfrastructureTitle">Required Infrastructure</h3>
-        <p class="small-muted">PAH_Shared is required shared UI infrastructure, not a scientific application. Local readiness and source availability are separate checks. Setup enforcement will be updated in the installation sprint.</p>
+        <p class="small-muted">PAH_Shared is shared infrastructure, required for PAH and not a scientific application. Readiness checks the configured PAH virtual environment, not the selected editor Python or every child interpreter. Source availability is a separate check. Setup enforcement will be updated in the installation sprint.</p>
         <div class="pah-environment-infrastructure" aria-label="PAH_Shared infrastructure status">
           <strong>PAH_Shared <span class="pah-environment-required">Required</span></strong>
           <span id="pahEnvironmentSharedStatus" role="status" aria-live="polite">Checking installed package…</span>
+          <span id="pahEnvironmentSharedAssets" class="small-muted"></span>
           <span id="pahEnvironmentSharedSourceState" class="small-muted">Source location not checked</span>
         </div>
         <div class="pah-environment-actions">
@@ -597,13 +606,32 @@
           <button id="pahEnvironmentSharedSource" type="button">Locate PAH_Shared source…</button>
         </div>
       </section>
-      <section aria-labelledby="pahEnvRuntimeTitle">
+      <section id="pahEnvSourcesPanel" role="tabpanel" aria-labelledby="pahEnvSourcesTab" data-env-panel="sources" hidden>
+        <h3>Sources, versions &amp; compatibility</h3>
+        <p class="pah-environment-scope">Scope: this PAH installation and its standalone source registry.</p>
+        <p class="small-muted">A source checkout revision is not proof of the installed package version or runtime compatibility. Open the existing component manager for local inspection, source locations and explicit compatibility checks.</p>
+        <div class="pah-environment-actions">
+          <button id="toolsComponentVersions" type="button"><span>Component Versions &amp; Sources…</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
+        </div>
+        <p class="small-muted">Opening this panel does not fetch, update, install or run compatibility tests. Remote actions in the component manager remain explicit; use local inspection for offline work.</p>
+      </section>
+      <section id="pahEnvRuntimePanel" role="tabpanel" aria-labelledby="pahEnvRuntimeTab" data-env-panel="runtime" hidden>
         <h3 id="pahEnvRuntimeTitle">Runtime</h3>
-        <p class="small-muted">Configure the host editor's Python interpreter using the existing environment management dialog.</p>
+        <h4>Host editor Python</h4>
+        <p class="small-muted">This interpreter is used for editor runs and the integrated terminal, not for installing PAH or selecting scientific application runtimes.</p>
+        <p id="pahEnvironmentEditorPython" class="pah-environment-python" role="status">Editor Python not checked.</p>
         <div class="pah-environment-actions">
           <button id="toolsPythonEnvironment" type="button"><span>Python Environment…</span><span id="toolsEnvironmentStatus" class="service-menu-meta">system</span></button>
+          <button id="pahEnvironmentPythonRefresh" type="button">Refresh editor Python</button>
+        </div>
+        <h4>Registered processes</h4>
+        <p class="small-muted">The existing instance manager is host-wide. New launches use its explicit host context; running instances retain their recorded workspace associations. Job Monitor is also host-wide.</p>
+        <div class="pah-environment-actions">
+          <button id="moduleInstancesToggle" type="button" aria-controls="moduleInstancesDialog" title="Manage independently running module instances">Manage Instances…</button>
+          <button id="pahEnvironmentJobs" type="button">Job Monitor…</button>
         </div>
       </section>
+      </div>
     </div>
   </div>
 </dialog>
@@ -615,6 +643,7 @@
         <h3>Research Workspace Resources</h3>
         <span class="small-muted">Logical workspace resources stay independent from machine-specific filesystem paths.</span>
       </div>
+      <button type="button" class="pah-environment-return" data-env-return="workspace">Back to Environment</button>
       <button id="workspaceResourcesClose" type="button" class="plain">×</button>
     </div>
 
@@ -669,6 +698,7 @@
         <h3>New Research Workspace</h3>
         <span class="small-muted">Choose resources and research capabilities before creating the workspace. Presets are starting points and remain fully customizable.</span>
       </div>
+      <button type="button" class="pah-environment-return" data-env-return="workspace">Back to Environment</button>
       <button id="workspaceInitCancel" type="button" class="plain">×</button>
     </div>
 
@@ -816,6 +846,7 @@
   <form method="dialog" class="dialog-card">
     <div class="dialog-heading">
       <h3>Python Environment</h3>
+      <button type="button" class="pah-environment-return" data-env-return="runtime">Back to Environment</button>
       <button value="cancel" class="plain">×</button>
     </div>
     <div id="envStatus" class="env-status"></div>
@@ -838,6 +869,7 @@
         <h3>Component Versions &amp; Dependencies</h3>
         <span id="componentVersionsFreshness" class="small-muted">Local status only</span>
       </div>
+      <button type="button" class="pah-environment-return" data-env-return="sources">Back to Environment</button>
       <button id="componentVersionsClose" type="button" class="plain">×</button>
     </div>
 
@@ -889,7 +921,8 @@
 <dialog id="moduleInstancesDialog" class="module-instances-dialog" aria-labelledby="moduleInstancesTitle">
   <header>
     <h2 id="moduleInstancesTitle">Module instances</h2>
-    <button id="moduleInstancesClose" type="button" aria-label="Close instance manager">×</button>
+    <button type="button" class="pah-environment-return" data-env-return="runtime">Back to Environment</button>
+      <button id="moduleInstancesClose" type="button" aria-label="Close instance manager">×</button>
   </header>
   <p>Start independent module processes when their adapters support it. Legacy hosted modules remain single-instance.</p>
   <div class="module-instances-actions">

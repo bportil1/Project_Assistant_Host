@@ -82,6 +82,7 @@ class EnvironmentManager:
             "interpreter": str(interpreter),
             "version": version,
             "is_venv": selected is not None,
+            "selected_available": self._python_in(selected).exists() if selected else None,
         }
 
     def process_env(self) -> dict[str, str]:

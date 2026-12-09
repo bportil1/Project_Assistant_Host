@@ -2143,7 +2143,12 @@ def create_app(
 
     @app.get("/api/environment")
     def environment_status():
-        return jsonify({"ok": True, **environments.status()})
+        before = context_selection()
+        status = environments.status()
+        if context_selection().context_token != before.context_token:
+            return error_response(StaleWorkspaceContext("Host editor context changed during Python status inspection."), 409)
+        return jsonify({"ok": True, **status, "workspace_id": before.workspace_id,
+                        "host_project_id": before.host_project_id})
 
     @app.post("/api/environment/create")
     def environment_create():
