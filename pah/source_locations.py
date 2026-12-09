@@ -179,6 +179,50 @@ def source_snapshot(root: Path) -> dict:
             "execution_authorized": False}
 
 
+def validate_editable_entry_point(root: Path, entry_point) -> None:
+    """Check known owner editable metadata before loading its entry point.
+
+    Wheels, non-editable installs and third-party extension distributions are
+    not required to have standalone sources. This is not an import sandbox.
+    """
+    from urllib.parse import unquote, urlparse
+    from .source_classification import _canonical_distribution
+    distribution = getattr(entry_point, "dist", None)
+    if distribution is None:
+        return
+    name = distribution.metadata.get("Name")
+    if not isinstance(name, str):
+        return
+    component = next((c for c in _SOURCE_COMPONENTS
+                      if _canonical_distribution(c.package.distribution) == _canonical_distribution(name)), None)
+    if component is None:
+        return
+    try:
+        raw = distribution.read_text("direct_url.json")
+        if raw is None:
+            return
+        info = json.loads(raw)
+        if not isinstance(info, dict) or not isinstance(info.get("dir_info", {}), dict):
+            raise ValueError("invalid direct_url.json")
+        editable = info.get("dir_info", {}).get("editable", False)
+        if not isinstance(editable, bool):
+            raise ValueError("invalid editable indicator")
+        if not editable:
+            return
+        url = urlparse(info.get("url", ""))
+        if url.scheme != "file" or url.netloc not in {"", "localhost"} or url.query or url.fragment:
+            raise ValueError("editable install must identify a local directory")
+        observation = inspect_source(root, component.key, Path(unquote(url.path)), origin="installed_editable")
+        if not observation.standalone_eligible:
+            raise SourceLocationError(observation.diagnostic)
+        # Explicit source precedence matters even when another valid editable
+        # checkout remains installed. Never load the wrong checkout silently.
+        if require_source(root, component.key) != Path(observation.resolved_path):
+            raise SourceLocationError("installed editable source differs from selected source")
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as exc:
+        raise SourceLocationError(f"{component.key}: editable entry point blocked: {exc}") from exc
+
+
 def _not_embedded(root: Path, path: Path) -> bool:
     resolved_root = root.resolve()
     return path != resolved_root and resolved_root not in path.parents and "modules" not in path.parts

@@ -21,20 +21,23 @@ def _snapshot(tmp_path, monkeypatch, *, version='0.4.0', constraints=('>=0.4,<0.
 
 
 def test_compatible_installed_wheel_can_be_ready_without_source(tmp_path, monkeypatch):
+    monkeypatch.setenv('PAH_SHARED_SOURCE', str(tmp_path / 'missing'))
     info = _snapshot(tmp_path, monkeypatch)
     assert info['required'] is True
     assert info['role'] == 'core_infrastructure'
     assert info['ready'] is True and info['status'] == 'ready'
     assert info['source_available'] is False
-    assert info['enforced_by_setup'] is False
+    assert info['enforced_by_setup'] is True
 
 
 def test_source_is_not_the_same_as_installed_package(tmp_path, monkeypatch):
+    host = tmp_path / 'host'
+    host.mkdir()
     source = tmp_path / 'PAH_Shared'
     source.mkdir()
     (source / 'pyproject.toml').write_text('[project]\nname="pah-shared"', encoding='utf-8')
-    monkeypatch.setattr('pah.shared_infrastructure.source_path', lambda root, key: source)
-    info = _snapshot(tmp_path, monkeypatch, version=None)
+    monkeypatch.setenv('PAH_SHARED_SOURCE', str(source))
+    info = _snapshot(host, monkeypatch, version=None)
     assert info['source_available'] is True
     assert info['ready'] is False and info['status'] == 'missing'
 
@@ -51,10 +54,10 @@ def test_missing_graph_assets_not_marked_ready(tmp_path, monkeypatch):
 
 
 def test_missing_interpreter_and_bad_source_config_do_not_claim_ready(tmp_path, monkeypatch):
-    monkeypatch.setattr('pah.shared_infrastructure.source_path', lambda root, key: (_ for _ in ()).throw(ValueError('bad local path')))
+    monkeypatch.setenv('PAH_SHARED_SOURCE', 'relative-invalid')
     info = shared_infrastructure_snapshot(tmp_path)
     assert info['status'] == 'interpreter_unavailable' and not info['ready']
-    assert 'bad local path' in info['source_error']
+    assert 'absolute path' in info['source_error']
 
 
 def test_probe_error_stays_error(tmp_path, monkeypatch):

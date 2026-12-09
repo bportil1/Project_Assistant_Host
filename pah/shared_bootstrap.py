@@ -14,7 +14,7 @@ import re
 import subprocess
 from typing import Callable
 
-from .source_locations import source_path, resolved_python_component
+from .source_locations import resolve_source, require_source, SourceLocationError
 
 
 class SharedBootstrapError(RuntimeError):
@@ -36,10 +36,18 @@ def declared_constraints(root: Path, *, source_paths: dict[str, Path] | None = N
     # The standalone repositories own constraints. Never take requirements
     # from pinned or dirty PAH module snapshots.
     from .components import PYTHON_COMPONENTS
-    sources = ({component.key: root / resolved_python_component(root, component).path
-                for component in PYTHON_COMPONENTS if component.key != "pah"}
-               if source_paths is None else {key: path for key, path in source_paths.items()
-                                             if key not in {"pah", "pah_shared"}})
+    if source_paths is None:
+        observations = (resolve_source(root, component.key) for component in PYTHON_COMPONENTS
+                        if component.key != "pah")
+        sources = {o.component_id: Path(o.resolved_path) for o in observations if o.standalone_eligible}
+    else:
+        sources = {key: path for key, path in source_paths.items() if key not in {"pah", "pah_shared"}}
+        for key, path in sources.items():
+            try:
+                if require_source(root, key) != path.resolve():
+                    raise SharedBootstrapError(f"{key}: source changed before shared constraint inspection")
+            except SourceLocationError as exc:
+                raise SharedBootstrapError(str(exc)) from exc
     paths = [root / "pyproject.toml"]
     paths += [location / "pyproject.toml" for location in sources.values()]
     if "code_analyzer" in sources:
@@ -47,6 +55,8 @@ def declared_constraints(root: Path, *, source_paths: dict[str, Path] | None = N
     for path in paths:
         if not path.is_file():
             continue
+        if not path.resolve().is_relative_to(path.parent.resolve()):
+            raise SharedBootstrapError(f"Dependency metadata escapes its source directory: {path}")
         text = path.read_text(encoding="utf-8")
         for match in _REQUIREMENT.finditer(text):
             constraint = match.group(1).strip().rstrip(",")
@@ -117,7 +127,13 @@ def _source_version(source: Path) -> str | None:
 
 def _sources(root: Path) -> tuple[Path, ...]:
     # Fail closed rather than using PAH-owned vendored copies.
-    return (source_path(root, "pah_shared"),)
+    observation = resolve_source(root, "pah_shared")
+    if observation.status == "missing":
+        return ()
+    try:
+        return (require_source(root, "pah_shared"),)
+    except SourceLocationError as exc:
+        raise SharedBootstrapError(str(exc)) from exc
 
 
 def _installed_version(python: Path, root: Path) -> str | None:
@@ -200,6 +216,12 @@ def bootstrap_pah_shared(
         return None
     installed = _installed_version(python, root)
     candidates: list[str] = []
+    if source is not None:
+        try:
+            if require_source(root, "pah_shared") != source.resolve():
+                raise SharedBootstrapError("PAH_Shared source changed before bootstrap")
+        except SourceLocationError as exc:
+            raise SharedBootstrapError(str(exc)) from exc
     for source in ((source,) if source is not None else _sources(root)):
         version = _source_version(source)
         if version is None:

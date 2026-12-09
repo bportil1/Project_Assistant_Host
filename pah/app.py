@@ -139,7 +139,7 @@ def create_app(
         documents_port=instance_runtime.port("documents"),
         references_port=instance_runtime.port("references"),
     )
-    module_registry = default_module_registry(discover=True)
+    module_registry = default_module_registry(discover=True, source_root=component_versions.root)
     workspaces.configure_available_modules(item.module_id for item in module_registry.all())
     launcher = LauncherManager(
         state_dir=workspaces.state_dir,
@@ -147,7 +147,7 @@ def create_app(
         current_instance_id=instance_runtime.instance_id,
     )
     runtime_registry = RuntimeRegistry(instance_runtime=instance_runtime)
-    runtime_registry.discover_entry_points()
+    runtime_registry.discover_entry_points(source_root=component_versions.root)
     # Keep independently installed module runtimes authoritative. The old
     # in-host iframe surfaces are compatibility fallbacks only, not overrides.
     register_host_surface_fallbacks(runtime_registry, full_tools)

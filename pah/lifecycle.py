@@ -82,8 +82,7 @@ def _installable(path: Path) -> bool:
 
 
 def _component_present(root: Path, component: PythonComponent) -> bool:
-    path = (root / resolved_python_component(root, component).path).resolve()
-    return path.is_dir() and _installable(path)
+    return resolve_source(root, component.key).standalone_eligible
 
 
 def _asset_path(root: Path, asset: BrowserAsset, relative: str, *, selection: SetupSelection | None = None) -> Path:
@@ -91,9 +90,16 @@ def _asset_path(root: Path, asset: BrowserAsset, relative: str, *, selection: Se
     if asset.key.startswith("workbench_"):
         prefix = "../Research_Document_Workbench/"
         if relative.startswith(prefix):
-            return (_recheck_source(root, selection, "tech_documents") if selection is not None
-                    else source_path(root, "tech_documents")) / relative[len(prefix):]
-    return root / relative
+            owner = (_recheck_source(root, selection, "tech_documents") if selection is not None
+                     else require_source(root, "tech_documents"))
+            path = owner / relative[len(prefix):]
+        else:
+            raise LifecycleError(f"Unexpected Workbench asset path: {relative}")
+    else:
+        owner, path = root.resolve(), root / relative
+    if not path.resolve().is_relative_to(owner.resolve()):
+        raise LifecycleError(f"Asset path escapes its source owner: {relative}")
+    return path
 
 
 def _asset_present(root: Path, asset: BrowserAsset, *, selection: SetupSelection | None = None) -> bool:
@@ -418,18 +424,36 @@ def provision_assets(root: Path, python: Path, *, force: bool = False, selection
     for asset in BROWSER_ASSETS:
         if selection is not None and asset.key.startswith("workbench_") and "tech_documents" not in selection.paths:
             continue
-        if _asset_present(root, asset, selection=selection) and not force:
-            print(f"✓ {asset.owner}: {asset.label}")
+        try:
+            if _asset_present(root, asset, selection=selection) and not force:
+                print(f"✓ {asset.owner}: {asset.label}")
+                continue
+            script = _asset_path(root, asset, asset.script, selection=selection)
+            # Validate every marker even when force=True or an earlier marker is absent.
+            for marker in asset.markers:
+                _asset_path(root, asset, marker, selection=selection)
+        except (SourceLocationError, LifecycleError, OSError, RuntimeError) as exc:
+            message = f"{asset.owner}: {asset.label}: {exc}"
+            failures.append(message)
+            print(f"✗ {message}")
             continue
-        script = _asset_path(root, asset, asset.script, selection=selection)
         if not script.is_file():
             message = f"{asset.owner}: provisioning script missing: {asset.script}"
             failures.append(message)
             print(f"✗ {message}")
             continue
+        if any(os.environ.get(name) == "1" for name in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")):
+            message = f"{asset.owner}: {asset.label}: offline mode prohibits provisioning scripts"
+            failures.append(message)
+            print(f"✗ {message}")
+            continue
         print(f"Provisioning {asset.owner}: {asset.label}")
         result = _run([python, script], cwd=root, check=False)
-        if result.returncode != 0 or not _asset_present(root, asset, selection=selection):
+        try:
+            present_after = _asset_present(root, asset, selection=selection)
+        except (SourceLocationError, LifecycleError, OSError, RuntimeError):
+            present_after = False
+        if result.returncode != 0 or not present_after:
             message = f"{asset.owner}: failed to provision {asset.label}"
             failures.append(message)
             print(f"✗ {message}")
@@ -737,8 +761,9 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
             if not valid:
                 shared["error"] = ("PAH_Shared is not installed" if not shared["version"]
                                    else "PAH_Shared does not satisfy " + ", ".join(constraints))
-        except SharedBootstrapError as exc:
+        except (SharedBootstrapError, OSError, ValueError) as exc:
             shared["error"] = str(exc)
+    shared["source_observation"] = resolve_source(root, "pah_shared").to_dict()
     report["shared"] = shared
     if shared["required"] and not shared["ok"]:
         report["ok"] = False
@@ -750,14 +775,20 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
             component = _selected_component(root, original, _recheck_source(root, selection, original.key))
             present = True
         else:
-            component = resolved_python_component(root, original)
-            present = _component_present(root, component)
+            component = original
+            present = False
+        observation = resolve_source(root, original.key)
+        if selection is None:
+            present = observation.standalone_eligible
+            if observation.resolved_path:
+                component = replace(original, path=observation.resolved_path)
         item = {
             "key": component.key,
             "label": component.label,
             "path": component.path,
             "required": component.required,
             "source_present": present,
+            "source_observation": observation.to_dict(),
             "submodule_state": submodules.get(component.path),
             "python_ok": False,
             "missing_imports": [],
@@ -780,15 +811,23 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
         item["ok"] = bool(
             present and item["python_ok"] and item["entry_points_ok"] and item["module_api_ok"]
         )
-        if component.required and not item["ok"]:
+        if (component.required and not item["ok"]) or (not present and not (
+                observation.status == "missing" and observation.origin == "default")):
             report["ok"] = False
         report["components"].append(item)
 
     for asset in BROWSER_ASSETS:
         if selection is not None and asset.key.startswith("workbench_") and "tech_documents" not in selection.paths:
             continue
-        script_present = _asset_path(root, asset, asset.script, selection=selection).is_file()
-        present = _asset_present(root, asset, selection=selection)
+        asset_error = None
+        try:
+            script_present = _asset_path(root, asset, asset.script, selection=selection).is_file()
+            missing = [marker for marker in asset.markers if not _asset_path(root, asset, marker, selection=selection).is_file()]
+            present = not missing
+        except (SourceLocationError, LifecycleError, OSError, RuntimeError) as exc:
+            script_present, present = False, False
+            missing = list(asset.markers)
+            asset_error = str(exc)
         item = {
             "key": asset.key,
             "label": asset.label,
@@ -797,7 +836,8 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
             "ok": present,
             "script_present": script_present,
             "script": asset.script,
-            "missing": [marker for marker in asset.markers if not _asset_path(root, asset, marker, selection=selection).is_file()],
+            "missing": missing,
+            "source_error": asset_error,
         }
         if asset.required and not present:
             report["ok"] = False
@@ -824,10 +864,19 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
     # contacts remotes implicitly.
     try:
         from .component_versions import component_version_snapshot
-        report["component_versions"] = [
-            component_version_snapshot(root, component) for component in GIT_COMPONENTS
-            if selection is None or component.key in selection.paths
-        ]
+        report["component_versions"] = []
+        for component in GIT_COMPONENTS:
+            if selection is not None and component.key not in selection.paths:
+                continue
+            observation = resolve_source(root, component.key)
+            if observation.standalone_eligible:
+                item = component_version_snapshot(root, component)
+            else:
+                item = {"key": component.key, "label": component.label,
+                        "status": observation.status, "status_label": observation.diagnostic,
+                        "source_available": False, "git_available": False, "ok": False}
+            item["source_observation"] = observation.to_dict()
+            report["component_versions"].append(item)
     except Exception as exc:
         report["component_versions"] = []
         report["component_versions_error"] = str(exc)
@@ -860,7 +909,8 @@ def print_doctor(report: dict) -> None:
         mark = _status_mark(item["ok"], optional=not item["required"])
         detail: list[str] = []
         if not item["source_present"]:
-            detail.append(f"source missing at {item['path']}")
+            observation = item.get("source_observation", {})
+            detail.append(f"source {observation.get('status', 'unavailable')} at {item['path']}: {observation.get('diagnostic', '')}")
         elif not report["venv"]["ok"]:
             detail.append("virtual environment not ready")
         elif not item["python_ok"]:
@@ -879,6 +929,8 @@ def print_doctor(report: dict) -> None:
         mark = _status_mark(item["ok"], optional=not item["required"])
         if item["ok"]:
             print(f"{mark} {item['owner']}: {item['label']}")
+        elif item.get("source_error"):
+            print(f"{mark} {item['owner']}: {item['label']} — {item['source_error']}")
         elif not item["script_present"]:
             print(f"{mark} {item['owner']}: {item['label']} — provisioning script missing ({item['script']})")
         else:
@@ -1129,14 +1181,26 @@ def run_component_tests(root: Path, python: Path) -> dict:
     """Run the test suites that are present in the host and managed modules."""
     ensure_compatibility_test_dependencies(root, python)
     print("\n== Compatibility tests ==")
-    targets = [("PAH host", root, ("tests",))] + [
-        (component.label, root / component.path, component.compatibility_tests)
-        for component in (resolved_python_component(root, c) for c in PYTHON_COMPONENTS)
-        if component.key != "pah"
-    ]
+    targets = [("PAH host", root, ("tests",))]
     results: list[dict] = []
     ok = True
+    for component in PYTHON_COMPONENTS:
+        if component.key == "pah":
+            continue
+        observation = resolve_source(root, component.key)
+        if not observation.standalone_eligible:
+            absent = observation.status == "missing" and observation.origin == "default"
+            results.append({"label": component.label, "status": "skipped" if absent else "blocked",
+                            "reason": observation.diagnostic, "source_observation": observation.to_dict()})
+            ok = ok and absent
+            print(f"- {component.label}: {results[-1]['status']} ({observation.diagnostic})")
+            continue
+        targets.append((component.label, Path(observation.resolved_path), component.compatibility_tests))
     for label, repo, configured_targets in targets:
+        if any(not (repo / target).resolve().is_relative_to(repo.resolve()) for target in configured_targets):
+            results.append({"label": label, "status": "blocked", "reason": "compatibility target escapes source owner"})
+            ok = False
+            continue
         test_targets = [repo / target for target in configured_targets if (repo / target).exists()]
         if not test_targets:
             results.append({"label": label, "status": "skipped", "reason": "no compatibility tests present"})

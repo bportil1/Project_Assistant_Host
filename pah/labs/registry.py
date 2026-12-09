@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from importlib import metadata
+from pathlib import Path
 from typing import Any, Iterable
 
 from pah.contracts import ModuleManifest, WorkflowManifest, coerce_module_manifest
@@ -46,7 +47,7 @@ class ModuleRegistry:
         selected = {str(value) for value in (module_ids or ())}
         return ModuleRegistry(item for item in self.all() if item.module_id in selected)
 
-    def discover_entry_points(self, *, group: str = "pah.modules", exclude_module_ids: Iterable[str] = ()) -> tuple[ModuleManifest, ...]:
+    def discover_entry_points(self, *, group: str = "pah.modules", exclude_module_ids: Iterable[str] = (), source_root: Path | None = None) -> tuple[ModuleManifest, ...]:
         """Discover optional modules without hard-coded imports in PAH.
 
         A third-party/standalone module can expose a manifest through the
@@ -64,6 +65,9 @@ class ModuleRegistry:
             return ()
         for entry_point in candidates:
             try:
+                if source_root is not None:
+                    from pah.source_locations import validate_editable_entry_point
+                    validate_editable_entry_point(source_root, entry_point)
                 candidate = coerce_module_manifest(entry_point.load())
                 if candidate.module_id.strip().lower().replace('-', '_') in excluded:
                     continue  # e.g. PAH_Shared must never enter the science app registry.

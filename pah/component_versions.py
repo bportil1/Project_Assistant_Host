@@ -16,11 +16,11 @@ from typing import Iterable, Sequence
 from .components import GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
 from .source_locations import (
     source_path, configure_source, resolved_git_component, resolved_python_component,
-    SourceLocationError,
+    SourceLocationError, require_source,
 )
 from .lifecycle import (
     LifecycleError,
-    _component_present,
+    _selected_component,
     _editable_install_command,
     _git_output,
     _is_git_repo,
@@ -309,12 +309,11 @@ def _install_selected(root: Path, components: Sequence[GitComponent]) -> list[di
         raise ComponentVersionError("PAH .venv is missing. Run ./scripts/setup.sh first.")
     results: list[dict] = []
     for original in selected_python:
-        component = resolved_python_component(root, original)
-        if not _component_present(root, component):
-            if component.required:
-                raise ComponentVersionError(f"{component.label} is not installable at {component.path}.")
-            results.append({"key": component.key, "status": "skipped", "reason": "source unavailable"})
-            continue
+        try:
+            path = require_source(root, original.key)
+        except SourceLocationError as exc:
+            raise ComponentVersionError(str(exc)) from exc
+        component = _selected_component(root, original, path)
         result = _run(
             _editable_install_command(python, component.install_spec),
             cwd=root,
@@ -335,7 +334,10 @@ def _test_targets(root: Path, components: Sequence[GitComponent]) -> list[tuple[
         python_component = python_by_key.get(component.key)
         if python_component is None:
             continue
-        repo = root / resolved_python_component(root, python_component).path
+        try:
+            repo = require_source(root, python_component.key)
+        except SourceLocationError as exc:
+            raise ComponentVersionError(str(exc)) from exc
         if any(existing.resolve() == repo.resolve() for _, existing in targets):
             continue
         targets.append((python_component.label, repo))
@@ -346,6 +348,7 @@ def run_selected_compatibility_tests(root: Path, components: Sequence[GitCompone
     python = _venv_python(root)
     if not python.is_file():
         raise ComponentVersionError("PAH .venv is missing. Run ./scripts/setup.sh first.")
+    targets = _test_targets(root, components)
     try:
         ensure_compatibility_test_dependencies(root, python)
     except LifecycleError as exc:
@@ -353,7 +356,9 @@ def run_selected_compatibility_tests(root: Path, components: Sequence[GitCompone
 
     results: list[dict] = []
     overall = True
-    for label, repo in _test_targets(root, components):
+    for label, repo in targets:
+        if not (repo / "tests").resolve().is_relative_to(repo.resolve()):
+            raise ComponentVersionError(f"{label}: test directory escapes source owner")
         if not (repo / "tests").is_dir():
             results.append({"label": label, "status": "skipped", "reason": "no tests directory"})
             continue

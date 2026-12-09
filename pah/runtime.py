@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import replace
 from importlib import metadata
 from inspect import isclass
+from pathlib import Path
 import logging
 from typing import Any, Iterable, Mapping
 
@@ -355,7 +356,7 @@ class RuntimeRegistry:
                 self.process_launcher.stop_all()
             self._bound_process_contexts.clear()
 
-    def discover_entry_points(self, *, group: str = "pah.runtimes") -> tuple[Any, ...]:
+    def discover_entry_points(self, *, group: str = "pah.runtimes", source_root: Path | None = None) -> tuple[Any, ...]:
         discovered: list[Any] = []
         try:
             candidates = metadata.entry_points()
@@ -368,6 +369,9 @@ class RuntimeRegistry:
                 # Registration owns constructor/factory normalization. Do not
                 # duplicate the old hasattr(status) heuristic here: it kept
                 # CodeAnalyzerRuntimeAdapter as an unbound class.
+                if source_root is not None:
+                    from .source_locations import validate_editable_entry_point
+                    validate_editable_entry_point(source_root, entry_point)
                 adapter = self.register(entry_point.load(), replace=True)
                 discovered.append(adapter)
             except Exception as exc:

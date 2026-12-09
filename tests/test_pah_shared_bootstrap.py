@@ -83,14 +83,16 @@ def test_matching_installation_without_source_is_not_authoritative(tmp_path: Pat
 
 
 def test_explicit_local_override_wrong_version_blocks_install(tmp_path: Path, monkeypatch):
-    _required_project(tmp_path)
+    root = tmp_path / "host"
+    root.mkdir()
+    _required_project(root)
     path = tmp_path / "custom"
     path.mkdir()
     (path / "pyproject.toml").write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
     monkeypatch.setenv("PAH_SHARED_SOURCE", str(path))
     monkeypatch.setattr("pah.shared_bootstrap._installed_version", lambda *_: None)
     with pytest.raises(SharedBootstrapError, match="no compatible local source"):
-        bootstrap_pah_shared(tmp_path, Path("/venv/python"), run=lambda *_a, **_k: pytest.fail("unexpected pip"))
+        bootstrap_pah_shared(root, Path("/venv/python"), run=lambda *_a, **_k: pytest.fail("unexpected pip"))
 
 
 def test_no_requirement_leaves_existing_installs_untouched(tmp_path: Path, monkeypatch):
@@ -227,7 +229,7 @@ def test_all_checked_out_module_constraints_are_honored(tmp_path, monkeypatch):
     module = tmp_path / "ML_Lab"
     module.mkdir(parents=True)
     (module / "pyproject.toml").write_text(
-        '[project.optional-dependencies]\nui=["pah-shared>=0.3,<0.4"]\n'
+        '[project]\nname="ml_lab"\n[project.optional-dependencies]\nui=["pah-shared>=0.3,<0.4"]\n'
     )
     monkeypatch.setattr("pah.shared_bootstrap._installed_version", lambda *_: None)
     assert declared_constraints(root) == (">=0.4,<0.5", ">=0.3,<0.4")
@@ -242,5 +244,6 @@ def test_code_analyzer_requirements_txt_participates_in_constraints(tmp_path):
     _required_project(root, spec=">=0.4,<0.5")
     path = tmp_path / "Code_Repository_Cataloguer" / "requirements.txt"
     path.parent.mkdir(parents=True)
+    (path.parent / "pyproject.toml").write_text('[project]\nname="code-repository-cataloguer"\n')
     path.write_text("pah-shared>=0.2,<0.4\n")
     assert declared_constraints(root) == (">=0.4,<0.5", ">=0.2,<0.4")

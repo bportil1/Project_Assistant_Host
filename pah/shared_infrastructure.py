@@ -14,7 +14,7 @@ from pathlib import Path
 from . import shared_bootstrap
 from .components import ECOSYSTEM
 from .lifecycle import _venv_python
-from .source_locations import source_path
+from .source_locations import resolve_source
 
 
 def _unavailable_public_graph_assets(python: Path, root: Path) -> tuple[str, ...]:
@@ -62,7 +62,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         "label": declaration.label,
         "role": "core_infrastructure",
         "required": declaration.required_in_all_profiles,
-        "enforced_by_setup": False,  # P1 installation migration is not implemented yet.
+        "enforced_by_setup": True,  # 03B requires selected shared readiness; full parity is 04D.
         "status": "unavailable",
         "ready": False,
         "version": None,
@@ -73,14 +73,12 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         "source_error": None,
         "detail": None,
     }
-    try:
-        source = source_path(root, "pah_shared")
-        result["source_path"] = str(source)
-        result["source_available"] = source.is_dir() and (
-            (source / "pyproject.toml").is_file() or (source / "setup.py").is_file()
-        )
-    except (OSError, ValueError) as exc:
-        result["source_error"] = str(exc)
+    observation = resolve_source(root, "pah_shared")
+    result["source_observation"] = observation.to_dict()
+    result["source_path"] = observation.resolved_path
+    result["source_available"] = observation.standalone_eligible
+    if not observation.standalone_eligible:
+        result["source_error"] = observation.diagnostic
 
     interpreter = Path(python) if python is not None else _venv_python(root)
     if not interpreter.is_file():

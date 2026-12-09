@@ -57,6 +57,9 @@ def test_component_and_asset_readiness_are_path_based(tmp_path: Path):
     component_root.mkdir(parents=True)
     assert not _component_present(host, component)
     (component_root / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    assert not _component_present(host, component)
+    from pah.components import ECOSYSTEM
+    (component_root / "pyproject.toml").write_text(f"[project]\nname='{ECOSYSTEM.component(component.key).package.distribution}'\n")
     assert _component_present(host, component)
 
     asset = next(item for item in BROWSER_ASSETS if item.key == "pah_xterm")
@@ -217,24 +220,15 @@ def test_component_compatibility_runner_uses_declared_targets(monkeypatch, tmp_p
     import pah.lifecycle as lifecycle
     from pah.components import PythonComponent
 
-    module = tmp_path / "modules/demo"
+    root = tmp_path / "host"
+    root.mkdir()
+    module = tmp_path / "pyPIQUE"
     test_file = module / "tests/test_pah_integration.py"
     test_file.parent.mkdir(parents=True)
+    (module / "pyproject.toml").write_text('[project]\nname="pyPIQUE"\n')
     test_file.write_text("def test_ok(): pass\n", encoding="utf-8")
-    host_tests = tmp_path / "tests"
-    host_tests.mkdir()
-
-    components = (
-        PythonComponent("pah", "PAH host", ".", ".", ("pah",)),
-        PythonComponent(
-            "demo",
-            "Demo",
-            "modules/demo",
-            "modules/demo",
-            ("demo",),
-            compatibility_tests=("tests/test_pah_integration.py",),
-        ),
-    )
+    (root / "tests").mkdir()
+    components = tuple(c for c in PYTHON_COMPONENTS if c.key in {"pah", "pypique"})
     calls: list[tuple[Path, list[str]]] = []
 
     monkeypatch.setattr(lifecycle, "PYTHON_COMPONENTS", components)
@@ -246,10 +240,10 @@ def test_component_compatibility_runner_uses_declared_targets(monkeypatch, tmp_p
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setattr(lifecycle, "_run", fake_run)
-    report = lifecycle.run_component_tests(tmp_path, tmp_path / ".venv/bin/python")
+    report = lifecycle.run_component_tests(root, root / ".venv/bin/python")
 
     assert report["ok"] is True
-    demo = next(item for item in report["results"] if item["label"] == "Demo")
+    demo = next(item for item in report["results"] if item["label"] == "pyPIQUE")
     assert demo["targets"] == ["tests/test_pah_integration.py"]
     demo_call = next(command for cwd, command in calls if cwd == module)
     assert demo_call[-1] == "tests/test_pah_integration.py"

@@ -136,10 +136,10 @@ HOST_MODULES = (
 )
 
 
-def default_module_registry(*, discover: bool = True) -> ModuleRegistry:
+def default_module_registry(*, discover: bool = True, source_root=None) -> ModuleRegistry:
     registry = ModuleRegistry(_with_category(item) for item in HOST_MODULES)
     if discover:
-        registry.discover_entry_points(exclude_module_ids={"pah_shared", "pah-shared", "pahshared"})
+        registry.discover_entry_points(exclude_module_ids={"pah_shared", "pah-shared", "pahshared"}, source_root=source_root)
         for item in registry.all():
             registry.register(_with_category(item), replace=True)
     return registry
