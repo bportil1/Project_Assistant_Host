@@ -902,14 +902,7 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
         for component in GIT_COMPONENTS:
             if selection is not None and component.key not in selection.paths:
                 continue
-            observation = resolve_source(root, component.key)
-            if observation.standalone_eligible:
-                item = component_version_snapshot(root, component)
-            else:
-                item = {"key": component.key, "label": component.label,
-                        "status": observation.status, "status_label": observation.diagnostic,
-                        "source_available": False, "git_available": False, "ok": False}
-            item["source_observation"] = observation.to_dict()
+            item = component_version_snapshot(root, component)
             report["component_versions"].append(item)
     except Exception as exc:
         report["component_versions"] = []

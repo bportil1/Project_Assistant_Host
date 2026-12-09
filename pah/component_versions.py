@@ -13,7 +13,7 @@ import subprocess
 import threading
 from typing import Iterable, Sequence
 
-from .components import GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
+from .components import ECOSYSTEM, GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
 from .source_locations import (
     source_path, configure_source, resolved_git_component, resolved_python_component,
     SourceLocationError, require_source, source_configuration,
@@ -194,6 +194,12 @@ def _status_for(
 
 
 def component_version_snapshot(root: Path, component: GitComponent) -> dict:
+    # Canonical components never use guessed remotes or parent gitlink state.
+    # Custom legacy fixture/extension declarations retain the old projection
+    # until update execution is migrated in REL-LC-05B.
+    if component.key in ECOSYSTEM.components:
+        from .repository_state import inspect_repository
+        return inspect_repository(root, component.key)
     root = root.resolve()
     component = resolved_git_component(root, component)
     repo = (root / component.path).resolve()
@@ -554,7 +560,9 @@ class ComponentVersionManager:
             for item in items:
                 counts[item["status"]] = counts.get(item["status"], 0) + 1
             actionable = sum(
-                1 for item in items if item["status"] in {"update_available", "pinned_mismatch", "ahead_local", "diverged", "modified_worktree", "conflict"}
+                1 for item in items if item["status"] in {"update_available", "pinned_mismatch", "ahead_local", "diverged", "modified_worktree", "conflict",
+                                         "detached", "unborn", "operation_in_progress", "inspection_error",
+                                         "invalid", "unverified", "resolution_error", "remote_unknown", "worktree_unverified"}
             )
             return {
                 "root": str(self.root),
