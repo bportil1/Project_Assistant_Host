@@ -24,7 +24,7 @@ def _clone_url(key: str) -> tuple[str, str]:
         raise CloneError(f"Unknown standalone component: {key}")
     override = os.environ.get(f"PAH_CLONE_URL_{key.upper()}", "").strip()
     if not override:
-        raise CloneError(f"{key}: no explicit remote configured; provide --remote or PAH_CLONE_URL_{key.upper()}. Owner and manifest URL hints are not acquisition authority.")
+        raise CloneError(f"{key}: no explicit remote configured; provide --remote, PAH_CLONE_URL_{key.upper()}, or saved acquisition settings. Owner and manifest URL hints are not acquisition authority.")
     return override, "explicit URL override"
 
 
@@ -58,19 +58,44 @@ def _transport(remote: str) -> tuple[str, str]:
     raise CloneError("Unsupported remote: use absolute local path, file://, https://, ssh:// or explicit SSH scp syntax.")
 
 
-def plan_clone(root: Path, key: str, *, remote: str | None = None,
-               branch: str | None = None, destination: Path | None = None) -> dict:
+def _validate_branch(branch: str | None) -> None:
+    if branch is not None and (not branch or branch.startswith("-") or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in branch)):
+        raise CloneError("Invalid requested branch/tag.")
+
+
+def _remote_selection(root: Path, key: str, *, remote: str | None = None,
+                      branch: str | None = None, settings: dict | None = None) -> dict:
     if key not in KNOWN_KEYS:
         raise CloneError(f"Unknown standalone component: {key}")
+    saved_branch = None
     if remote is None:
-        remote, origin = _clone_url(key)
+        override = os.environ.get(f"PAH_CLONE_URL_{key.upper()}", "").strip()
+        if override:
+            remote, origin = _clone_url(key)
+        else:
+            from .acquisition_settings import read_settings
+            saved = (read_settings(root) if settings is None else settings).get(key)
+            if saved is None:
+                remote, origin = _clone_url(key)  # fail: no implicit defaults
+            else:
+                remote, origin = saved["remote"], "saved acquisition settings"
+                saved_branch = saved["branch"]
     else:
         origin = "explicit command argument"
     transport, url = _transport(remote)
     if branch is None:
-        branch = os.environ.get(f"PAH_CLONE_BRANCH_{key.upper()}") or None
-    if branch is not None and (not branch or branch.startswith("-") or any(c.isspace() or ord(c) < 32 for c in branch)):
-        raise CloneError("Invalid requested branch/tag.")
+        branch = os.environ.get(f"PAH_CLONE_BRANCH_{key.upper()}") or saved_branch
+    _validate_branch(branch)
+    return {"remote": url, "remote_origin": origin, "transport": transport,
+            "requested_branch_or_tag": branch}
+
+
+def _plan_selected(root: Path, key: str, selection: dict, destination: Path | None,
+                   *, register_preview: bool = False) -> dict:
+    if register_preview:
+        if _env_override(key):
+            raise CloneError(f"Environment override for {key} is active; registration would be ineffective.")
+        _settings(root)
     if destination is None:
         candidate, candidate_origin = _source_candidate(root.resolve(), key)
         if candidate_origin == "editable_metadata":
@@ -79,10 +104,16 @@ def plan_clone(root: Path, key: str, *, remote: str | None = None,
         candidate = destination
     target = _destination(root, candidate)
     return {"schema": "pah-git-acquisition-plan@1", "component_id": key,
-            "remote": url, "remote_origin": origin, "transport": transport,
-            "requested_branch_or_tag": branch, "destination": str(target),
-            "network_required": transport != "file", "execution_authorized": False,
+            **selection, "destination": str(target),
+            "network_required": selection["transport"] != "file", "execution_authorized": False,
             "provenance_verified": False, "installation_verified": False}
+
+
+def plan_clone(root: Path, key: str, *, remote: str | None = None,
+               branch: str | None = None, destination: Path | None = None,
+               register_preview: bool = False) -> dict:
+    selection = _remote_selection(root, key, remote=remote, branch=branch)
+    return _plan_selected(root, key, selection, destination, register_preview=register_preview)
 
 
 def acquire_git(root: Path, key: str, *, remote: str | None = None,

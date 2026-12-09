@@ -24,6 +24,8 @@ from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager, repository_request
 from .shared_infrastructure import shared_infrastructure_snapshot
 from .application_catalog import application_catalog
+from .acquisition_settings import acquisition_configuration, configure_remote, discover_at, preview_clone
+from .source_locations import SourceLocationError
 from .runtime_activation import verify_for_launch, staged_project_modules
 from .full_tools import FullToolManager
 from .jobs import JobMonitorAggregator
@@ -843,6 +845,43 @@ def create_app(
     def infrastructure_shared_status():
         """Read-only readiness of mandatory shared infrastructure, not a science module."""
         return jsonify({"ok": True, "shared": shared_infrastructure_snapshot(Path(__file__).resolve().parents[1])})
+
+    @app.get("/api/components/acquisition-configuration")
+    def component_acquisition_configuration():
+        try:
+            return jsonify({"ok": True, **acquisition_configuration(component_versions.root)})
+        except (SourceLocationError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/components/acquisition-configuration")
+    def component_acquisition_configuration_save():
+        payload = request.get_json(silent=True)
+        if (not isinstance(payload, dict) or set(payload) != {"key", "remote", "branch"}
+                or not isinstance(payload["key"], str)
+                or any(payload[field] is not None and not isinstance(payload[field], str)
+                       for field in ("remote", "branch"))):
+            raise ComponentVersionError("Provide key, remote and branch (null to clear/omit).")
+        try:
+            return jsonify({"ok": True, **configure_remote(component_versions.root, payload["key"], payload["remote"], payload["branch"])})
+        except (SourceLocationError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/components/acquisition-plan")
+    def component_acquisition_plan():
+        try:
+            return jsonify({"ok": True, **preview_clone(component_versions.root, request.get_json(silent=True))})
+        except (SourceLocationError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/components/acquisition-discovery")
+    def component_acquisition_discovery():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) != {"base"} or not isinstance(payload["base"], str):
+            raise ComponentVersionError("Provide one explicit discovery base directory.")
+        try:
+            return jsonify({"ok": True, **discover_at(component_versions.root, Path(payload["base"]))})
+        except (SourceLocationError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
 
     @app.get("/api/components/source-configuration")
     def component_source_configuration():
