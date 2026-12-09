@@ -49,10 +49,13 @@ def _adapter_method(adapter: Any, name: str):
 class RuntimeRegistry:
     """Runtime adapters keyed by module identity, independent of scientific APIs."""
 
-    def __init__(self, adapters: Iterable[Any] = (), *, instance_runtime: Any | None = None):
+    def __init__(self, adapters: Iterable[Any] = (), *, instance_runtime: Any | None = None,
+                 installation_verifier=None):
         self._adapters: dict[str, Any] = {}
         self._discovery_errors: list[dict[str, str]] = []
         self._instance_runtime = instance_runtime
+        # Trusted host code only. No production verifier until REL-LC-04D.
+        self._installation_verifier = installation_verifier
         self.process_launcher = ModuleProcessLauncher(instance_runtime) if instance_runtime is not None else None
         # Captured at process launch: never replaced by the mutable host selection.
         self._bound_process_contexts: dict[str, ModuleContext] = {}
@@ -192,6 +195,35 @@ class RuntimeRegistry:
         except (ModuleProcessError, TypeError, ValueError) as exc:
             raise RuntimeRegistryError(f"Could not launch independent {module_id!r} instance: {exc}") from exc
 
+    def launch_staged_instance(self, root: Path, module_id: str, *, context: ModuleContext) -> dict:
+        """Explicit host-only isolated launch; no legacy fallback or UI activation.
+
+        The installation verifier must check actual installed dependencies,
+        revision/assets and capability readiness for this observation. No
+        production verifier is registered in this stage. A successful metadata
+        or telemetry probe alone is not installation acceptance.
+        """
+        from pah.isolated_runtime import prepare_verified_launch
+        if self.process_launcher is None:
+            raise RuntimeRegistryError("A host InstanceRuntime is required")
+        if self._installation_verifier is None:
+            raise RuntimeRegistryError("Independent activation blocked: installed-package verifier not configured")
+        spec, observation, publish_jobs = prepare_verified_launch(
+            root, module_id, context, self._installation_verifier)
+        try:
+            return self.launch_process(module_id, [spec["command"][0], "-I", *spec["command"][1:]],
+                                       context=context, isolated_prefix=observation["prefix"],
+                                       publish_jobs=publish_jobs,
+                                       **{k: v for k, v in spec.items() if k != "command"})
+        except (ValueError, TypeError, OSError, RuntimeError) as exc:
+            raise RuntimeRegistryError("Independent process launch failed") from exc
+
+    def supervised_job_readers(self):
+        if self.process_launcher is None:
+            return {}
+        self._reap_processes()
+        return self.process_launcher.instance_job_readers()
+
     def launch_process(
         self, module_id: str, command, *, context: ModuleContext | None = None, **kwargs
     ) -> dict[str, Any]:
@@ -271,6 +303,10 @@ class RuntimeRegistry:
             "runtime_dir": meta.get("runtime_dir"),
             "log_file": meta.get("log_file"),
             "managed_process": bool(managed),
+            "runtime_mode": meta.get("runtime_mode", "legacy"),
+            "interpreter": meta.get("interpreter"),
+            "environment_prefix": meta.get("environment_prefix"),
+            "job_monitor_dir": meta.get("job_monitor_dir"),
             "lifecycle": "running" if managed else (meta.get("lifecycle") or "legacy"),
         }
 

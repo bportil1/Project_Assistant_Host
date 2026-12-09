@@ -128,7 +128,11 @@ class HostWorkflowMonitor:
                     self._tracked_processes.discard(job_id)
 
     def attach_runtime_readers(self, runtime_registry, aggregator):
-        """Opt-in only: a trusted adapter may explicitly provide a JobReader."""
+        """Synchronize trusted readers, serialized across concurrent requests."""
+        with self._lock:
+            self._attach_runtime_readers(runtime_registry, aggregator)
+
+    def _attach_runtime_readers(self, runtime_registry, aggregator):
         for module_id in runtime_registry.module_ids():
             adapter = runtime_registry.get(module_id)
             candidate = adapter.get("job_reader") if isinstance(adapter, Mapping) else getattr(adapter, "job_reader", None)
@@ -147,6 +151,19 @@ class HostWorkflowMonitor:
         # registration through its own runtime registry; it never guesses an
         # instance from a PID or reads module-private storage.
         available: set[str] = set()
+        # The supervisor owns the monitor directories of isolated children.
+        supervised = getattr(runtime_registry, "supervised_job_readers", None)
+        readers = self._safe(supervised) if callable(supervised) else {}
+        if isinstance(readers, Mapping):
+            for identity, reader in readers.items():
+                available.add(identity)
+                if identity in self._instance_readers:
+                    continue
+                try:
+                    aggregator.attach(reader, module_instance_id=identity)
+                except (TypeError, ValueError):
+                    continue
+                self._instance_readers.add(identity)
         for module_id in runtime_registry.module_ids():
             adapter = runtime_registry.get(module_id)
             candidate = adapter.get("instance_job_readers") if isinstance(adapter, Mapping) else getattr(adapter, "instance_job_readers", None)
@@ -159,7 +176,9 @@ class HostWorkflowMonitor:
                 if not isinstance(identity, str) or getattr(reader, "owner", None) != module_id:
                     continue
                 try:
-                    runtime_registry.route_instance(identity, module_id=module_id)
+                    route = runtime_registry.route_instance(identity, module_id=module_id)
+                    if isinstance(route, Mapping) and route.get("runtime_mode") == "isolated":
+                        continue  # Supervisor is the only reader authority for isolated children.
                 except Exception:
                     continue  # Missing, stopped, or wrong-module instances are never attached.
                 if not all(callable(getattr(reader, name, None)) for name in ("snapshot", "job", "outputs")):

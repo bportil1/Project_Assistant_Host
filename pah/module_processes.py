@@ -41,6 +41,7 @@ class _OwnedProcess:
     process: subprocess.Popen
     runtime_dir: Path
     port: int | None
+    monitor_dir: Path | None = None
 
 
 class ModuleProcessLauncher:
@@ -125,6 +126,8 @@ class ModuleProcessLauncher:
         host_project_id: str | None = None,
         workspace_project_id: str | None = None,
         launch_session_id: str | None = None,
+        isolated_prefix: str | None = None,
+        publish_jobs: bool = False,
     ) -> dict[str, Any]:
         """Start a fresh process; never reuse/rebind another running instance.
 
@@ -145,6 +148,13 @@ class ModuleProcessLauncher:
         except InstanceRuntimeError as exc:
             raise ModuleProcessError(str(exc)) from exc
         argv = self._argv(command)
+        if publish_jobs and isolated_prefix is None:
+            raise ModuleProcessError("Instance telemetry requires a verified isolated launch")
+        if isolated_prefix is not None:
+            if not Path(isolated_prefix).is_absolute() or not Path(argv[0]).is_absolute():
+                raise ModuleProcessError("Isolated launch requires absolute interpreter and prefix")
+            if argv[1:3] != ["-I", "-m"] or len(argv) != 4:
+                raise ModuleProcessError("Isolated launch requires the verified Python module recipe")
         directory = Path(cwd).expanduser().resolve() if cwd is not None else None
         if directory is not None and not directory.is_dir():
             raise ModuleProcessError(f"Module working directory does not exist: {directory}")
@@ -167,11 +177,28 @@ class ModuleProcessLauncher:
             paths = {name: run_dir / name for name in ("logs", "tmp", "cache")}
             for path in paths.values():
                 path.mkdir(parents=True, exist_ok=False)
+            monitor_dir = run_dir / "job_monitor" if publish_jobs else None
+            if monitor_dir is not None:
+                monitor_dir.mkdir(mode=0o700)
             log_path = paths["logs"] / "process.log"
             work_dir = directory or run_dir
             environment = os.environ.copy()
+            if isolated_prefix is not None:
+                # No inherited host Python paths, monitor or instance bindings.
+                environment = {k: v for k, v in environment.items()
+                               if not k.startswith(("PYTHON", "PAH_", "CONDA", "LD_", "DYLD_",
+                                                    "ML_LAB_", "HSQA_DBN_", "PYPIQUE_", "CODE_ANALYZER_",
+                                                    "WORKBENCH_", "RDW_", "REFERENCE_MANAGER_"))
+                               and k not in {"VIRTUAL_ENV", "__PYVENV_LAUNCHER__"}}
             if env is not None:
                 environment.update(env)
+            if isolated_prefix is not None:
+                environment.update(VIRTUAL_ENV=isolated_prefix,
+                                   PATH=str(Path(argv[0]).parent) + os.pathsep + os.defpath,
+                                   PAH_LOCAL_ONLY="1", PIP_NO_INDEX="1", GIT_ALLOW_PROTOCOL="file")
+                environment.pop("PAH_JOB_MONITOR_DIR", None)
+                if monitor_dir is not None:
+                    environment["PAH_JOB_MONITOR_DIR"] = str(monitor_dir)
             # Reserved variables cannot be forged by an adapter-supplied env.
             environment.update({
                 "PAH_MODULE_ID": module,
@@ -243,6 +270,10 @@ class ModuleProcessLauncher:
                         "workspace_project_id": workspace_project_id,
                         "launch_session_id": launch_session_id,
                         "lifecycle": "spawned",
+                        **({"runtime_mode": "isolated", "interpreter": argv[0],
+                            "environment_prefix": isolated_prefix,
+                            "job_monitor_dir": str(monitor_dir) if monitor_dir else None}
+                           if isolated_prefix is not None else {}),
                     },
                 )
             except Exception:
@@ -256,8 +287,23 @@ class ModuleProcessLauncher:
                         proc.wait(timeout=3)
                 finally:
                     raise
-            self._owned[identity] = _OwnedProcess(module, proc, run_dir, port)
+            self._owned[identity] = _OwnedProcess(module, proc, run_dir, port, monitor_dir)
             return record
+
+    def instance_job_readers(self):
+        """Only directories allocated by this supervisor to its live children.
+
+        Never use paths supplied by a runtime registration or adapter.
+        """
+        from pah_jobs.exchange import WorkspaceJobReader
+        with self._lock:
+            registrations = self.runtime.module_instances()
+            return {identity: WorkspaceJobReader(owned.monitor_dir, owned.module_id)
+                    for identity, owned in self._owned.items()
+                    if identity in registrations and registrations[identity]["module_id"] == owned.module_id
+                    and owned.monitor_dir is not None and owned.process.poll() is None
+                    and owned.monitor_dir.is_dir() and not owned.monitor_dir.is_symlink()
+                    and owned.monitor_dir.resolve() == owned.runtime_dir.resolve() / "job_monitor"}
 
     def owns(self, module_instance_id: str) -> bool:
         """Whether this PAH process retains the live child process handle."""

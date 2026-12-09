@@ -2786,6 +2786,7 @@ def create_app(
 
     @app.get("/api/jobs/<owner>/<job_id>/output")
     def job_monitor_output(owner: str, job_id: str):
+        job_observer._safe(job_observer.attach_runtime_readers, runtime_registry, job_monitor)
         attach_workspace_job_sources()
         try:
             limit = int(request.args.get("limit", "100"))
