@@ -21,7 +21,7 @@ from .workspace_activity import instance_activity_for_workspace, session_activit
 from .workspace_launch import PROJECT_LAUNCH_MODULES, project_launch_context
 from .workspace_home import workspace_home_inventory, scoped_instance, local_instance_url
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
-from .component_versions import ComponentVersionError, ComponentVersionManager
+from .component_versions import ComponentVersionError, ComponentVersionManager, repository_request
 from .shared_infrastructure import shared_infrastructure_snapshot
 from .runtime_activation import verify_for_launch, staged_project_modules
 from .full_tools import FullToolManager
@@ -853,25 +853,18 @@ def create_app(
 
     @app.post("/api/components/fetch")
     def component_versions_fetch():
-        payload = request.get_json(silent=True) or {}
-        return jsonify({"ok": True, **component_versions.fetch(payload.get("keys"), allow_network=payload.get("allow_network") is True)})
+        payload = repository_request("fetch", request.get_json(silent=True))
+        return jsonify({"ok": True, **component_versions.fetch(payload["keys"], allow_network=payload["allow_network"])})
 
     @app.post("/api/components/update-plan")
     def component_versions_update_plan():
-        payload = request.get_json(silent=True) or {}
-        return jsonify({"ok": True, **component_versions.plan_update(payload.get("keys") or [])})
+        payload = repository_request("plan", request.get_json(silent=True))
+        return jsonify({"ok": True, **component_versions.plan_update(payload["keys"])})
 
     @app.post("/api/components/update")
     def component_versions_update():
-        payload = request.get_json(silent=True) or {}
-        return jsonify({
-            "ok": True,
-            **component_versions.update(
-                payload.get("keys") or [],
-                run_tests=payload.get("run_tests") is True,
-                plan_tokens=payload.get("plan_tokens"),
-            ),
-        })
+        payload = repository_request("apply", request.get_json(silent=True))
+        return jsonify({"ok": True, **component_versions.update(payload["keys"], plan_tokens=payload["plan_tokens"])})
 
     @app.post("/api/components/restore-pinned")
     def component_versions_restore_pinned():

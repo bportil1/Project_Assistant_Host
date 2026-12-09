@@ -308,9 +308,15 @@ For the actual user workflow after installation, see the [PAH User Manual](USER_
 
 ### Updating repositories from the PAH panel
 
-Open **Tools → Component Versions**. Each row offers **Locate source** for choosing the exact standalone source directory. **Locate PAH_Shared** configures the independent shared-UI checkout. The controls never clone a source repository or alter existing files merely by saving a path.
+Open **Tools → Environment → Sources, versions & compatibility → Component Versions & Sources**. The manager includes PAH Core, PAH_Shared and the six primary applications. **Locate source** chooses the exact standalone source directory for non-host components; the host source is fixed to this PAH checkout. The controls never clone a source repository or alter existing files merely by saving a path.
 
-**Run Compatibility Checks** remains a separate operation. REL-LC-05B replaces combined fetch/update/reinstall with an explicit repository CLI. Until the REL-LC-05C panel migration, the old update buttons cannot submit the required reviewed plan tokens. Use the CLI from PAH root:
+1. **Refresh Local** inspects cached refs without network access. Check each selected repository's blockers.
+2. Select specific repositories. **Refresh Selected Upstreams** is optional; by default it permits local remotes only. For a configured network remote, explicitly check **Authorize network for this refresh** before clicking. Offline policy overrides authorization, and consent resets after each operation or selection change.
+3. **Review Selected Updates** displays complete current/target commit IDs, paths and configured tracking refs. It never fetches or modifies a checkout. **Select Eligible Updates** selects only preliminary clean, behind-upstream candidates; the backend still performs target checks.
+4. Stop affected applications and review the exact commits, then choose **Apply reviewed fast-forwards**. Applying uses only cached commits, never installs packages, and never fetches. Cancel or close to discard the review. On failure or uncertain completion, refresh local status and obtain a new review; earlier repositories in a batch may already have changed.
+5. Reconcile and verify installation separately. Restart PAH after updating its own source or required shared infrastructure. **Run Compatibility Checks** is a separate, explicitly selected operation using the legacy host test interpreter (including PAH host tests). It does not establish independent environment readiness.
+
+The same three-step workflow remains available from PAH root via CLI:
 
 ```bash
 python -m pah.repository_updates plan pypique

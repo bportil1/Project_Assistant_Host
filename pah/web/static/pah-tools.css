@@ -662,3 +662,22 @@ button.result-row:hover,
   .component-versions-table td:nth-child(4) { display: none; }
   .component-versions-summary { width: 100%; margin-left: 0; }
 }
+
+/* Reviewed repository updates remain inside the existing Environment tool. */
+.component-versions-card {
+  grid-template-rows: auto auto auto minmax(100px, 1fr) auto auto auto;
+  min-height: min(520px, 85vh);
+}
+.component-versions-table td:last-child { white-space: normal; min-width: 170px; }
+.component-versions-review {
+  padding: 10px 12px;
+  max-height: 34vh;
+  overflow: auto;
+  border-top: 1px solid var(--pah-border, #bfd0d9);
+  background: var(--pah-surface-2, #f6f9fb);
+}
+.component-versions-review[hidden] { display: none; }
+.component-versions-review h4 { margin: 0 0 5px; }
+.component-versions-review p { margin: 4px 0 8px; font-size: 12px; }
+.component-review-plan { border-bottom: 1px solid var(--pah-border, #bfd0d9); padding: 6px 0; }
+.component-review-plan pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; margin: 4px 0; }

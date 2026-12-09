@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
+import os
 import threading
 from typing import Iterable, Sequence
 
@@ -337,15 +338,15 @@ def _test_targets(root: Path, components: Sequence[GitComponent]) -> list[tuple[
     python_by_key = {item.key: item for item in PYTHON_COMPONENTS}
     for component in components:
         python_component = python_by_key.get(component.key)
-        if python_component is None:
+        if python_component is None and component.key != "pah_shared":
             continue
         try:
-            repo = require_source(root, python_component.key)
+            repo = require_source(root, component.key)
         except SourceLocationError as exc:
             raise ComponentVersionError(str(exc)) from exc
         if any(existing.resolve() == repo.resolve() for _, existing in targets):
             continue
-        targets.append((python_component.label, repo))
+        targets.append((python_component.label if python_component else component.label, repo))
     return targets
 
 
@@ -380,12 +381,36 @@ def run_selected_compatibility_tests(root: Path, components: Sequence[GitCompone
     return {"ok": overall, "results": results, "checked_at": _utc_now()}
 
 
+def repository_request(operation: str, payload: object) -> dict:
+    """Validate the exact HTTP mutation/plan contract before invoking Git."""
+    required = {"plan": {"keys"}, "fetch": {"keys", "allow_network"},
+                "apply": {"keys", "plan_tokens"}}[operation]
+    if not isinstance(payload, dict) or set(payload) != required:
+        raise ComponentVersionError("Provide an explicit repository selection and only the fields for this operation.")
+    keys = payload["keys"]
+    if (not isinstance(keys, list) or not keys or any(not isinstance(k, str) or not k for k in keys)
+            or len(set(keys)) != len(keys)):
+        raise ComponentVersionError("Select distinct repository keys explicitly.")
+    if operation == "fetch" and type(payload["allow_network"]) is not bool:
+        raise ComponentVersionError("Network authorization must be an explicit boolean.")
+    if operation == "apply":
+        tokens = payload["plan_tokens"]
+        if (not isinstance(tokens, dict) or set(tokens) != set(keys) or
+                any(not isinstance(t, str) or len(t) != 64 or any(c not in "0123456789abcdef" for c in t) for t in tokens.values())):
+            raise ComponentVersionError("One valid reviewed plan token is required for each selected repository.")
+    return payload
+
+
 class ComponentVersionManager:
     """Stateful coordinator used by the PAH version/dependency panel."""
 
-    def __init__(self, root: str | Path, components: Sequence[GitComponent] = GIT_COMPONENTS):
+    def __init__(self, root: str | Path, components: Sequence[GitComponent] | None = None):
         self.root = Path(root).resolve()
-        self.components = tuple(components)
+        self.components = tuple(components) if components is not None else (
+            *GIT_COMPONENTS, *(GitComponent(key=c.key, label=c.label, path=c.legacy_path,
+                                          required=c.required_in_all_profiles)
+                               for c in (ECOSYSTEM.component("pah"), ECOSYSTEM.component("pah_shared")))
+        )
         self._by_key = {item.key: item for item in self.components}
         self._lock = threading.RLock()
         self._last_fetch_at: str | None = None
@@ -394,7 +419,7 @@ class ComponentVersionManager:
     def configure_source_only(self, key: str, path: str | None) -> dict:
         """Configure an explicit standalone source path without touching its contents."""
         with self._lock:
-            if key not in self._by_key and key != "pah_shared":
+            if key == "pah" or (key not in self._by_key and key != "pah_shared"):
                 raise ComponentVersionError(f"Unknown managed component {key!r}.")
             try:
                 configure_source(self.root, key, path)
@@ -415,7 +440,7 @@ class ComponentVersionManager:
 
     def _select(self, keys: Iterable[str] | None) -> tuple[GitComponent, ...]:
         if keys is None:
-            return tuple(resolved_git_component(self.root, item) for item in self.components)
+            return tuple(resolved_git_component(self.root, item) for item in self.components if item.key not in {"pah", "pah_shared"})
         normalized: list[GitComponent] = []
         seen: set[str] = set()
         for raw in keys:
@@ -452,6 +477,7 @@ class ComponentVersionManager:
                     "counts": counts,
                 },
                 "last_fetch_at": self._last_fetch_at,
+                "network_refresh_permitted": not any(os.environ.get(k, "").lower() in {"1", "true", "yes", "on"} for k in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")),
                 "compatibility": dict(self._compatibility),
             }
 
@@ -506,6 +532,8 @@ class ComponentVersionManager:
                 for key in selected:
                     if plan_update(self.root, key)["plan_token"] != plan_tokens[key]:
                         raise RepositoryUpdateError(f"{key}: reviewed plan is stale.")
+                # A partial batch may change sources before a later failure.
+                self._compatibility = {"status": "unknown", "checked_at": None, "results": []}
                 for key in selected:
                     results.append(apply_update(self.root, key, plan_token=plan_tokens[key]))
             except (RepositoryUpdateError, RepositoryInspectionError, OSError, ValueError) as exc:

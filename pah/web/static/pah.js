@@ -52,7 +52,7 @@
     mlLab: {available: false, running: false, url: null, message: null, artifacts: []},
     git: {git_available: false, workspace: null, is_repository: false, repository_root: null, branch: null, detached: false, head: null, changes: [], staged_count: 0, unstaged_count: 0, untracked_count: 0, submodules: [], remotes: [], tracking: null, connectivity_mode: 'local_only', local_only: true, remote_enabled: false},
     overleaf: {lastImport: null, sync: null},
-    componentVersions: {snapshot: null, busy: false},
+    componentVersions: {snapshot: null, busy: false, review: null, stale: true},
     fullTools: {
       analysis: {available: false, url: null, error: null},
       documents: {available: false, url: null, error: null},
@@ -3808,35 +3808,75 @@
     holder.classList.toggle('success', kind === 'success');
   }
 
+  function componentVersionSelection() {
+    const keys = selectedComponentVersionKeys();
+    return keys.map(key => (state.componentVersions.snapshot?.components || []).find(item => item.key === key)).filter(Boolean);
+  }
+
+  function updateComponentVersionControls() {
+    const {busy, stale, review, snapshot} = state.componentVersions;
+    const locked = busy || Boolean(review);
+    const items = componentVersionSelection();
+    const eligible = !stale && items.length > 0 && items.every(item => item.local_update_candidate === true);
+    const disabled = {
+      componentVersionsRefresh: locked,
+      componentVersionsFetch: locked || !eligible,
+      componentVersionsAllowNetwork: locked || stale || snapshot?.network_refresh_permitted !== true,
+      componentVersionsSelectAll: locked || stale,
+      componentVersionsClear: locked,
+      componentVersionsUpdateSelected: locked || !eligible || !items.some(item => item.behind > 0),
+      componentVersionsSharedSource: locked,
+      componentVersionsTest: locked || stale || !items.length || !items.every(item => item.source_available),
+      componentVersionsApply: busy || stale || !review,
+      componentVersionsCancelReview: busy,
+      componentVersionsClose: busy,
+    };
+    for (const [id, value] of Object.entries(disabled)) {
+      const element = $(id);
+      if (!element) continue;
+      element.disabled = Boolean(value);
+      element.classList.toggle('busy', Boolean(busy));
+    }
+    if (disabled.componentVersionsAllowNetwork && $('componentVersionsAllowNetwork')) $('componentVersionsAllowNetwork').checked = false;
+    for (const input of document.querySelectorAll('#componentVersionsRows input[data-component-key]')) {
+      const item = snapshot?.components?.find(row => row.key === input.dataset.componentKey);
+      input.disabled = locked || stale || !item?.source_available;
+    }
+    for (const button of document.querySelectorAll('#componentVersionsRows .component-source-locate')) button.disabled = locked;
+    for (const button of document.querySelectorAll('#componentVersionsDialog [data-env-return]')) button.disabled = busy;
+  }
+
   function setComponentVersionsBusy(busy) {
     state.componentVersions.busy = Boolean(busy);
-    const ids = [
-      'componentVersionsRefresh', 'componentVersionsFetch', 'componentVersionsSelectAll',
-      'componentVersionsClear', 'componentVersionsUpdateSelected', 'componentVersionsUpdateAll',
-      'componentVersionsTest', 'componentVersionsSharedSource',
-    ];
-    for (const id of ids) {
-      const button = $(id);
-      if (!button) continue;
-      button.disabled = Boolean(busy);
-      button.classList.toggle('busy', Boolean(busy));
-    }
+    updateComponentVersionControls();
+  }
+
+  function clearComponentUpdateReview() {
+    state.componentVersions.review = null;
+    $('componentVersionsReview').hidden = true;
+    $('componentVersionsReviewPlans').replaceChildren();
+    updateComponentVersionControls();
   }
 
   function componentVersionDetail(item) {
     const details = [];
     if (item.dirty) details.push(`${(item.changes || []).length} working-tree change${(item.changes || []).length === 1 ? '' : 's'}`);
-    if (Number(item.behind || 0) > 0) details.push(`${item.behind} behind remote`);
-    if (Number(item.ahead || 0) > 0) details.push(`${item.ahead} ahead of remote`);
-    if (item.source_available && !item.git_available) details.push('installable source; Git update unavailable');
+    if (Number(item.behind || 0) > 0) details.push(`${item.behind} behind cached upstream`);
+    if (Number(item.ahead || 0) > 0) details.push(`${item.ahead} ahead of cached upstream`);
+    if (item.source_available && !item.git_available) details.push('Git update unavailable for source-only repositories; installation and compatibility checks are separate');
     if (!item.source_available) details.push('set its standalone source directory to enable inspection');
     if (item.detached) details.push('detached');
     else if (item.branch) details.push(item.branch);
+    if (item.upstream_ref) details.push(`Tracking: ${item.upstream_ref}`);
+    if (item.update_blockers?.length) details.push(`Blocked: ${item.update_blockers.join(', ').replaceAll('_', ' ')}`);
+    if (item.diagnostic) details.push(item.diagnostic);
     return details.join(' · ');
   }
 
   function renderComponentVersions(snapshot, {preserveSelection = true} = {}) {
     state.componentVersions.snapshot = snapshot || null;
+    state.componentVersions.stale = !snapshot;
+    $('componentVersionsAllowNetwork').checked = false;
     const previous = preserveSelection ? new Set(selectedComponentVersionKeys()) : new Set();
     const rows = $('componentVersionsRows');
     if (!rows) return;
@@ -3846,9 +3886,9 @@
     const actionable = Number(snapshot?.summary?.actionable || 0);
     const menuStatus = $('toolsComponentVersionsStatus');
     if (menuStatus) {
-      if (!snapshot?.git_available) menuStatus.textContent = 'Unavailable';
+      if (!items.some(item => item.git_available)) menuStatus.textContent = 'No Git sources';
       else if (actionable) menuStatus.textContent = `${actionable} attention`;
-      else menuStatus.textContent = 'Current';
+      else menuStatus.textContent = 'Local status';
     }
 
     const compatibility = snapshot?.compatibility || {};
@@ -3860,7 +3900,7 @@
     }
     if ($('componentVersionsFreshness')) {
       $('componentVersionsFreshness').textContent = snapshot?.last_fetch_at
-        ? `Remote status fetched ${new Date(snapshot.last_fetch_at).toLocaleString()}`
+        ? `Last successful selected refresh: ${new Date(snapshot.last_fetch_at).toLocaleString()} · other refs may be cached`
         : 'Local status · remote refs may be cached';
     }
 
@@ -3871,8 +3911,12 @@
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.dataset.componentKey = item.key;
-      checkbox.checked = previous.has(item.key) || (!preserveSelection && ['update_available', 'pinned_mismatch'].includes(item.status));
-      checkbox.disabled = !item.source_available && !item.ok;
+      checkbox.checked = previous.has(item.key) && item.source_available;
+      checkbox.disabled = !item.source_available;
+      checkbox.addEventListener('change', () => {
+        $('componentVersionsAllowNetwork').checked = false;
+        updateComponentVersionControls();
+      });
       checkbox.setAttribute('aria-label', `Select ${item.label}`);
       selectCell.appendChild(checkbox);
       row.appendChild(selectCell);
@@ -3893,7 +3937,7 @@
       locate.title = `Set the absolute standalone source directory for ${item.label}`;
       locate.disabled = Boolean(state.componentVersions.busy);
       locate.addEventListener('click', () => configureComponentSource(item.key, item.resolved_path).catch(error => componentVersionResult(error.message, 'error')));
-      name.appendChild(locate);
+      if (item.key !== 'pah') name.appendChild(locate);
       nameCell.appendChild(name);
       row.appendChild(nameCell);
 
@@ -3921,10 +3965,11 @@
       row.appendChild(statusCell);
       rows.appendChild(row);
     }
+    updateComponentVersionControls();
   }
 
   async function configureComponentSource(key, currentPath = '') {
-    if (state.componentVersions.busy) return;
+    if (state.componentVersions.busy || state.componentVersions.review) return;
     const raw = window.prompt(`Absolute source path for ${key} (empty to reset to sibling default):`, currentPath || '');
     if (raw === null) return;
     setComponentVersionsBusy(true);
@@ -3935,7 +3980,8 @@
       renderComponentVersions(data);
       componentVersionResult(`Source location saved for ${key}. Rerun ./scripts/setup.sh to install or reconcile local packages. No repositories were updated.`, 'success');
     } catch (error) {
-      componentVersionResult(error.message, 'error');
+      state.componentVersions.stale = true;
+      componentVersionResult(`${error.message} Refresh Local to check the saved source.`, 'error');
       toast(error.message, true);
       throw error;
     } finally {
@@ -3949,18 +3995,30 @@
     return data;
   }
 
-  async function openComponentVersionsDialog() {
-    closeServiceMenus();
-    const dialog = $('componentVersionsDialog');
-    if (!dialog) return;
-    dialog.showModal();
+  async function reloadComponentVersionStatus({preserveSelection = true} = {}) {
+    if (state.componentVersions.busy || state.componentVersions.review) return;
+    setComponentVersionsBusy(true);
+    state.componentVersions.stale = true;
     componentVersionResult('Refreshing local component state…');
     try {
-      await refreshComponentVersions({preserveSelection: false});
-      componentVersionResult('Standalone repositories manage their own commits. Local refresh uses cached Git refs; Fetch and Update explicitly contact the configured remotes. No parent gitlinks are recorded.');
+      await refreshComponentVersions({preserveSelection});
+      componentVersionResult('Local status uses cached upstream refs. Select repositories to refresh, review or test. No network was contacted.');
     } catch (error) {
-      componentVersionResult(error.message, 'error');
+      componentVersionResult(`Local status unavailable: ${error.message}`, 'error');
+    } finally {
+      setComponentVersionsBusy(false);
     }
+  }
+
+  async function openComponentVersionsDialog() {
+    if (state.componentVersions.busy) return;
+    closeServiceMenus();
+    const dialog = $('componentVersionsDialog');
+    if (!dialog || dialog.open) return;
+    clearComponentUpdateReview();
+    $('componentVersionsAllowNetwork').checked = false;
+    dialog.showModal();
+    await reloadComponentVersionStatus({preserveSelection: false});
   }
 
   function describeCompatibility(report) {
@@ -3972,51 +4030,91 @@
     return lines.join('\n');
   }
 
-  async function componentVersionAction(endpoint, payload, {successMessage = 'Component action complete.'} = {}) {
+  async function componentVersionAction(endpoint, payload, describe) {
+    if (state.componentVersions.busy || state.componentVersions.stale) return;
     setComponentVersionsBusy(true);
     componentVersionResult('Working…');
     try {
-      const data = await api(endpoint, {method: 'POST', body: JSON.stringify(payload || {})});
+      const data = await api(endpoint, {method: 'POST', body: JSON.stringify(payload)});
       renderComponentVersions(data);
-      const parts = [successMessage];
-      if (data.compatibility_run) parts.push(describeCompatibility(data.compatibility_run));
-      componentVersionResult(parts.filter(Boolean).join('\n\n'), data.compatibility_run?.ok === false ? 'error' : 'success');
+      componentVersionResult(describe(data), data.compatibility_run?.ok === false ? 'error' : 'success');
       return data;
     } catch (error) {
-      componentVersionResult(error.message, 'error');
-      toast(error.message, true);
-      throw error;
+      // A failed response can follow partial repository changes. Never retry a
+      // mutation automatically, and require a fresh local observation first.
+      state.componentVersions.stale = true;
+      componentVersionResult(`${error.message}\nOutcome may be partial. Refresh Local before another action.`, 'error');
     } finally {
       setComponentVersionsBusy(false);
     }
   }
 
   async function fetchComponentRemoteStatus() {
-    const selected = selectedComponentVersionKeys();
-    await componentVersionAction('/api/components/fetch', {keys: selected.length ? selected : null}, {
-      successMessage: 'Remote status refreshed. No component checkout was changed.',
-    });
+    if ($('componentVersionsFetch').disabled) return;
+    const keys = selectedComponentVersionKeys();
+    const allow_network = $('componentVersionsAllowNetwork').checked === true;
+    $('componentVersionsAllowNetwork').checked = false;
+    await componentVersionAction('/api/components/fetch', {keys, allow_network}, data =>
+      `Refreshed ${(data.fetched || []).map(row => row.key).join(', ')}. No checked-out branch was advanced. Review cached commits separately.`);
   }
 
-  async function updateSelectedComponents(all = false) {
-    const snapshot = state.componentVersions.snapshot;
-    const keys = all ? (snapshot?.components || []).filter(item => item.git_available).map(item => item.key) : selectedComponentVersionKeys();
-    if (!keys.length) throw new Error('No standalone Git checkouts are available to update. Use Locate source first.');
-    const missingGit = keys.filter(key => !(snapshot?.components || []).some(item => item.key === key && item.git_available));
-    if (missingGit.length) throw new Error(`Git update unavailable for source-only repositories: ${missingGit.join(', ')}. Import or initialize an independent Git checkout first.`);
-    const label = all ? 'all managed components' : `${keys.length} selected component${keys.length === 1 ? '' : 's'}`;
-    if (!window.confirm(`Fast-forward ${label} in their standalone repositories? Every selected working tree must be clean. PAH will not modify embedded modules or create parent Git pins.`)) return;
-    await componentVersionAction('/api/components/update', {
-      keys,
-      run_tests: Boolean($('componentVersionsRunTests')?.checked),
-    }, {successMessage: `Updated ${label}. The standalone repositories retain their own Git history; no parent pin is recorded.`});
+  async function reviewSelectedComponents() {
+    if ($('componentVersionsUpdateSelected').disabled) return;
+    const keys = selectedComponentVersionKeys();
+    setComponentVersionsBusy(true);
+    componentVersionResult('Preparing read-only update plans…');
+    try {
+      const data = await api('/api/components/update-plan', {method: 'POST', body: JSON.stringify({keys})});
+      const plans = data.plans;
+      const sha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+      if (!Array.isArray(plans) || plans.length !== keys.length || plans.some((plan, i) =>
+        plan.key !== keys[i] || plan.schema !== 'pah-repository-update-plan@1' ||
+        !sha.test(plan.old) || !sha.test(plan.target) || !/^[0-9a-f]{64}$/.test(plan.plan_token) ||
+        plan.remote_contacted !== false || plan.execution_authorized !== false || plan.package_installation !== false)) {
+        throw new Error('Invalid or mismatched update plan response.');
+      }
+      const holder = $('componentVersionsReviewPlans');
+      holder.replaceChildren();
+      for (const plan of plans) {
+        const entry = document.createElement('div');
+        entry.className = 'component-review-plan';
+        const label = document.createElement('strong');
+        label.textContent = `${plan.key} · ${plan.branch}`;
+        const details = document.createElement('pre');
+        details.textContent = `${plan.path}\nTracking: ${plan.upstream_ref}\nCurrent: ${plan.old}\nTarget:  ${plan.target}\n${plan.old === plan.target ? 'No change' : `${plan.behind} commit(s) behind cached upstream`}`;
+        entry.append(label, details);
+        holder.appendChild(entry);
+      }
+      state.componentVersions.review = plans;
+      $('componentVersionsReview').hidden = false;
+      $('componentVersionsReviewTitle').focus();
+      componentVersionResult('Review full commit IDs. Applying these plans is local-only and does not reinstall packages or run tests.');
+    } catch (error) {
+      clearComponentUpdateReview();
+      state.componentVersions.stale = true;
+      componentVersionResult(`${error.message} Refresh Local before reviewing again.`, 'error');
+    } finally {
+      setComponentVersionsBusy(false);
+    }
+  }
+
+  async function applyReviewedComponents() {
+    if ($('componentVersionsApply').disabled) return;
+    const plans = state.componentVersions.review;
+    const keys = plans.map(plan => plan.key);
+    const plan_tokens = Object.fromEntries(plans.map(plan => [plan.key, plan.plan_token]));
+    clearComponentUpdateReview(); // one use only, including failure
+    await componentVersionAction('/api/components/update', {keys, plan_tokens}, data => {
+      const updates = data.updated?.components || [];
+      const lines = updates.map(item => `${item.key}: ${item.old} → ${item.new}${item.changed ? '' : ' (no change)'}`);
+      return [...lines, 'Source update complete. Reconcile and verify installed packages separately before launching; restart PAH after host/shared changes.'].join('\n');
+    });
   }
 
   async function testSelectedComponents() {
+    if ($('componentVersionsTest').disabled) return;
     const keys = selectedComponentVersionKeys();
-    await componentVersionAction('/api/components/test', {keys: keys.length ? keys : null}, {
-      successMessage: keys.length ? 'Compatibility checks completed for the selected modules plus PAH.' : 'Compatibility checks completed for all managed modules plus PAH.',
-    });
+    await componentVersionAction('/api/components/test', {keys}, data => describeCompatibility(data.compatibility_run));
   }
 
   // Terminal / environment / execution
@@ -6038,17 +6136,30 @@
   };
   $('toolsComponentVersions').onclick = () => openComponentVersionsDialog();
   $('componentVersionsClose').onclick = () => $('componentVersionsDialog')?.close();
-  $('componentVersionsRefresh').onclick = () => {
-    setComponentVersionsBusy(true);
-    refreshComponentVersions().then(() => componentVersionResult('Local component status refreshed.', 'success')).catch(error => componentVersionResult(error.message, 'error')).finally(() => setComponentVersionsBusy(false));
+  $('componentVersionsDialog').addEventListener('cancel', event => {
+    if (state.componentVersions.busy) event.preventDefault();
+  });
+  $('componentVersionsDialog').addEventListener('close', clearComponentUpdateReview);
+  $('componentVersionsRefresh').onclick = () => reloadComponentVersionStatus();
+  $('componentVersionsFetch').onclick = fetchComponentRemoteStatus;
+  $('componentVersionsSelectAll').onclick = () => {
+    $('componentVersionsAllowNetwork').checked = false;
+    for (const input of document.querySelectorAll('#componentVersionsRows input[data-component-key]')) {
+      const item = state.componentVersions.snapshot?.components?.find(row => row.key === input.dataset.componentKey);
+      input.checked = !input.disabled && item?.local_update_candidate === true && item.behind > 0;
+    }
+    updateComponentVersionControls();
   };
-  $('componentVersionsFetch').onclick = () => fetchComponentRemoteStatus().catch(() => {});
-  $('componentVersionsSelectAll').onclick = () => document.querySelectorAll('#componentVersionsRows input[data-component-key]:not(:disabled)').forEach(input => { input.checked = true; });
-  $('componentVersionsClear').onclick = () => document.querySelectorAll('#componentVersionsRows input[data-component-key]').forEach(input => { input.checked = false; });
+  $('componentVersionsClear').onclick = () => {
+    $('componentVersionsAllowNetwork').checked = false;
+    document.querySelectorAll('#componentVersionsRows input[data-component-key]').forEach(input => { input.checked = false; });
+    updateComponentVersionControls();
+  };
   $('componentVersionsSharedSource').onclick = () => configureComponentSource('pah_shared').catch(() => {});
-  $('componentVersionsUpdateSelected').onclick = () => updateSelectedComponents(false).catch(error => { if (!state.componentVersions.busy) toast(error.message, true); });
-  $('componentVersionsUpdateAll').onclick = () => updateSelectedComponents(true).catch(error => { if (!state.componentVersions.busy) toast(error.message, true); });
-  $('componentVersionsTest').onclick = () => testSelectedComponents().catch(() => {});
+  $('componentVersionsUpdateSelected').onclick = reviewSelectedComponents;
+  $('componentVersionsApply').onclick = applyReviewedComponents;
+  $('componentVersionsCancelReview').onclick = clearComponentUpdateReview;
+  $('componentVersionsTest').onclick = testSelectedComponents;
   $('toolsTerminalWindow').onclick = () => {
     closeServiceMenus();
     detachSurface('terminal').catch(error => toast(error.message, true));

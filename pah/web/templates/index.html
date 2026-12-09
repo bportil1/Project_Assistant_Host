@@ -609,7 +609,7 @@
       <section id="pahEnvSourcesPanel" role="tabpanel" aria-labelledby="pahEnvSourcesTab" data-env-panel="sources" hidden>
         <h3>Sources, versions &amp; compatibility</h3>
         <p class="pah-environment-scope">Scope: this PAH installation and its standalone source registry.</p>
-        <p class="small-muted">A source checkout revision is not proof of the installed package version or runtime compatibility. Open the existing component manager for local inspection, source locations and explicit compatibility checks.</p>
+        <p class="small-muted">A source checkout revision is not proof of the installed package version or runtime compatibility. Open the existing component manager for local inspection, reviewed repository updates and explicit compatibility checks.</p>
         <div class="pah-environment-actions">
           <button id="toolsComponentVersions" type="button"><span>Component Versions &amp; Sources…</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
         </div>
@@ -880,7 +880,7 @@ python -m pah.source_locations import-portable sources.json --base ~/cluster --a
   <div class="component-versions-card">
     <div class="dialog-heading">
       <div>
-        <h3>Component Versions &amp; Dependencies</h3>
+        <h3>Component Sources &amp; Repository Updates</h3>
         <span id="componentVersionsFreshness" class="small-muted">Local status only</span>
       </div>
       <button type="button" class="pah-environment-return" data-env-return="sources">Back to Environment</button>
@@ -889,8 +889,9 @@ python -m pah.source_locations import-portable sources.json --base ~/cluster --a
 
     <div class="component-versions-toolbar">
       <button id="componentVersionsRefresh" type="button">Refresh Local</button>
-      <button id="componentVersionsFetch" type="button">Fetch Remote Status</button>
-      <button id="componentVersionsSelectAll" type="button">Select All</button>
+      <button id="componentVersionsFetch" type="button">Refresh Selected Upstreams</button>
+      <label class="component-test-toggle"><input id="componentVersionsAllowNetwork" type="checkbox"> Authorize network for this refresh</label>
+      <button id="componentVersionsSelectAll" type="button">Select Eligible Updates</button>
       <button id="componentVersionsClear" type="button">Clear</button>
       <button id="componentVersionsSharedSource" type="button">Locate PAH_Shared</button>
       <span id="componentVersionsSummary" class="component-versions-summary">Checking…</span>
@@ -904,7 +905,7 @@ python -m pah.source_locations import-portable sources.json --base ~/cluster --a
             <th class="component-select-col"></th>
             <th>Component</th>
             <th>Checked out</th>
-            <th>Remote</th>
+            <th>Cached upstream</th>
             <th>Status</th>
           </tr>
         </thead>
@@ -913,16 +914,24 @@ python -m pah.source_locations import-portable sources.json --base ~/cluster --a
     </div>
 
     <div class="component-versions-actions">
-      <label class="component-test-toggle"><input id="componentVersionsRunTests" type="checkbox" checked> Run compatibility checks after update</label>
+      <span class="small-muted">Source updates do not install packages. Reconcile installations separately.</span>
       <div class="dialog-actions compact">
-        <button id="componentVersionsUpdateSelected" type="button">Update Selected</button>
-        <button id="componentVersionsUpdateAll" type="button">Update All Repositories</button>
+        <button id="componentVersionsUpdateSelected" type="button">Review Selected Updates</button>
         <button id="componentVersionsTest" type="button">Run Compatibility Checks</button>
       </div>
     </div>
 
+    <section id="componentVersionsReview" class="component-versions-review" hidden aria-labelledby="componentVersionsReviewTitle">
+      <h4 id="componentVersionsReviewTitle" tabindex="-1">Review exact cached commits</h4>
+      <p>Stop affected applications before applying. Updating PAH Core or PAH_Shared requires restarting PAH after installation reconciliation. Batch updates are not transactional; a later failure does not undo earlier updates.</p>
+      <div id="componentVersionsReviewPlans"></div>
+      <div class="dialog-actions compact">
+        <button id="componentVersionsCancelReview" type="button">Cancel review</button>
+        <button id="componentVersionsApply" type="button">Apply reviewed fast-forwards</button>
+      </div>
+    </section>
     <div id="componentVersionsResult" class="component-versions-result" aria-live="polite">
-      Standalone repositories manage their own commits. Local refresh reads cached Git references; Fetch and Update are explicit remote actions. PAH never records parent gitlinks or commits module revisions.
+      Standalone repositories manage their own commits. Local inspection and reviewed fast-forward use cached Git references. Only an explicitly authorized upstream refresh may contact a remote.
     </div>
   </div>
 </dialog>
