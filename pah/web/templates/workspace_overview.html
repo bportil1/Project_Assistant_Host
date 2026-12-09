@@ -11,10 +11,46 @@
     <a href="/launcher" id="workspaceBackToLauncher">All Workspaces</a>
     <span>PAH · Host {{ host_id }}</span>
   </header>
-  <main>
+  <main id="workspaceHome" data-workspace-id="{{ workspace.id }}" data-host-id="{{ host_id }}">
     <p class="eyebrow">Workspace · {{ workspace.id }}</p>
     <h1>{{ workspace.name }}</h1>
     <p class="subheading">This workspace has its own address and project list. Viewing it does not change another workspace's active application target.</p>
+    <section class="panel workspace-applications" aria-labelledby="workspaceApplicationsTitle">
+      <div class="workspace-section-heading"><h2 id="workspaceApplicationsTitle">Applications</h2><span class="workspace-count">{{ home.applications|length }} installed and enabled</span></div>
+      {% if home.missing or home.legacy_shared or home.unavailable_projects or home.unavailable_resources %}
+      <div class="workspace-warning" role="status">
+        <strong>Workspace needs attention</strong>
+        {% if home.missing %}<p>Enabled but not installed: {{ home.missing|map(attribute='display_name')|join(', ') }}</p>{% endif %}
+        {% if home.legacy_shared %}<p>Legacy PAH_Shared selection ignored; required infrastructure is managed under Tools → Environment.</p>{% endif %}
+        {% if home.unavailable_projects %}<p>Unavailable projects: {{ home.unavailable_projects|map(attribute='name')|join(', ') }}</p>{% endif %}
+        {% if home.unavailable_resources %}<p>Unavailable resources: {{ home.unavailable_resources|join(', ') }}</p>{% endif %}
+      </div>
+      {% endif %}
+      <div class="workspace-app-grid">
+        {% for module in home.applications %}
+        <article class="workspace-app-card" data-module-id="{{ module.module_id }}">
+          <p class="eyebrow">{{ module.category_label }}</p>
+          <h3>{{ module.display_name }}</h3>
+          {% if module.version %}<p class="note">Version {{ module.version }}</p>{% endif %}
+          {% if module.description %}<p>{{ module.description }}</p>{% endif %}
+          {% if not module.adapter_registered %}<p class="workspace-warning" role="status">No runtime adapter registered. Inspect host diagnostics.</p>{% else %}<p class="note">Runtime adapter registered · readiness not verified for a selected project.</p>{% endif %}
+          {% if module.instances %}
+          <ul class="workspace-app-instances">
+            {% for instance in module.instances %}
+            <li><span class="mono">{{ instance.id }}</span> · {{ instance.lifecycle }}
+              {% if instance.project_path %}<span class="path">Recorded project context: {{ instance.project_path }}</span>{% endif %}
+              {% if instance.openable %}<a href="{{ url_for('workspace_open_registered_instance', workspace_id=workspace.id, instance_id=instance.id) }}" target="_blank" rel="noopener">Open existing instance</a>{% else %}<span class="note">No managed local browser target</span>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}<p class="note">No registered instances in this workspace and host.</p>{% endif %}
+          {% if module.capabilities %}<details><summary>Capabilities</summary><ul>{% for capability in module.capabilities %}<li>{{ capability }}</li>{% endfor %}</ul></details>{% endif %}
+        </article>
+        {% else %}<p>No installed applications enabled for this workspace.</p>{% endfor %}
+      </div>
+      <p class="note">Catalog and instance registration snapshot at page load, not a health or process-liveness check. For new launches and detailed readiness, open host tools and explicitly select the intended context there. This page does not change that selection.</p>
+      <a href="/host" target="_blank" rel="noopener">Open PAH Host Tools (host-wide context)</a>
+    </section>
     <section class="panel workspace-session" id="workspaceSessionPanel" data-workspace-id="{{ workspace.id }}" data-host-id="{{ host_id }}">
       <div class="workspace-session-heading">
         <div>
@@ -38,14 +74,15 @@
         </div>
       </form>
     </dialog>
-    <details class="panel" id="workspaceSessionHistoryPanel" data-workspace-id="{{ workspace.id }}">
+    <details class="panel" id="workspaceSessionHistoryPanel" data-disclosure="history" data-workspace-id="{{ workspace.id }}">
       <summary>Previous workspace sessions · history</summary>
       <div class="workspace-panel-actions"><button type="button" id="workspaceSessionHistoryRefresh">Refresh history</button></div>
       <div id="workspaceSessionHistory" role="status" aria-live="polite">Open to inspect saved session summaries.</div>
       <p class="note">Unclosed records remain unconfirmed after a tab or host interruption; they are not treated as successful or failed jobs.</p>
     </details>
-    <section class="panel" aria-labelledby="projects-title">
-      <h2 id="projects-title">Projects</h2>
+    <details class="panel" id="workspaceProjectsPanel" data-disclosure="projects">
+      <summary id="projects-title">Projects <span class="workspace-count" id="workspaceProjectCount">{{ workspace.projects|length }} associated</span></summary>
+      <div id="workspaceProjectList">
       {% if workspace.projects %}
         {% for project in workspace.projects %}
           <article class="project">
@@ -55,9 +92,10 @@
           </article>
         {% endfor %}
       {% else %}
-        <p>No first-class projects associated yet. Use the registered-root project API to add one; legacy repository resources are preserved independently.</p>
+        <p>No first-class projects associated yet. Associate a registered directory below; legacy resources are preserved independently.</p>
       {% endif %}
-      <details class="project-form">
+      </div>
+      <details class="project-form" data-disclosure="project-form">
         <summary>Associate another project</summary>
         <form id="addProjectForm" data-workspace-id="{{ workspace.id }}">
           <label>Project name <input name="name" required maxlength="120" placeholder="Research project"></label>
@@ -68,35 +106,32 @@
           <p id="projectFormError" role="alert"></p>
         </form>
       </details>
-    </section>
-    <details class="panel">
-      <summary>Applications enabled for this workspace</summary>
-      <ul>
-        {% for module in application_modules %}<li>{{ module }}</li>{% else %}<li>No applications enabled</li>{% endfor %}
-      </ul>
     </details>
-    <details class="panel" id="workspaceInstancesPanel" data-workspace-id="{{ workspace.id }}">
-      <summary>Other registered instance activity · workspace and host (not session-scoped)</summary>
+    <details class="panel" id="workspaceInstancesPanel" data-disclosure="instances" data-workspace-id="{{ workspace.id }}">
+      <summary>Other registered instance activity · workspace and host (not session-scoped) <span class="workspace-count" id="workspaceInstanceCount">{{ home.instance_count }} registered</span></summary>
       <div class="workspace-panel-actions">
         <button id="workspaceActivityRefresh" type="button">Refresh activity</button>
       </div>
       <div id="workspaceInstances" role="status" aria-live="polite">Open to inspect registered application instances and their explicitly associated jobs.</div>
       <p class="note">These records are not proven members of the current interactive session. Only registered instances belonging to this workspace and host appear here. Active states are producer reports, not guaranteed process liveness or current browser-session membership. Completed and unresolved records are collapsed separately. Unscoped jobs remain in the host-wide monitor. An instance's project path is not a first-class project assignment.</p>
     </details>
-    <details class="panel" id="workspaceArtifactsPanel" data-workspace-id="{{ workspace.id }}">
-      <summary>Published artifacts · this workspace and PAH host</summary>
+    <details class="panel" id="workspaceArtifactsPanel" data-disclosure="artifacts" data-workspace-id="{{ workspace.id }}">
+      <summary>Published artifacts · this workspace and PAH host <span class="workspace-count" id="workspaceArtifactCount">{{ artifact_count }} published</span></summary>
+      <div class="workspace-panel-actions"><button id="workspaceArtifactsRefresh" type="button">Refresh artifacts</button></div>
       <div id="workspaceArtifacts" role="status" aria-live="polite">Open to inspect explicitly published artifacts.</div>
-      <p class="note">Only artifacts with recorded publication ownership appear here. Legacy or unassigned evidence is not inferred from matching source paths. This list does not transfer or open artifact files.</p>
+      <p class="note">Only artifacts with recorded publication ownership appear here. Legacy or unassigned evidence is not inferred from matching source paths. This list does not transfer or open artifact files. Compatibility must be verified using the existing producer/consumer handoff workflow in Host Tools; no compatible destination is inferred here.</p>
     </details>
-    <details class="panel">
-      <summary>Legacy resource bindings</summary>
+    {% if workspace.resources %}
+    <details class="panel" id="workspaceLegacyPanel" data-disclosure="resources">
+      <summary>Legacy resource bindings <span class="workspace-count">{{ workspace.resources|length }} mapped</span></summary>
       <dl>
         {% for role, resource in workspace.resources.items() %}
           <dt>{{ role }}</dt><dd>{{ resource.path or 'Not mapped' }}</dd>
         {% else %}<dd>None</dd>{% endfor %}
       </dl>
     </details>
-    <p class="note">This is the initial workspace overview. Instance launch, artifact transfers, and safe restoration remain in their existing workflows pending later UI sprints.</p>
+    {% endif %}
+    <p class="note">Workspace Home is a scoped navigation and observation surface. New instance launch and verified artifact transfer remain in existing owner workflows.</p>
   </main>
   <script src="{{ url_for('static', filename='pah-workspace-overview.js') }}"></script>
 </body>

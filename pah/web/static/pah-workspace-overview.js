@@ -1,5 +1,22 @@
 (() => {
   'use strict';
+  const home = document.getElementById('workspaceHome');
+  // Per-tab, per-workspace, per-host presentation preferences only. Storage
+  // failures (private browsing, file fixtures) leave native disclosure usable.
+  const disclosureKey = home && JSON.stringify(['pah.workspace.home.v1', home.dataset.hostId, home.dataset.workspaceId]);
+  function restoreDisclosure() {
+    if (!home || !disclosureKey) return;
+    const sections = [...home.querySelectorAll('details[data-disclosure]')];
+    let saved = {};
+    try { saved = JSON.parse(sessionStorage.getItem(disclosureKey) || '{}') || {}; } catch (_) { /* optional */ }
+    for (const section of sections) {
+      if (typeof saved[section.dataset.disclosure] === 'boolean') section.open = saved[section.dataset.disclosure];
+      section.addEventListener('toggle', () => {
+        const state = Object.fromEntries(sections.map(item => [item.dataset.disclosure, item.open]));
+        try { sessionStorage.setItem(disclosureKey, JSON.stringify(state)); } catch (_) { /* optional */ }
+      });
+    }
+  }
   const form = document.getElementById('addProjectForm');
   if (!form) return;
   const roots = form.elements.namedItem('root_id');
@@ -18,9 +35,15 @@
       }
     } catch (error) { status.textContent = error.message; }
   }
+  let projectBusy = false;
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (projectBusy) return;
+    projectBusy = true;
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
     status.textContent = '';
+    status.dataset.result = 'pending';
     const values = new FormData(form);
     const payload = {
       name: String(values.get('name') || ''), root_id: String(values.get('root_id') || ''),
@@ -33,8 +56,27 @@
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.ok === false) throw new Error(data.error || `Request failed (${response.status})`);
-      window.location.reload();
-    } catch (error) { status.textContent = error.message; }
+      if (data.workspace?.id !== form.dataset.workspaceId || !Array.isArray(data.workspace.projects)) {
+        throw new Error('Project response could not be confirmed. Review the workspace before retrying.');
+      }
+      const list = document.getElementById('workspaceProjectList');
+      const count = document.getElementById('workspaceProjectCount');
+      if (list) {
+        list.replaceChildren();
+        for (const project of data.workspace.projects) {
+          const row = document.createElement('article'); row.className = 'project';
+          const title = document.createElement('h3'); title.textContent = project.name;
+          const identity = document.createElement('p'); identity.textContent = `${project.id} · ${project.available ? 'Available' : project.status}`;
+          const path = document.createElement('p'); path.className = 'path'; path.textContent = project.path || 'Source path not mapped';
+          row.append(title, identity, path); list.append(row);
+        }
+      }
+      if (count) count.textContent = `${data.workspace.projects.length} associated`;
+      form.reset();
+      status.dataset.result = 'success';
+      status.textContent = 'Project associated. Current interactive session unchanged.';
+    } catch (error) { status.dataset.result = 'error'; status.textContent = error.message; }
+    finally { projectBusy = false; if (submit) submit.disabled = false; }
   });
   // UI-07: instance and job activity can only be attributed through the
   // recorded workspace/host instance and an exact instance-addressed reader.
@@ -54,6 +96,9 @@
       const response = await fetch(`/api/research-workspaces/${workspace}/instance-activity`, {cache: 'no-store'});
       if (!response.ok) throw new Error(`Could not load workspace activity (${response.status})`);
       const data = await response.json();
+      if (data.workspace_id !== instancesPanel.dataset.workspaceId || data.host_instance_id !== home.dataset.hostId) throw new Error('Workspace activity scope mismatch.');
+      const count = document.getElementById('workspaceInstanceCount');
+      if (count) count.textContent = `${data.instance_count} registered`;
       instancesHolder.replaceChildren();
       if (!data.instances?.length) {
         instancesHolder.textContent = 'No registered application instances in this workspace and PAH host.';
@@ -77,6 +122,13 @@
         const monitor = document.createElement('p');
         monitor.textContent = `Instance job monitoring: ${instance.monitoring === 'attached' ? 'Available' : instance.monitoring === 'unavailable' ? 'Unavailable' : 'Not attached'}`;
         item.append(name, context, monitor);
+        if (instance.openable === true) {
+          const link = document.createElement('a');
+          link.href = `/workspaces/${workspace}/instances/${encodeURIComponent(instance.module_instance_id)}/open`;
+          link.target = '_blank'; link.rel = 'noopener';
+          link.textContent = 'Open existing instance';
+          item.append(link);
+        }
         const jobs = Array.isArray(instance.jobs) ? instance.jobs : [];
         const activeJobs = jobs.filter(job => job.activity_group === 'reported_active');
         const otherJobs = jobs.filter(job => job.activity_group !== 'reported_active');
@@ -127,19 +179,24 @@
   // the host-global selected workspace or a free-form project path.
   const artifactPanel = document.getElementById('workspaceArtifactsPanel');
   const artifactHolder = document.getElementById('workspaceArtifacts');
-  let artifactLoaded = false;
+  const artifactRefresh = document.getElementById('workspaceArtifactsRefresh');
+  let artifactBusy = false;
   async function loadArtifacts() {
-    if (artifactLoaded || !artifactPanel || !artifactHolder) return;
+    if (artifactBusy || !artifactPanel || !artifactHolder) return;
+    artifactBusy = true;
+    if (artifactRefresh) artifactRefresh.disabled = true;
     artifactHolder.textContent = 'Loading published artifacts…';
     try {
       const workspace = encodeURIComponent(artifactPanel.dataset.workspaceId);
-      const response = await fetch(`/api/research-workspaces/${workspace}/published-artifacts`);
+      const response = await fetch(`/api/research-workspaces/${workspace}/published-artifacts`, {cache: 'no-store'});
       if (!response.ok) throw new Error(`Could not load published artifacts (${response.status})`);
       const data = await response.json();
+      if (data.workspace_id !== artifactPanel.dataset.workspaceId || data.host_instance_id !== home.dataset.hostId) throw new Error('Workspace artifact scope mismatch.');
+      const summaryCount = document.getElementById('workspaceArtifactCount');
+      if (summaryCount) summaryCount.textContent = `${data.count} published`;
       artifactHolder.replaceChildren();
       if (!data.artifacts?.length) {
         artifactHolder.textContent = 'No explicitly published artifacts for this workspace in this PAH host.';
-        artifactLoaded = true;
         return;
       }
       const count = document.createElement('p');
@@ -158,12 +215,13 @@
         row.append(heading, identity, meta);
         artifactHolder.appendChild(row);
       }
-      artifactLoaded = true;
     } catch (error) { artifactHolder.textContent = error.message; }
+    finally { artifactBusy = false; if (artifactRefresh) artifactRefresh.disabled = false; }
   }
   if (artifactPanel) {
     artifactPanel.addEventListener('toggle', () => { if (artifactPanel.open) loadArtifacts(); });
   }
+  if (artifactRefresh) artifactRefresh.addEventListener('click', loadArtifacts);
   // UI-08B: one *interactive page* session per visit. This ID is never used
   // to infer scientific job ownership or mutate another workspace.
   const sessionPanel = document.getElementById('workspaceSessionPanel');
@@ -266,4 +324,5 @@
   // An unclosed visit stays an unconfirmed record; never fabricate job outcomes.
   createInteractiveSession();
   loadRoots();
+  restoreDisclosure();
 })();

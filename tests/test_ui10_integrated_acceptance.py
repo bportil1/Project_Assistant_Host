@@ -234,8 +234,8 @@ def test_browser_workspace_session_stays_distinct_from_old_activity(browser):
         let payload={};
         if (url==='/api/research-workspaces/w1/sessions' && method==='POST') payload={session:{session_id:'0123456789abcdef'}};
         else if(url.endsWith('/sessions') && method==='GET')payload={sessions:[{session_id:'old-session',unconfirmed_open:false,host_instance_id:'host1',opened_at:'before',closed_at:'before',observed_job_count:0}]};
-        else if(url.endsWith('/instance-activity'))payload={instances:[],instance_count:0};
-        else if(url.endsWith('/published-artifacts'))payload={count:0,artifacts:[]};
+        else if(url.endsWith('/instance-activity'))payload={workspace_id:'w1',host_instance_id:'host1',instances:[],instance_count:0};
+        else if(url.endsWith('/published-artifacts'))payload={workspace_id:'w1',host_instance_id:'host1',count:0,artifacts:[]};
         else if(url==='/api/research-workspaces')payload={shared_roots:[]};
         return {ok:true,status:200,json:async()=>payload};
       };
@@ -369,5 +369,67 @@ def test_browser_ui14_configured_creation_and_handoff_plan(browser):
     assert payload['activate'] is False and payload['resources'] == {}
     assert payload['enabled_modules'] == ['ml_lab']
     assert [p['relative_path'] for p in payload['projects']] == ['one','two']
+    assert not errors, errors
+    page.close()
+
+
+def test_browser_ui15_home_scoped_disclosure_and_project_update(browser):
+    """Render the actual Jinja template and run the real script with fixture responses."""
+    from jinja2 import Environment, select_autoescape
+    from pah.contracts import ModuleManifest
+    from pah.workspace_home import workspace_home_inventory
+    workspace = {"id": "w1", "name": "Fixture Home", "enabled_modules": ["pypique", "missing"],
+                 "projects": [], "resources": {}}
+    manifests = {"pypique": ModuleManifest("pypique", "pyPIQUE"), "ml_lab": ModuleManifest("ml_lab", "ML Lab")}
+    routes = [{"workspace_id": "w1", "owner_instance_id": "h1", "module_id": "pypique", "module_instance_id": "i1",
+               "lifecycle": "running", "managed_process": True, "port": 8123, "url": "http://localhost:8123/ui"}]
+    home = workspace_home_inventory(workspace, manifests, routes, host_id="h1", adapter_ids=["pypique"])
+    env = Environment(autoescape=select_autoescape(default_for_string=True))
+    def url_for(endpoint, **kwargs):
+        return '' if endpoint == 'static' else f'/workspaces/{kwargs["workspace_id"]}/instances/{kwargs["instance_id"]}/open'
+    html = env.from_string(_static_html('workspace_overview.html')).render(
+        workspace=workspace, home=home, host_id='h1', artifact_count=0, url_for=url_for)
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.set_content(html)
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    page.evaluate('''() => {
+      window.calls=[]; window.saved={};
+      Object.defineProperty(window,'sessionStorage',{configurable:true,value:{getItem:k=>window.saved[k]||null,setItem:(k,v)=>window.saved[k]=v}});
+      window.saved[JSON.stringify(['pah.workspace.home.v1','h1','w2'])]=JSON.stringify({artifacts:true});
+      window.saved[JSON.stringify(['pah.workspace.home.v1','h1','w1'])]=JSON.stringify({projects:true,'project-form':true});
+      window.fetch=async (url,opts={})=>{
+        window.calls.push([url,opts.method||'GET']);
+        let payload={};
+        if(url.endsWith('/sessions')) payload={session:{session_id:'fixture-session-001'}};
+        else if(url==='/api/research-workspaces') payload={shared_roots:[{id:'r1',name:'Root',available:true}]};
+        else if(url.endsWith('/projects')) payload={ok:true,workspace:{id:'w1',projects:[{id:'p1',name:'New Project',available:true,path:'/fixture'}]}};
+        else if(url.endsWith('/published-artifacts')) payload={workspace_id:'w1',host_instance_id:'h1',count:0,artifacts:[]};
+        else if(url.endsWith('/instance-activity')) payload={workspace_id:'other',host_instance_id:'h1',instances:[{module_id:'must not show'}],instance_count:1};
+        return {ok:true,status:200,json:async()=>payload};
+      };
+    }''')
+    page.add_script_tag(content=(STATIC / 'pah-workspace-overview.js').read_text(encoding='utf-8'))
+    assert page.locator('.workspace-app-card').count() == 1
+    assert page.locator('.workspace-app-card h3').inner_text() == 'pyPIQUE'
+    assert 'missing' in page.locator('.workspace-warning').first.inner_text()
+    assert page.locator('.workspace-app-instances a').get_attribute('href') == '/workspaces/w1/instances/i1/open'
+    assert page.locator('#workspaceLegacyPanel').count() == 0
+    assert page.locator('#workspaceProjectsPanel').evaluate('e=>e.open')
+    assert not page.locator('#workspaceArtifactsPanel').evaluate('e=>e.open')
+    page.locator('#addProjectForm input[name="name"]').fill('New Project')
+    page.locator('#addProjectForm select').select_option('r1')
+    page.locator('#addProjectForm button').click()
+    page.wait_for_function("document.querySelector('#workspaceProjectList').textContent.includes('New Project')")
+    assert page.locator('#workspaceProjectCount').inner_text() == '1 associated'
+    assert page.evaluate("window.calls.filter(x=>x[0].endsWith('/sessions')&&x[1]==='POST').length") == 1
+    page.locator('#workspaceArtifactsPanel summary').click()
+    page.wait_for_function("document.querySelector('#workspaceArtifacts').textContent.includes('No explicitly published artifacts')")
+    page.locator('#workspaceArtifactsRefresh').click()
+    page.wait_for_function("window.calls.filter(x=>x[0].endsWith('/published-artifacts')).length===2")
+    page.locator('#workspaceInstancesPanel summary').click()
+    page.wait_for_function("document.querySelector('#workspaceInstances').textContent.includes('scope mismatch')")
+    assert 'must not show' not in page.locator('#workspaceInstances').inner_text()
+    assert page.evaluate("JSON.parse(window.saved[JSON.stringify(['pah.workspace.home.v1','h1','w1'])]).artifacts")
     assert not errors, errors
     page.close()

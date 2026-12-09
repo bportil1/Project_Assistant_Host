@@ -136,8 +136,9 @@ def test_launcher_ignores_old_shared_module_association_without_erasing_history(
 def test_workspace_page_excludes_legacy_shared_entry_from_application_loop():
     template = (ROOT / 'pah/web/templates/workspace_overview.html').read_text(encoding='utf-8')
     app = (ROOT / 'pah/app.py').read_text(encoding='utf-8')
-    assert '{% for module in application_modules %}' in template
-    assert 'if not is_shared_infrastructure_module(module)' in app
+    assert '{% for module in home.applications %}' in template
+    assert 'workspace_home_inventory(' in app
+    assert 'if is_shared_infrastructure_module(module_id)' in (ROOT / 'pah/workspace_home.py').read_text()
 
 
 def test_present_graph_files_rejected_by_public_accessor_are_not_ready(tmp_path, monkeypatch):

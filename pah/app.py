@@ -8,7 +8,7 @@ import sqlite3
 from pathlib import Path
 from threading import Lock
 
-from flask import Flask, Response, abort, jsonify, render_template, request, send_file
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_file
 
 from .core.environments import EnvironmentError, EnvironmentManager
 from .core.filesystem import FileConflictError, FileSystemError, FileSystemService
@@ -17,6 +17,7 @@ from .core.terminal import TerminalError, TerminalManager
 from .core.workspace import WorkspaceError, WorkspaceManager
 from .workspace_artifacts import published_artifacts_for_workspace
 from .workspace_activity import instance_activity_for_workspace
+from .workspace_home import workspace_home_inventory, scoped_instance, local_instance_url
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager
 from .shared_infrastructure import shared_infrastructure_snapshot
@@ -1495,12 +1496,42 @@ def create_app(
         snapshot = workspaces.workspace_snapshot(workspace_id)
         if not snapshot:
             abort(404)
-        return render_template(
-            "workspace_overview.html", workspace=snapshot,
-            application_modules=[module for module in snapshot.get("enabled_modules", [])
-                                 if not is_shared_infrastructure_module(module)],
-            host_id=instance_runtime.instance_id,
+        routes = []
+        for identity in runtime_registry.instances():
+            try:
+                routes.append(runtime_registry.route_instance(identity))
+            except (ModuleInstanceNotFound, ModuleInstanceConflict):
+                continue
+        host_id = instance_runtime.instance_id
+        home = workspace_home_inventory(
+            snapshot, {m.module_id: m for m in module_registry.all()}, routes,
+            host_id=host_id, adapter_ids=runtime_registry.module_ids(),
         )
+        artifact_count = len(published_artifacts_for_workspace(
+            lab_artifacts.all(), workspace_id=snapshot["id"], host_instance_id=host_id,
+        ))
+        return render_template("workspace_overview.html", workspace=snapshot, home=home,
+                               artifact_count=artifact_count, host_id=host_id)
+
+    @app.get("/workspaces/<workspace_id>/instances/<instance_id>/open")
+    def workspace_open_registered_instance(workspace_id: str, instance_id: str):
+        """Recheck the exact registered child; never launch or retarget a module."""
+        if not workspaces.workspace_snapshot(workspace_id):
+            abort(404)
+        try:
+            route = runtime_registry.route_instance(instance_id)
+        except (ModuleInstanceNotFound, ModuleInstanceConflict):
+            abort(404)
+        if not scoped_instance(route, workspace_id, instance_runtime.instance_id):
+            abort(404)
+        if is_shared_infrastructure_module(route.get("module_id")):
+            abort(404)
+        target = local_instance_url(route)
+        if not target:
+            abort(409, description="The registered instance has no current managed local browser target.")
+        response = redirect(target)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/research-workspaces/<workspace_id>")
     def research_workspace_detail(workspace_id: str):

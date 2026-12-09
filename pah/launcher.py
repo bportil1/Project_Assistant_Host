@@ -20,7 +20,8 @@ from uuid import uuid4
 
 from .core.workspace import WorkspaceManager
 from .instance_runtime import _pid_alive
-from .module_catalog import MODULE_CATEGORIES, module_category, is_shared_infrastructure_module
+from .module_catalog import MODULE_CATEGORIES, is_shared_infrastructure_module
+from .workspace_home import workspace_application_entries
 
 
 class LauncherError(RuntimeError):
@@ -143,29 +144,14 @@ class LauncherManager:
             enabled_ids = [str(value) for value in workspace.get("enabled_modules", [])
                            if not is_shared_infrastructure_module(value)]
             missing_modules = [module_id for module_id in enabled_ids if module_id not in module_map]
-            modules = []
+            modules = workspace_application_entries(workspace, module_map)
             categories: dict[str, dict[str, Any]] = {}
-            for module_id in enabled_ids:
-                manifest = module_map.get(module_id)
-                if manifest is None:
-                    modules.append({
-                        "module_id": module_id,
-                        "display_name": module_id,
-                        "installed": False,
-                        "category": "unavailable",
-                        "category_label": "Unavailable",
-                    })
+            for entry in modules:
+                if not entry["installed"]:
                     continue
-                category, label = module_category(manifest)
-                modules.append({
-                    "module_id": module_id,
-                    "display_name": manifest.display_name,
-                    "installed": True,
-                    "category": category,
-                    "category_label": label,
-                })
+                category, label = entry["category"], entry["category_label"]
                 bucket = categories.setdefault(category, {"id": category, "label": label, "modules": []})
-                bucket["modules"].append(module_id)
+                bucket["modules"].append(entry["module_id"])
 
             unavailable_resources = []
             for role, resource in dict(workspace.get("resources") or {}).items():
@@ -183,6 +169,9 @@ class LauncherManager:
             if unavailable_resources:
                 roles = ", ".join(item["role"] for item in unavailable_resources)
                 warnings.append(f"Unavailable resources: {roles}")
+            unavailable_projects = [p for p in workspace.get("projects", []) if not p.get("available")]
+            if unavailable_projects:
+                warnings.append("Unavailable projects: " + ", ".join(str(p.get("name") or p.get("id")) for p in unavailable_projects))
             if missing_modules:
                 warnings.append("Enabled but not installed: " + ", ".join(missing_modules))
 

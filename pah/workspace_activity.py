@@ -11,6 +11,8 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 import math
 
+from .workspace_home import local_instance_url
+
 
 # An unknown outcome is not evidence that a job is actively running.
 REPORTED_ACTIVE_STATES = frozenset({"queued", "running", "paused", "completing"})
@@ -61,6 +63,7 @@ def instance_activity_for_workspace(
             "host_project_id": route.get("host_project_id") if isinstance(route.get("host_project_id"), str) else None,
             "lifecycle": str(route.get("lifecycle") or "unreported"),
             "managed_process": route.get("managed_process") is True,
+            "openable": local_instance_url(route) is not None,
             "monitoring": "not_attached",
             "jobs": [],
         }
