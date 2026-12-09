@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import tempfile
-import re
 
 from .components import ECOSYSTEM, GitComponent, PythonComponent
 
@@ -140,46 +139,18 @@ def _git_top(path: Path) -> Path | None:
 
 
 def validate_source_path(root: Path, key: str, raw_path: str) -> Path:
-    """Check source identity and ownership, without requiring a Git checkout.
-
-    A static ZIP's extracted source may be configured and installed, but Git
-    update actions must still require an independent checkout at its root.
-    """
+    """Require the canonical static identity and standalone ownership observation."""
+    from .source_classification import inspect_source
     if key not in KNOWN_KEYS:
         raise SourceLocationError(f"Unrecognized standalone component: {key}")
     if not isinstance(raw_path, str) or not raw_path.strip():
         raise SourceLocationError("Provide a nonempty absolute source directory.")
-    candidate = Path(raw_path).expanduser()
-    if not candidate.is_absolute():
-        raise SourceLocationError("Provide an absolute path to the standalone source directory.")
-    source = candidate.resolve()
-    if not _not_embedded(root, source):
-        raise SourceLocationError("Source must be outside PAH and must not be in a modules/ directory.")
-    if not source.is_dir() or not (source / "pyproject.toml").is_file() and not (source / "setup.py").is_file():
-        raise SourceLocationError(f"No installable Python project at {source}.")
-    top = _git_top(source)
-    if top is not None and top != source:
-        raise SourceLocationError(f"Path is inside another Git checkout ({top}); select its independent repository root instead.")
-    pyproject = source / "pyproject.toml"
-    if pyproject.is_file():
-        section = ""
-        package_name = None
-        for raw in pyproject.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if line.startswith("[") and line.endswith("]"):
-                section = line
-            elif section == "[project]":
-                match = re.match(r"name\s*=\s*['\"]([^'\"]+)['\"]", line)
-                if match:
-                    package_name = match.group(1)
-                    break
-        if package_name is not None:
-            canonical = lambda value: re.sub(r"[-_.]+", "-", value).lower()
-            if canonical(package_name) != canonical(DISTRIBUTIONS[key]):
-                raise SourceLocationError(
-                    f"Selected source declares {package_name!r}, not expected {DISTRIBUTIONS[key]!r}."
-                )
-    return source
+    observation = inspect_source(root, key, raw_path)
+    if observation.source_kind == "prohibited":
+        raise SourceLocationError("Source must be outside PAH and outside embedded modules/: " + observation.diagnostic)
+    if not observation.standalone_eligible:
+        raise SourceLocationError(observation.diagnostic)
+    return Path(observation.resolved_path)
 
 
 def configure_source(root: Path, key: str, path: str | None) -> Path | None:
@@ -244,6 +215,11 @@ def main(argv: list[str] | None = None) -> int:
     set_parser = actions.add_parser("set", help="Choose an existing standalone source (ZIP or Git)")
     set_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     set_parser.add_argument("path")
+    archive_parser = actions.add_parser("acquire-zip", help="Validate and extract a local ZIP into a new standalone directory")
+    archive_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
+    archive_parser.add_argument("archive", type=Path)
+    archive_parser.add_argument("--destination", type=Path, required=True)
+    archive_parser.add_argument("--register", action="store_true", help="Also save the validated new source location")
     reset_parser = actions.add_parser("reset", help="Remove a saved source location")
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     args = parser.parse_args(argv)
@@ -255,6 +231,10 @@ def main(argv: list[str] | None = None) -> int:
             observation = (inspect_source(args.root, args.key, args.path, bundle_root=args.bundle_root)
                            if args.path is not None else inspect_resolved_source(args.root, args.key))
             print(json.dumps(observation.to_dict(), indent=2, sort_keys=True))
+        elif args.action == "acquire-zip":
+            from .source_acquisition import acquire_zip
+            result = acquire_zip(args.root, args.key, args.archive, args.destination, register=args.register)
+            print(json.dumps(result, indent=2, sort_keys=True))
         elif args.action == "set":
             selected = configure_source(args.root, args.key, args.path)
             print(f"{args.key}: {selected} (configuration saved; source unchanged)")
@@ -267,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{key:<19} {observation.source_kind + ' / ' + observation.status:<28} {observation.resolved_path or observation.candidate or '—'}")
                 if not observation.standalone_eligible:
                     print(f"  {observation.diagnostic}")
-    except (SourceLocationError, OSError) as exc:
+    except (ValueError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     return 0
