@@ -88,7 +88,25 @@ cd /path/to/Project_Assistant_Host
 ./scripts/setup.sh
 ```
 
-The setup script creates or uses `.venv`, installs PAH Core, checks the environment, and reports unavailable optional components. It does **not** require embedded Git submodules. By default it never clones a repository.
+The setup script creates or uses `.venv`, installs PAH Core, checks the environment, and reports unavailable optional components. It does **not** require embedded Git submodules. Ordinary setup now bootstraps missing required PAH_Shared from an explicitly configured or reviewed source. It does not automatically clone optional applications.
+
+### First-time required infrastructure (REL-LC-05D-05)
+
+If only PAH Core is present, interactive setup offers a Git clone, local ZIP import, existing standalone directory, or defer. The reviewed destination is shown before execution. Existing eligible Shared sources are reused without fetching or advancing revisions. Explicit repository addresses are required; PAH does not infer an owner or remote.
+
+For unattended setup, a saved acquisition remote or `PAH_CLONE_URL_PAH_SHARED` can supply the missing source. Local Git transport needs no network authorization. For SSH/HTTPS use `--allow-network` or affirm the exact reviewed terminal request; offline flags still block network Git acquisition. Python dependency installation remains a separate policy: ordinary setup retains its existing pip behavior, while `PAH_LOCAL_ONLY=1` or `PIP_NO_INDEX=1` requires local preinstalled dependencies and build tooling.
+
+```bash
+./scripts/setup.sh --shared-source /absolute/path/to/PAH_Shared
+./scripts/setup.sh --shared-zip /absolute/path/to/PAH_Shared.zip
+./scripts/setup.sh --shared-remote /absolute/path/to/local/shared-git-repository
+```
+
+These are alternatives, not sequential commands. To remember an acquisition remote, use `python -m pah.acquisition_settings set pah_shared REMOTE` or the Environment source configuration. `--no-shared-acquisition` disables the initial bootstrap; in-app installation and `update --no-pull` already use it because they reconcile only previously validated sources. The legacy bulk `--clone-missing` path is separate.
+
+If Shared acquisition is deferred or fails and the default source is missing, ordinary setup attempts a diagnostic Core installation and returns nonzero. If Core installed successfully, start `.venv/bin/python run.py` and repair Shared through Environment → Required infrastructure. Explicit profiles still fail preflight for missing required selections. An invalid authoritative source is not replaced automatically. Missing local Python dependencies or failed build tools can still prevent the diagnostic host from installing.
+
+A minimal base Python may lack `packaging`; setup prepares the build tooling before selected dependency constraint inspection and can evaluate constraints through the prepared host interpreter. Python 3.10 still requires a TOML parser available for initial static source validation.
 
 ### Explicit Git source acquisition (REL-LC-02C)
 
@@ -186,7 +204,7 @@ PAH_Shared is required infrastructure in every installation profile. A legacy di
 
 ## 4. Add standalone research applications
 
-Each application maintains its **own source tree, configuration, project management, and installation guidance**. PAH does not initialize or update their Git repositories during ordinary setup.
+Each application maintains its **own source tree, configuration, project management, and installation guidance**. PAH does not initialize or update optional application Git repositories during ordinary setup; required Shared acquisition is handled as described above.
 
 1. Place the desired standalone source checkout anywhere outside PAH, or register a ZIP-extracted installable source with the source-location CLI in [Section 1](#1-requirements).
 2. Read and satisfy that module's own prerequisites, including compatible local tools and scientific libraries.

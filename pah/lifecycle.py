@@ -344,24 +344,43 @@ def ensure_build_tools(root: Path, python: Path) -> None:
         "parts=re.match(r'^(\\d+)', v); "
         "assert parts and int(parts.group(1))>=68, "
         "'setuptools>=68 required'; "
-        "version('pip'); version('wheel')"
+        "version('pip'); version('wheel'); import packaging.requirements; "
+        "from packaging.version import Version; assert Version(version('packaging')) >= Version('23')"
     )
     result = _run([python, "-c", probe], cwd=root, check=False, capture=True)
     if result.returncode == 0:
-        print("Build tooling already available in PAH .venv (pip, setuptools>=68, wheel).")
+        print("Build tooling already available in PAH .venv (pip, setuptools>=68, wheel, packaging).")
         return
     from .offline_source_builds import offline_requested
     if offline_requested():
-        raise LifecycleError("Offline setup needs locally prepared pip, setuptools>=68 and wheel; no automatic acquisition attempted.")
+        raise LifecycleError("Offline setup needs locally prepared pip, setuptools>=68, wheel and packaging>=23; no automatic acquisition attempted.")
     print("Installing required Python build tooling in PAH .venv.")
-    command = [python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel"]
+    command = [python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel", "packaging>=23"]
     attempt = _run(command, cwd=root, check=False)
     if attempt.returncode != 0:
         raise LifecycleError(
-            "PAH's virtual environment lacks required build tools (setuptools>=68/wheel), "
+            "PAH's virtual environment lacks required build tools (setuptools>=68/wheel/packaging>=23), "
             "and pip could not install them. With PIP_NO_INDEX=1, make compatible "
             "packages available locally; no Git checkout update is needed."
         )
+
+
+def _selected_constraints(root: Path, python: Path, paths: dict[str, Path]) -> tuple[str, ...]:
+    try:
+        constraints = declared_constraints(root, source_paths=paths)
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"packaging", "packaging.requirements", "packaging.utils"}:
+            raise
+        # A bare base Python need not have packaging. The prepared host venv
+        # owns the dependency parser; run only this read-only computation there.
+        snippet = ("import json,sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); "
+                   "from pah.shared_bootstrap import declared_constraints; "
+                   "print(json.dumps(declared_constraints(Path(sys.argv[1]), "
+                   "source_paths={k:Path(v) for k,v in json.loads(sys.argv[2]).items()})))")
+        result = _run([python, "-I", "-c", snippet, str(root),
+                       json.dumps({k: str(v) for k, v in paths.items()})], cwd=root, capture=True)
+        constraints = tuple(json.loads(result.stdout))
+    return constraints
 
 
 def install_python_components(root: Path, python: Path, *,
@@ -383,12 +402,12 @@ def install_python_components(root: Path, python: Path, *,
         if observation.component_id not in paths:
             skipped.append(observation.component_id)
             print(f"- {observation.component_id}: missing source; skipped ({observation.candidate})")
-    constraints = declared_constraints(root, source_paths=paths)
+    ensure_build_tools(root, python)
+    constraints = _selected_constraints(root, python, paths)
     # The manifest establishes required infrastructure even if an older host
     # package declares it only in an optional extra.
     constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
         ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
-    ensure_build_tools(root, python)
     shared_ready = False
     if "pah_shared" in paths:
         try:
@@ -783,7 +802,7 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
     if venv_python.is_file():
         try:
             shared["version"] = _installed_version(venv_python, root)
-            constraints = (declared_constraints(root) if selection is None else declared_constraints(root, source_paths=selection.paths))
+            constraints = (declared_constraints(root) if selection is None else _selected_constraints(root, venv_python, selection.paths))
             constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
                 ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
             valid = bool(shared["version"] and satisfies_all(shared["version"], constraints))
@@ -1188,6 +1207,11 @@ def setup(
     allow_network: bool = False,
     profile: str | None = None,
     components: Sequence[str] = (),
+    shared_acquisition: bool = True,
+    shared_remote: str | None = None,
+    shared_zip: str | None = None,
+    shared_source: str | None = None,
+    interactive: bool = False,
 ) -> int:
     if not _python_ok():
         raise LifecycleError(
@@ -1199,6 +1223,12 @@ def setup(
     if (not skip_assets or force_assets or not skip_system_tools) and offline_requested() and os.environ.get("PAH_CLONE_DRY_RUN") != "1":
         raise LifecycleError("Offline setup cannot provision browser assets or system tools automatically.")
     clone_failures: list[str] = []
+    explicit_shared = any(x is not None for x in (shared_remote, shared_zip, shared_source))
+    if explicit_shared and (not shared_acquisition or clone_missing):
+        raise LifecycleError("Shared source options cannot be combined with --no-shared-acquisition or --clone-missing.")
+    if os.environ.get("PAH_CLONE_DRY_RUN") == "1" and not clone_missing:
+        print("Clone dry-run: no acquisition or installation; use --clone-missing to preview configured remotes.")
+        return 0
     if clone_missing:
         keys = tuple(key for key in plan["component_order"] if key != "pah")
         if os.environ.get("PAH_CLONE_DRY_RUN") == "1":
@@ -1206,6 +1236,25 @@ def setup(
             return 1 if clone_failures else 0
         preflight_standalone_sources(root, profile=profile, components=components, allow_missing=True)
         clone_failures = clone_missing_sources(root, allow_network=allow_network, keys=keys)
+    elif shared_acquisition:
+        # Validate all other selected sources before acquiring required Shared.
+        # Explicit profiles retain their strict missing-application preflight.
+        preliminary = preflight_standalone_sources(root, profile=profile, components=components,
+                                                   allow_missing=True)
+        if any(o.component_id != "pah_shared" and not o.standalone_eligible
+               and (profile is not None or o.origin != "default") for o in preliminary.observations):
+            preflight_standalone_sources(root, profile=profile, components=components)
+        from .setup_bootstrap import bootstrap_shared_source
+        failure = bootstrap_shared_source(root, allow_network=allow_network, remote=shared_remote,
+                                          archive=shared_zip, source=shared_source, interactive=interactive)
+        if failure:
+            print(f"! {failure}")
+            # The diagnostic legacy path can still install Core. Explicit
+            # profiles remain strict. The acquisition diagnostic is retained
+            # as a setup failure even if the host itself installs successfully.
+            if profile is not None or resolve_source(root, "pah_shared").source_kind != "missing":
+                raise LifecycleError(failure)
+            clone_failures.append(failure)
     selection = preflight_standalone_sources(root, profile=profile, components=components)
     print(f"Installation selection: {profile or 'available standalone sources (legacy)'}")
     python = ensure_venv(root)
@@ -1233,6 +1282,9 @@ def setup(
         print("\nSetup incomplete (source checkouts preserved):")
         for message in incomplete:
             print(f"! {message}")
+        if not report.get("shared", {}).get("ok", False) or not outcome.get("shared_ready", True) or any("PAH_Shared acquisition" in f for f in clone_failures):
+            from .setup_bootstrap import repair_guidance
+            repair_guidance()
         return 1
     print("\nSelected source installation checks passed; full environment/asset parity remains pending.")
     print("Start PAH with:")
@@ -1270,6 +1322,7 @@ def update(
         str(root),
         "setup",
         "--skip-submodules",
+        "--no-shared-acquisition",
     ]
     if skip_assets:
         setup_command.append("--skip-assets")
@@ -1300,7 +1353,12 @@ def _parser() -> argparse.ArgumentParser:
         "--force-download", "--clone-missing", dest="clone_missing", action="store_true",
         help="Legacy bulk acquisition of explicitly configured missing Git sources before setup",
     )
-    setup_parser.add_argument("--allow-network", action="store_true", help="Authorize network Git acquisition with --clone-missing (not other setup operations)")
+    setup_parser.add_argument("--allow-network", action="store_true", help="Authorize network Git acquisition for configured Shared bootstrap or --clone-missing (not other operations)")
+    shared_group = setup_parser.add_mutually_exclusive_group()
+    shared_group.add_argument("--shared-remote", help="Exact Git remote for missing PAH_Shared")
+    shared_group.add_argument("--shared-zip", help="Local ZIP archive for missing PAH_Shared")
+    shared_group.add_argument("--shared-source", help="Register an existing standalone PAH_Shared directory")
+    shared_group.add_argument("--no-shared-acquisition", action="store_true", help="Do not acquire required Shared during this setup")
     setup_parser.add_argument("--skip-assets", action="store_true", help="Compatibility flag; assets are skipped by default")
     setup_parser.add_argument("--with-assets", action="store_true", help="Opt in to browser asset provisioning")
     setup_parser.add_argument("--force-assets", action="store_true", help="Reprovision browser assets; implies --with-assets")
@@ -1376,6 +1434,11 @@ def main(argv: list[str] | None = None) -> int:
                 allow_network=args.allow_network,
                 profile=args.profile,
                 components=args.component,
+                shared_acquisition=not args.no_shared_acquisition,
+                shared_remote=args.shared_remote,
+                shared_zip=args.shared_zip,
+                shared_source=args.shared_source,
+                interactive=sys.stdin.isatty() and sys.stdout.isatty(),
             )
         if args.command == "update":
             return update(

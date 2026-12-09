@@ -79,7 +79,7 @@ def _environment(plan):
 
 def _install(root, plan, log):
     cmd = [plan['interpreter'], '-u', '-m', 'pah.lifecycle', '--root', str(root),
-           'setup', '--profile', plan['profile']]
+           'setup', '--no-shared-acquisition', '--profile', plan['profile']]
     for key in plan['components']:
         cmd.extend(['--component', key])
     env = _environment(plan)

@@ -126,7 +126,7 @@ def test_installer_invokes_only_selected_setup_and_pip_check(host,monkeypatch,tm
     checked=[]
     monkeypatch.setattr(actions,'verify_local_requirements',lambda python, requirements, **kw: checked.extend(requirements))
     assert actions._install(host,plan,tmp_path/'log')==0
-    assert calls[0][0][-5:]==['setup','--profile','custom','--component','ml_lab']
+    assert calls[0][0][-6:]==['setup','--no-shared-acquisition','--profile','custom','--component','ml_lab']
     assert calls[1][0][-3:]==['-m','pip','check']
     assert checked==['pah-shared','project-assistant-host','ml-lab[ui]']
     for _,kw in calls:
@@ -189,7 +189,7 @@ def test_actual_worker_subprocess_and_dependency_probe(host):
         dist=site/(pkg.distribution.replace('-','_')+'-0.4.0.dist-info'); dist.mkdir()
         (dist/'METADATA').write_text('Metadata-Version: 2.1\nName: '+pkg.distribution+'\nVersion: 0.4.0\n'+('Provides-Extra: ui\n' if key=='ml_lab' else '')+'\n')
     module=host/'pah'; module.mkdir(); (module/'__init__.py').touch()
-    (module/'lifecycle.py').write_text('import os,sys\nassert os.environ["PIP_NO_INDEX"]=="1"\nassert sys.argv[-5:]==["setup","--profile","custom","--component","ml_lab"]\nprint("Local lifecycle fixture executed")\n')
+    (module/'lifecycle.py').write_text('import os,sys\nassert os.environ["PIP_NO_INDEX"]=="1"\nassert sys.argv[-6:]==["setup","--no-shared-acquisition","--profile","custom","--component","ml_lab"]\nprint("Local lifecycle fixture executed")\n')
     jobs=actions.InstallationJobs(); jobs.start(host,submit(host))
     for _ in range(1000):
         job=jobs.status()['job']

@@ -68,7 +68,9 @@ def test_registry_and_core_metadata_mark_scientific_modules_optional():
 
 
 def test_default_setup_does_not_provision_assets_or_privileged_tools(tmp_path, monkeypatch):
-    (tmp_path / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
+    from test_rel_lc03b_setup_selection import write_source
+    root = write_source(tmp_path / "PAH", "pah")
+    write_source(root, "pah_shared")
     commands=[]
     monkeypatch.setattr(lifecycle, "_python_ok", lambda: True)
     monkeypatch.setattr(lifecycle, "ensure_venv", lambda *_: tmp_path / ".venv/bin/python")
@@ -77,7 +79,7 @@ def test_default_setup_does_not_provision_assets_or_privileged_tools(tmp_path, m
     monkeypatch.setattr(lifecycle, "provision_system_tools", lambda *_: commands.append("system"))
     monkeypatch.setattr(lifecycle, "doctor_report", lambda *_a, **_k: {"ok": True, "shared": {"ok": True}})
     monkeypatch.setattr(lifecycle, "print_doctor", lambda *_: None)
-    assert lifecycle.setup(tmp_path) == 0
+    assert lifecycle.setup(root) == 0
     assert commands == ["core"]
 
 
