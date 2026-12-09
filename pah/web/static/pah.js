@@ -3020,42 +3020,47 @@
       && (profile.host_project_id || null) === (state.workspace || null);
   }
 
-  function renderEnvironmentModuleSummary(profile = state.moduleProfile) {
+  function renderEnvironmentModuleSummary(profile = null) {
     const list = $('pahEnvironmentModuleList');
     const scope = $('pahEnvironmentModuleScope');
     if (!list || !scope) return;
     list.replaceChildren();
+    if (!profile) {
+      scope.textContent = 'Application management status needs refresh.';
+      return;
+    }
     if (!environmentContextMatches(profile)) {
       scope.textContent = 'Application status belongs to another host context. Refresh after synchronizing the host editor.';
       return;
     }
-    scope.textContent = `Host editor workspace: ${activeResearchWorkspace()?.name || 'none'} · repository: ${state.workspace || 'none'}`;
+    scope.textContent = `Host editor workspace: ${activeResearchWorkspace()?.name || 'none'} · repository: ${state.workspace || 'none'} · running host interpreter (staged environments are not checked)`;
+    if (profile.staged_configuration_error) scope.textContent += ' · staged configuration unreadable';
     const modules = (profile.modules || []).filter(item =>
       !['pah_shared', 'pah-shared', 'pahshared'].includes(String(item.module_id || '').toLowerCase()));
-    if (!modules.length) {
-      const empty = document.createElement('li');
-      empty.textContent = 'No registered application modules in this context.';
-      list.appendChild(empty);
-      return;
-    }
     for (const item of modules) {
       const row = document.createElement('li');
       const label = document.createElement('strong');
       label.textContent = item.display_name || item.module_id;
+      const source = document.createElement('span');
+      const observation = item.source_observation || {};
+      source.textContent = `Source: ${observation.standalone_eligible ? observation.source_kind + ' · valid' : observation.status || 'unknown'}${observation.diagnostic ? ' — ' + observation.diagnostic : ''}`;
       const status = document.createElement('span');
-      status.textContent = moduleStateLabel(item);
-      // Installed/enabled is not a readiness verdict.
+      const installation = item.installation_status === 'metadata_present' ? 'Package metadata present' :
+        item.installation_status === 'missing' ? 'Not installed in host' : `Installation: ${item.installation_status || 'unknown'}`;
+      status.textContent = `${installation} · ${item.enabled ? 'workspace enabled' : 'workspace disabled'}${item.staged ? ' · independent environment staged (unverified)' : ''}`;
       const detail = document.createElement('span');
       const runtime = item.runtime;
-      detail.textContent = !runtime ? 'Runtime status not checked' :
-        `${runtime.available ? 'Runtime available' : 'Runtime unavailable'}${runtime.message ? ` — ${runtime.message}` : ''}`;
-      detail.className = runtime?.available ? 'pah-environment-ready' : 'pah-environment-warning';
+      detail.textContent = runtime ?
+        `${runtime.available ? 'Runtime available' : 'Runtime unavailable'}${runtime.message ? ` — ${runtime.message}` : ''}` :
+        `Runtime not verified${item.installation_diagnostic ? ' — ' + item.installation_diagnostic : ''}`;
+      detail.className = 'pah-environment-warning';
       const version = document.createElement('span');
       version.className = 'small-muted';
-      version.textContent = `Catalog version: ${item.version || 'not reported'}`;
-      row.append(label, status, detail, version);
+      version.textContent = `Installed host version: ${item.version || 'not reported'} · ${item.registered ? 'registered' : 'not registered'}`;
+      row.append(label, source, status, detail, version);
       list.appendChild(row);
     }
+    if (!modules.length) scope.textContent = 'No managed application declarations returned.';
   }
 
   async function refreshEnvironmentModules() {
@@ -3063,8 +3068,9 @@
     $('pahEnvironmentModuleList').replaceChildren();
     $('pahEnvironmentModuleScope').textContent = 'Checking local application status…';
     try {
-      const profile = await api('/api/orchestration/modules');
+      const profile = await api('/api/components/applications');
       if (request !== environmentModuleRequest) return;
+      if (profile.schema !== 'pah-application-catalog@1') throw new Error('Unsupported application catalog response');
       renderEnvironmentModuleSummary(profile);
     } catch (error) {
       if (request !== environmentModuleRequest) return;

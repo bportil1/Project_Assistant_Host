@@ -778,16 +778,14 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
 
     # Explicit shared-runtime readiness. Installed version metadata alone does
     # not guarantee the graph renderer is present in this interpreter.
-    # Standalone doctor retains legacy semantics until 04D; setup-scoped
-    # readiness treats Shared as required.
-    shared = {"ok": False, "required": selection is not None, "version": None, "missing_assets": [], "error": None}
+    # Core may be usable for repairs, but ecosystem readiness requires Shared.
+    shared = {"ok": False, "required": ECOSYSTEM.component("pah_shared").required_in_all_profiles, "version": None, "missing_assets": [], "error": None}
     if venv_python.is_file():
         try:
             shared["version"] = _installed_version(venv_python, root)
             constraints = (declared_constraints(root) if selection is None else declared_constraints(root, source_paths=selection.paths))
-            if selection is not None:
-                constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
-                    ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
+            constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
+                ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
             valid = bool(shared["version"] and satisfies_all(shared["version"], constraints))
             if valid and _graph_assets_required(shared["version"]):
                 shared["missing_assets"] = list(_installed_missing_graph_assets(venv_python, root))
@@ -799,6 +797,7 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
             shared["error"] = str(exc)
     shared["source_observation"] = resolve_source(root, "pah_shared").to_dict()
     report["shared"] = shared
+    report["host_python_prerequisites_ok"] = bool(report["python"]["ok"] and report["venv"]["ok"])
     if shared["required"] and not shared["ok"]:
         report["ok"] = False
 
@@ -1001,6 +1000,8 @@ def print_doctor(report: dict) -> None:
         print("\n✓ PAH required components are ready.")
     else:
         print("\n✗ PAH has missing required components.")
+        if not report.get("shared", {}).get("ok", False):
+            print("  PAH_Shared is required; locate or acquire its standalone source, then run setup.")
         print("  Repair: ./scripts/setup.sh")
         print("  Module source updates are managed in standalone sibling repositories, not PAH submodules.")
         print("  Browser assets only: python3 scripts/vendor_assets.py")

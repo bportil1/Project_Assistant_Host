@@ -23,6 +23,7 @@ from .workspace_home import workspace_home_inventory, scoped_instance, local_ins
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager, repository_request
 from .shared_infrastructure import shared_infrastructure_snapshot
+from .application_catalog import application_catalog
 from .runtime_activation import verify_for_launch, staged_project_modules
 from .full_tools import FullToolManager
 from .jobs import JobMonitorAggregator
@@ -823,6 +824,20 @@ def create_app(
     @app.get("/api/orchestration/modules")
     def orchestration_modules():
         return jsonify({"ok": True, **module_state_snapshot()})
+
+    @app.get("/api/components/applications")
+    def component_application_catalog():
+        # This is the management inventory, not the workspace module registry.
+        selection = context_selection()
+        context = orchestration_context()
+        payload = application_catalog(
+            component_versions.root, enabled=workspaces.enabled_modules(),
+            registered=(item.module_id for item in module_registry.all()),
+            runtime_status=lambda key: runtime_registry.status(key, context.for_module(key)).to_dict(),
+        )
+        return jsonify({"ok": True, "workspace_id": workspaces.active_workspace_id,
+                        "host_project_id": selection.host_project_id,
+                        "context_token": selection.context_token, **payload})
 
     @app.get("/api/infrastructure/shared")
     def infrastructure_shared_status():

@@ -87,7 +87,7 @@ def test_parser_accepts_optional_provisioning():
     assert opts.with_assets and opts.with_system_tools
 
 
-def test_doctor_readiness_core_only_ignores_legacy_gitmodules(tmp_path, monkeypatch):
+def test_doctor_readiness_core_only_requires_shared_and_ignores_legacy_gitmodules(tmp_path, monkeypatch):
     host = tmp_path / "Project_Assistant_Host"
     host.mkdir()
     (host / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
@@ -102,6 +102,7 @@ def test_doctor_readiness_core_only_ignores_legacy_gitmodules(tmp_path, monkeypa
     monkeypatch.setattr(lifecycle, "_entry_point_status", lambda *_a, **_k: (True, []))
     monkeypatch.setattr(lifecycle, "_code_analyzer_api_status", lambda *_a, **_k: (True, None))
     report = lifecycle.doctor_report(host)
-    assert report["ok"] is True
-    assert report["shared"]["required"] is False
+    assert report["host_python_prerequisites_ok"] is True
+    assert report["ok"] is False
+    assert report["shared"]["required"] is True
     assert not any(item["submodule_state"] for item in report["components"])

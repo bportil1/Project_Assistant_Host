@@ -90,13 +90,15 @@ def test_environment_browser_fixture():
             assert not page.locator('#pahEnvWorkspacePanel').is_visible()
             assert page.evaluate('document.activeElement.id') == 'pahEnvApplicationsTab'
             page.evaluate('() => { refreshModules(); }')
-            page.evaluate("requests[1].resolve({workspace_id:'w',host_project_id:'/project',modules:[{module_id:'pypique',installed:true,enabled:true,runtime:{available:false,message:'Missing runtime'}},{module_id:'pah_shared',installed:true,enabled:true}]})")
+            page.evaluate("requests[1].resolve({schema:'pah-application-catalog@1',workspace_id:'w',host_project_id:'/project',modules:[{module_id:'pypique',installed:true,enabled:true,installation_status:'metadata_present',runtime:{available:false,message:'Missing runtime'}},{module_id:'ml_lab',installation_status:'missing',source_observation:{status:'missing'}},{module_id:'pah_shared',installed:true,enabled:true}]})")
             page.locator('#pahEnvironmentModuleList').get_by_text('Runtime unavailable — Missing runtime').wait_for()
+            assert 'ml_lab' in page.locator('#pahEnvironmentModuleList').inner_text()
+            assert 'Not installed in host' in page.locator('#pahEnvironmentModuleList').inner_text()
             page.evaluate("requests[0].resolve({workspace_id:'w',host_project_id:'/project',modules:[{module_id:'old'}]})")
             assert 'old' not in page.locator('#pahEnvironmentModuleList').inner_text()
             assert 'pah_shared' not in page.locator('#pahEnvironmentModuleList').inner_text()
             page.evaluate('() => { refreshModules(); }')
-            page.evaluate("requests[2].resolve({workspace_id:'other',host_project_id:'/project',modules:[{module_id:'foreign'}]})")
+            page.evaluate("requests[2].resolve({schema:'pah-application-catalog@1',workspace_id:'other',host_project_id:'/project',modules:[{module_id:'foreign'}]})")
             page.get_by_text('Application status belongs to another host context.',exact=False).wait_for()
             assert 'foreign' not in page.locator('#pahEnvironmentModuleList').inner_text()
             page.keyboard.press('ArrowDown')
@@ -109,6 +111,6 @@ def test_environment_browser_fixture():
             page.evaluate("requests[5].resolve({workspace_id:'w',host_project_id:'/project',selected:'/missing',selected_available:false,is_venv:true,interpreter:'/system/python',version:'Python 3'})")
             page.locator('#pahEnvironmentEditorPython').get_by_text('falls back',exact=False).wait_for()
             assert page.locator('#toolsEnvironmentStatus').inner_text() == 'Fallback'
-            assert page.evaluate('requests.every(r => ["/api/orchestration/modules","/api/infrastructure/shared","/api/environment"].includes(r.path))')
+            assert page.evaluate('requests.every(r => ["/api/components/applications","/api/infrastructure/shared","/api/environment"].includes(r.path))')
         finally:
             browser.close()

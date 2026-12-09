@@ -87,7 +87,8 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         return result
 
     try:
-        constraints = shared_bootstrap.declared_constraints(root)
+        constraints = tuple(dict.fromkeys((*shared_bootstrap.declared_constraints(root),
+            *(d.constraint for d in ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
         result["constraints"] = list(constraints)
         installed = shared_bootstrap._installed_version(interpreter, root)
         result["version"] = installed

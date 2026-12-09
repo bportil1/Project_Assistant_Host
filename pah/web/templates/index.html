@@ -584,7 +584,7 @@
       </section>
       <section id="pahEnvApplicationsPanel" role="tabpanel" aria-labelledby="pahEnvApplicationsTab" data-env-panel="applications" hidden>
         <h3 id="pahEnvAppsTitle">Applications</h3>
-        <p class="small-muted">Catalog presence, workspace enablement and runtime availability are separate. This is the host editor context, not a dedicated workspace or project-bound instance inventory.</p>
+        <p class="small-muted">All managed applications are listed, including missing sources and packages. Source eligibility, installed metadata, workspace enablement and runtime availability are separate observations. Acquisition and installation controls will follow; use Sources &amp; compatibility to locate existing sources.</p>
         <ul id="pahEnvironmentModuleList" class="pah-environment-module-list" aria-label="Available application status"><li>Checking applications…</li></ul>
         <p id="pahEnvironmentModuleScope" role="status" class="small-muted">Application context not checked.</p>
         <div class="pah-environment-actions">
@@ -594,7 +594,7 @@
       </section>
       <section id="pahEnvInfrastructurePanel" role="tabpanel" aria-labelledby="pahEnvInfrastructureTab" data-env-panel="infrastructure" hidden>
         <h3 id="pahEnvInfrastructureTitle">Required Infrastructure</h3>
-        <p class="small-muted">PAH_Shared is shared infrastructure, required for PAH and not a scientific application. Readiness checks the configured PAH virtual environment, not the selected editor Python or every child interpreter. Source availability is a separate check. Setup enforcement will be updated in the installation sprint.</p>
+        <p class="small-muted">PAH_Shared is shared infrastructure, required for PAH and not a scientific application. Readiness checks the configured PAH virtual environment, not the selected editor Python or every child interpreter. Source availability is a separate check. A diagnostic Core session may still open while required infrastructure is missing; that does not establish ecosystem readiness.</p>
         <div class="pah-environment-infrastructure" aria-label="PAH_Shared infrastructure status">
           <strong>PAH_Shared <span class="pah-environment-required">Required</span></strong>
           <span id="pahEnvironmentSharedStatus" role="status" aria-live="polite">Checking installed package…</span>
