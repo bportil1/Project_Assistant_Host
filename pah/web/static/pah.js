@@ -3020,6 +3020,129 @@
       && (profile.host_project_id || null) === (state.workspace || null);
   }
 
+  // REL-LC-05D-03: host-wide source actions, not workspace package installation.
+  const acquireState = {key: null, sequence: 0, busy: false, review: null};
+  const acquireInputs = ['pahAcquireMethod', 'pahAcquireRemote', 'pahAcquireBranch', 'pahAcquirePath', 'pahAcquireDestination'];
+  function clearAcquisitionReview() {
+    acquireState.review = null;
+    $('pahAcquirePlan').hidden = true;
+    $('pahAcquirePlan').textContent = '';
+    $('pahAcquireNetwork').checked = false;
+    $('pahAcquireNetworkLabel').hidden = true;
+    $('pahAcquireExecute').hidden = true;
+    $('pahAcquireExecute').disabled = true;
+  }
+  function syncAcquisitionFields() {
+    const method = $('pahAcquireMethod').value;
+    $('pahAcquireGitFields').hidden = method !== 'git';
+    $('pahAcquireLocalFields').hidden = method === 'git';
+    $('pahAcquireDestinationFields').hidden = method === 'locate';
+  }
+  function setAcquisitionBusy(busy) {
+    acquireState.busy = busy;
+    for (const id of [...acquireInputs, 'pahAcquireSaveRemote', 'pahAcquireReview', 'pahAcquireClose', 'pahAcquireNetwork']) $(id).disabled = busy;
+    $('pahAcquireExecute').disabled = busy || !acquireState.review || acquireState.review.plan.network_blocked === true || (acquireState.review.plan.network_required && !$('pahAcquireNetwork').checked);
+  }
+  function acquisitionPayload() {
+    const method = $('pahAcquireMethod').value;
+    const val = id => $(id).value.trim() || null;
+    return {key: acquireState.key, method, remote: method === 'git' ? val('pahAcquireRemote') : null,
+      branch: method === 'git' ? val('pahAcquireBranch') : null, path: method === 'git' ? null : val('pahAcquirePath'),
+      destination: method === 'locate' ? null : val('pahAcquireDestination')};
+  }
+  const acquisitionPost = (path, body) => api(path, {method:'POST', body: JSON.stringify(body)});
+  async function openAcquisitionPanel(key, label) {
+    if (acquireState.busy) return;
+    const seq = ++acquireState.sequence;
+    acquireState.key = key;
+    selectEnvironmentPanel('applications', {refresh:false});
+    $('pahAcquirePanel').hidden = false;
+    $('pahAcquireTitle').textContent = `Manage source — ${label}`;
+    $('pahAcquireCurrent').textContent = 'Checking canonical source and saved acquisition settings…';
+    $('pahAcquireEffective').textContent = '';
+    $('pahAcquireStatus').textContent = '';
+    for (const id of acquireInputs.slice(1)) $(id).value = '';
+    $('pahAcquireMethod').value = 'git';
+    clearAcquisitionReview(); syncAcquisitionFields(); setAcquisitionBusy(true);
+    try {
+      const data = await api('/api/components/acquisition-configuration');
+      if (seq !== acquireState.sequence) return;
+      const row = (data.components || []).find(item => item.component_id === key);
+      if (data.schema !== 'pah-acquisition-settings@1' || !row) throw new Error('No managed acquisition configuration returned.');
+      $('pahAcquireCurrent').textContent = `Current source: ${row.source?.candidate || 'none'} — ${row.source?.diagnostic || ''}`;
+      $('pahAcquireEffective').textContent = row.effective ? `Effective remote: ${row.effective.remote} (${row.effective.remote_origin}); branch/tag: ${row.effective.requested_branch_or_tag || 'remote HEAD'}` : 'No remote configured.';
+      if (row.reuse_existing || row.source?.source_kind !== 'missing') $('pahAcquireMethod').value = 'locate';
+      syncAcquisitionFields();
+      $('pahAcquireStatus').textContent = row.diagnostic || 'Review before acquiring. No files or packages have changed.';
+    } catch (error) {
+      $('pahAcquireStatus').textContent = `Configuration unavailable — ${error.message}`;
+    } finally { if (seq === acquireState.sequence) setAcquisitionBusy(false); }
+    $('pahAcquireMethod').focus();
+  }
+  async function saveAcquisitionRemote() {
+    if (acquireState.busy || !acquireState.key) return;
+    const request = acquisitionPayload();
+    if (!request.remote) { $('pahAcquireStatus').textContent = 'Enter an explicit remote to save.'; return; }
+    clearAcquisitionReview(); setAcquisitionBusy(true);
+    try {
+      await acquisitionPost('/api/components/acquisition-configuration', {key:request.key, remote:request.remote, branch:request.branch});
+      $('pahAcquireEffective').textContent = 'Remote saved. Explicit request and environment overrides still take precedence.';
+      $('pahAcquireStatus').textContent = 'Saved acquisition settings only. No clone performed.';
+    } catch (error) { $('pahAcquireStatus').textContent = `Save failed — ${error.message}`; }
+    finally { setAcquisitionBusy(false); }
+  }
+  async function reviewAcquisitionAction() {
+    if (acquireState.busy || !acquireState.key) return;
+    const request = acquisitionPayload();
+    clearAcquisitionReview(); setAcquisitionBusy(true);
+    $('pahAcquireStatus').textContent = 'Inspecting proposed source action…';
+    try {
+      const plan = await acquisitionPost('/api/components/acquisition-review', request);
+      if (plan.schema !== 'pah-acquisition-review@1' || plan.component_id !== request.key || plan.method !== request.method || typeof plan.plan_token !== 'string' || !plan.destination || typeof plan.network_required !== 'boolean') throw new Error('Invalid acquisition review.');
+      if (!$('pahEnvironmentDialog').open || $('pahEnvApplicationsPanel').hidden) {
+        $('pahAcquireStatus').textContent = 'Review discarded after leaving Applications. Review again.';
+        return;
+      }
+      acquireState.review = {request, plan};
+      const lines = [`Method: ${plan.method}`, `Previous source: ${plan.previous_source?.candidate || 'none'}`, `Destination / registered path: ${plan.destination}`];
+      if (plan.clone) lines.push(`Remote: ${plan.clone.remote}`, `Branch/tag: ${plan.clone.requested_branch_or_tag || 'remote HEAD'}`);
+      if (plan.archive) lines.push(`Archive: ${plan.archive}`, `SHA-256: ${plan.archive_sha256}`);
+      lines.push(`Network: ${plan.network_required ? 'requires explicit authorization' : 'none'}`, 'Registers source only. No package installation or launch.');
+      $('pahAcquirePlan').textContent = lines.join('\n'); $('pahAcquirePlan').hidden = false;
+      $('pahAcquireNetworkLabel').hidden = !plan.network_required || plan.network_blocked === true;
+      $('pahAcquireExecute').hidden = false;
+      $('pahAcquireStatus').textContent = plan.network_blocked === true ? 'Network acquisition is blocked by the host offline policy.' : 'Review the exact source and destination, then apply.';
+    } catch (error) { $('pahAcquireStatus').textContent = `Review failed — ${error.message}`; }
+    finally { setAcquisitionBusy(false); }
+  }
+  async function executeAcquisitionAction() {
+    if (acquireState.busy || !acquireState.review || $('pahAcquireExecute').disabled) return;
+    const {request, plan} = acquireState.review;
+    const allow_network = plan.network_required && $('pahAcquireNetwork').checked;
+    clearAcquisitionReview(); setAcquisitionBusy(true);
+    $('pahAcquireStatus').textContent = 'Acquiring or registering source… Do not repeat this operation.';
+    try {
+      const result = await acquisitionPost('/api/components/acquisition-execute', {request, plan_token:plan.plan_token, allow_network});
+      if (result.schema !== 'pah-acquisition-result@1' || result.component_id !== request.key || result.method !== request.method || result.destination !== plan.destination || result.registered !== true) throw new Error('Unconfirmed acquisition outcome.');
+      $('pahAcquireStatus').textContent = `Source registered: ${result.destination}. Package installation remains separate.`;
+      $('pahAcquireCurrent').textContent = `Registered source: ${result.destination}`;
+    } catch (error) {
+      $('pahAcquireStatus').textContent = `Acquisition failed or outcome uncertain — ${error.message}. Inspect current sources before retrying; a published source may have been retained.`;
+    } finally {
+      setAcquisitionBusy(false);
+      refreshEnvironmentModules(); refreshSharedInfrastructure(); refreshEnvironmentSources();
+    }
+  }
+  function bindAcquisitionPanel() {
+    for (const id of acquireInputs) $(id).addEventListener('input', () => { clearAcquisitionReview(); syncAcquisitionFields(); });
+    $('pahAcquireNetwork').onchange = () => { if (!acquireState.busy) setAcquisitionBusy(false); };
+    $('pahEnvironmentDialog').addEventListener('close', () => { if (!acquireState.busy) clearAcquisitionReview(); });
+    $('pahAcquireReview').onclick = reviewAcquisitionAction;
+    $('pahAcquireExecute').onclick = executeAcquisitionAction;
+    $('pahAcquireSaveRemote').onclick = saveAcquisitionRemote;
+    $('pahAcquireClose').onclick = () => { if (!acquireState.busy) { clearAcquisitionReview(); acquireState.key = null; $('pahAcquirePanel').hidden = true; } };
+  }
+
   function renderEnvironmentModuleSummary(profile = null) {
     const list = $('pahEnvironmentModuleList');
     const scope = $('pahEnvironmentModuleScope');
@@ -3058,6 +3181,13 @@
       version.className = 'small-muted';
       version.textContent = `Installed host version: ${item.version || 'not reported'} · ${item.registered ? 'registered' : 'not registered'}`;
       row.append(label, source, status, detail, version);
+      if (item.installation_status !== 'unresolved' && item.module_id !== 'research_search') {
+        const button = document.createElement('button');
+        button.type = 'button'; button.textContent = 'Manage source';
+        button.setAttribute('aria-label', `Manage source for ${label.textContent}`);
+        button.onclick = () => openAcquisitionPanel(item.module_id, label.textContent);
+        row.append(button);
+      }
       list.appendChild(row);
     }
     if (!modules.length) scope.textContent = 'No managed application declarations returned.';
@@ -3212,6 +3342,7 @@
     const tabs = [...document.querySelectorAll('[data-env-tab]')];
     const selected = tabs.find(tab => tab.dataset.envTab === key);
     if (!selected) return;
+    if (key !== 'applications' && !acquireState.busy) clearAcquisitionReview();
     for (const tab of tabs) {
       const active = tab === selected;
       tab.setAttribute('aria-selected', String(active));
@@ -6129,9 +6260,8 @@
     });
   }
 
-  $('pahEnvironmentSharedSource').onclick = () => {
-    configureComponentSource('pah_shared').then(() => refreshSharedInfrastructure()).catch(() => {});
-  };
+  bindAcquisitionPanel();
+  $('pahEnvironmentSharedSource').onclick = () => openAcquisitionPanel('pah_shared', 'PAH_Shared');
   // Open existing tool dialogs without stacking two modal windows.
   for (const id of ['workspaceNewButton', 'workspaceResourcesButton', 'moduleInstancesToggle', 'toolsComponentVersions', 'toolsPythonEnvironment']) {
     $(id).addEventListener('click', () => $('pahEnvironmentDialog').close(), {capture: true});

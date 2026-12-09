@@ -118,8 +118,11 @@ def plan_clone(root: Path, key: str, *, remote: str | None = None,
 
 def acquire_git(root: Path, key: str, *, remote: str | None = None,
                 branch: str | None = None, destination: Path | None = None,
-                allow_network: bool = False, register: bool = False) -> dict:
+                allow_network: bool = False, register: bool = False,
+                expected_plan: dict | None = None) -> dict:
     plan = plan_clone(root, key, remote=remote, branch=branch, destination=destination)
+    if expected_plan is not None and plan != expected_plan:
+        raise CloneError("Git acquisition plan changed; review again.")
     transport = plan["transport"]
     if plan["network_required"]:
         if any(os.environ.get(k, "").lower() in ("1", "true", "yes", "on") for k in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")):

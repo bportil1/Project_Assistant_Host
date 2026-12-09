@@ -25,6 +25,7 @@ from .component_versions import ComponentVersionError, ComponentVersionManager, 
 from .shared_infrastructure import shared_infrastructure_snapshot
 from .application_catalog import application_catalog
 from .acquisition_settings import acquisition_configuration, configure_remote, discover_at, preview_clone
+from .acquisition_actions import review_acquisition, execute_acquisition
 from .source_locations import SourceLocationError
 from .runtime_activation import verify_for_launch, staged_project_modules
 from .full_tools import FullToolManager
@@ -870,6 +871,20 @@ def create_app(
     def component_acquisition_plan():
         try:
             return jsonify({"ok": True, **preview_clone(component_versions.root, request.get_json(silent=True))})
+        except (SourceLocationError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/components/acquisition-review")
+    def component_acquisition_review():
+        try:
+            return jsonify({"ok": True, **review_acquisition(component_versions.root, request.get_json(silent=True))})
+        except (SourceLocationError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/components/acquisition-execute")
+    def component_acquisition_execute():
+        try:
+            return jsonify({"ok": True, **execute_acquisition(component_versions.root, request.get_json(silent=True))})
         except (SourceLocationError, OSError, RuntimeError) as exc:
             raise ComponentVersionError(str(exc)) from exc
 

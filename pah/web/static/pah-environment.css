@@ -156,3 +156,13 @@
 .pah-source-list li { min-width: 0; overflow-wrap: anywhere; }
 .pah-source-list .pah-environment-actions { margin: 4px 0 0; }
 #pahEnvironmentSourcesStatus { overflow-wrap: anywhere; }
+
+/* REL-LC-05D-03 source review panel */
+.pah-acquire-panel { margin-bottom: 12px; }
+.pah-acquire-panel[hidden], .pah-acquire-panel [hidden] { display: none !important; }
+.pah-acquire-panel label { display: block; font-size: 12px; font-weight: 600; }
+.pah-acquire-panel input:not([type=checkbox]), .pah-acquire-panel select {
+  width: 100%; box-sizing: border-box; padding: 6px 8px; margin: 3px 0 6px;
+  color: #172e42; background: white; border: 1px solid #a4bac8; border-radius: 5px;
+}
+.pah-acquire-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }

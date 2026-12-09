@@ -584,7 +584,37 @@
       </section>
       <section id="pahEnvApplicationsPanel" role="tabpanel" aria-labelledby="pahEnvApplicationsTab" data-env-panel="applications" hidden>
         <h3 id="pahEnvAppsTitle">Applications</h3>
-        <p class="small-muted">All managed applications are listed, including missing sources and packages. Source eligibility, installed metadata, workspace enablement and runtime availability are separate observations. Acquisition and installation controls will follow; use Sources &amp; compatibility to locate existing sources.</p>
+        <p class="small-muted">All managed applications are listed, including missing sources and packages. Source eligibility, installed metadata, workspace enablement and runtime availability are separate observations. Use Manage source to acquire or register a standalone source. Package installation is a separate operation.</p>
+        <div id="pahAcquirePanel" class="pah-environment-infrastructure pah-acquire-panel" hidden>
+          <strong id="pahAcquireTitle">Manage source</strong>
+          <span id="pahAcquireCurrent" class="small-muted"></span>
+          <label for="pahAcquireMethod">Source method</label>
+          <select id="pahAcquireMethod"><option value="git">Clone Git repository</option><option value="zip">Import local ZIP archive</option><option value="locate">Register existing source directory</option></select>
+          <div id="pahAcquireGitFields">
+            <label for="pahAcquireRemote">Explicit remote (blank uses saved settings)</label>
+            <input id="pahAcquireRemote" type="text" spellcheck="false" placeholder="SSH/HTTPS URL or absolute local Git path">
+            <label for="pahAcquireBranch">Branch or tag (optional)</label>
+            <input id="pahAcquireBranch" type="text" spellcheck="false">
+            <span id="pahAcquireEffective" class="small-muted"></span>
+            <button id="pahAcquireSaveRemote" type="button">Save remote settings</button>
+          </div>
+          <div id="pahAcquireLocalFields" hidden>
+            <label for="pahAcquirePath">Absolute path on the PAH host</label>
+            <input id="pahAcquirePath" type="text" spellcheck="false">
+          </div>
+          <div id="pahAcquireDestinationFields">
+            <label for="pahAcquireDestination">New destination (blank uses canonical default)</label>
+            <input id="pahAcquireDestination" type="text" spellcheck="false">
+          </div>
+          <div class="pah-environment-actions">
+            <button id="pahAcquireReview" type="button">Review source action</button>
+            <button id="pahAcquireClose" type="button">Close source manager</button>
+          </div>
+          <pre id="pahAcquirePlan" class="pah-environment-python" hidden></pre>
+          <label id="pahAcquireNetworkLabel" hidden><input id="pahAcquireNetwork" type="checkbox"> Authorize network for this reviewed clone only</label>
+          <button id="pahAcquireExecute" type="button" hidden disabled>Apply reviewed source action</button>
+          <span id="pahAcquireStatus" role="status" aria-live="polite" class="small-muted"></span>
+        </div>
         <ul id="pahEnvironmentModuleList" class="pah-environment-module-list" aria-label="Available application status"><li>Checking applications…</li></ul>
         <p id="pahEnvironmentModuleScope" role="status" class="small-muted">Application context not checked.</p>
         <div class="pah-environment-actions">
@@ -603,7 +633,7 @@
         </div>
         <div class="pah-environment-actions">
           <button id="pahEnvironmentSharedRefresh" type="button">Refresh readiness</button>
-          <button id="pahEnvironmentSharedSource" type="button">Locate PAH_Shared source…</button>
+          <button id="pahEnvironmentSharedSource" type="button">Manage PAH_Shared source…</button>
         </div>
       </section>
       <section id="pahEnvSourcesPanel" role="tabpanel" aria-labelledby="pahEnvSourcesTab" data-env-panel="sources" hidden>
