@@ -105,6 +105,7 @@ def test_worker_progress_duplicate_prevention_and_result(host,monkeypatch):
     finally: release.set()
     job=terminal(jobs); assert job['state']=='completed' and job['restart_required']
     assert json.loads(Path(job['log']).with_name('result.json').read_text())['id']==job['id']
+    with pytest.raises(actions.InstallationActionError,match='Restart PAH'): jobs.start(host,payload)
 
 
 @pytest.mark.parametrize('exit_code',[1,17])

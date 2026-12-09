@@ -583,8 +583,24 @@
         </div>
       </section>
       <section id="pahEnvApplicationsPanel" role="tabpanel" aria-labelledby="pahEnvApplicationsTab" data-env-panel="applications" hidden>
-        <h3 id="pahEnvAppsTitle">Applications</h3>
-        <p class="small-muted">All managed applications are listed, including missing sources and packages. Source eligibility, installed metadata, workspace enablement and runtime availability are separate observations. Use Manage source to acquire or register a standalone source. Package installation is a separate operation.</p>
+        <h3 id="pahEnvAppsTitle">Application Manager</h3>
+        <p class="small-muted">Installation belongs to this host; workspace selection is separate. Metadata and registration are observations, not a full launch test.</p>
+        <div class="pah-environment-actions pah-manager-toolbar">
+          <a class="workspace-launcher-link" href="/setup">Installation setup / profiles</a>
+          <button id="pahEnvironmentModulesRefresh" type="button">Refresh application status</button>
+          <button id="pahEnvironmentManageModules" type="button">Manage workspace selections…</button>
+        </div>
+        <p id="pahEnvironmentModuleScope" role="status" class="small-muted">Application context not checked.</p>
+        <div class="pah-environment-infrastructure">
+          <strong>Required PAH_Shared infrastructure</strong>
+          <span id="pahManagerShared" class="small-muted">Source not checked.</span>
+          <div class="pah-environment-actions"><button id="pahManagerSharedOpen" type="button">Infrastructure status / repair</button></div>
+        </div>
+        <div class="pah-environment-infrastructure">
+          <strong>Host installation activity</strong>
+          <span id="pahManagerJob" role="status" class="small-muted">Installation status not checked.</span>
+          <div class="pah-environment-actions"><button id="pahManagerJobOpen" type="button">Installation diagnostics</button></div>
+        </div>
         <div id="pahAcquirePanel" class="pah-environment-infrastructure pah-acquire-panel" hidden>
           <strong id="pahAcquireTitle">Manage source</strong>
           <span id="pahAcquireCurrent" class="small-muted"></span>
@@ -628,13 +644,7 @@
           <button id="pahInstallClose" type="button">Close installation panel</button>
           <pre id="pahInstallStatus" class="pah-environment-python" role="status" aria-live="polite"></pre>
         </div>
-        <div class="pah-environment-actions"><a class="workspace-launcher-link" href="/setup">Installation setup / profiles</a></div>
-        <ul id="pahEnvironmentModuleList" class="pah-environment-module-list" aria-label="Available application status"><li>Checking applications…</li></ul>
-        <p id="pahEnvironmentModuleScope" role="status" class="small-muted">Application context not checked.</p>
-        <div class="pah-environment-actions">
-          <button id="pahEnvironmentModulesRefresh" type="button">Refresh application status</button>
-          <button id="pahEnvironmentManageModules" type="button">Manage workspace selections…</button>
-        </div>
+        <ul id="pahEnvironmentModuleList" class="pah-environment-module-list pah-manager-list" aria-label="Available application status"><li>Checking applications…</li></ul>
       </section>
       <section id="pahEnvInfrastructurePanel" role="tabpanel" aria-labelledby="pahEnvInfrastructureTab" data-env-panel="infrastructure" hidden>
         <h3 id="pahEnvInfrastructureTitle">Required Infrastructure</h3>
@@ -647,8 +657,8 @@
         </div>
         <div class="pah-environment-actions">
           <button id="pahEnvironmentSharedRefresh" type="button">Refresh readiness</button>
-          <button id="pahEnvironmentSharedSource" type="button">Manage PAH_Shared source…</button>
-          <button id="pahEnvironmentSharedInstall" type="button">Install / reconcile required infrastructure…</button>
+          <button id="pahEnvironmentSharedSource" data-manager-mutation type="button">Manage PAH_Shared source…</button>
+          <button id="pahEnvironmentSharedInstall" data-manager-mutation type="button">Install / reconcile required infrastructure…</button>
         </div>
       </section>
       <section id="pahEnvSourcesPanel" role="tabpanel" aria-labelledby="pahEnvSourcesTab" data-env-panel="sources" hidden>

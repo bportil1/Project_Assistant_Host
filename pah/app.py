@@ -840,7 +840,8 @@ def create_app(
                                   "workspace_launch_project_instance", "launcher_open_workspace", "research_search_launch"} or (
                     request.path.startswith("/api/orchestration/") and request.path.endswith("/launch"))
             source_change = endpoint in {"component_acquisition_execute", "component_source_configuration_save",
-                                         "component_acquisition_configuration_save"}
+                                         "component_acquisition_configuration_save", "component_versions_source",
+                                         "component_versions_fetch", "component_versions_update", "component_versions_test"}
             if (installation_jobs.busy() and (launch or source_change)) or (launch and installation_jobs.restart_pending()):
                 return error_response(RuntimeError("Installation in progress or restart required; wait for completion and restart PAH."), 409)
         # Opt-in optimistic concurrency: updated PAH clients attach the token
@@ -873,13 +874,15 @@ def create_app(
         selection = context_selection()
         context = orchestration_context()
         payload = application_catalog(
-            component_versions.root, enabled=workspaces.enabled_modules(),
+            component_versions.root, enabled=workspaces.enabled_modules() if workspaces.active_workspace_id else (),
             registered=(item.module_id for item in module_registry.all()),
             runtime_status=lambda key: runtime_registry.status(key, context.for_module(key)).to_dict(),
         )
         return jsonify({"ok": True, "workspace_id": workspaces.active_workspace_id,
                         "host_project_id": selection.host_project_id,
-                        "context_token": selection.context_token, **payload})
+                        "context_token": selection.context_token,
+                        "installation_job": installation_jobs.status()["job"],
+                        "restart_required": installation_jobs.restart_pending(), **payload})
 
     @app.get("/api/infrastructure/shared")
     def infrastructure_shared_status():

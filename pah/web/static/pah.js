@@ -3022,6 +3022,28 @@
 
   // REL-LC-05D-03: host-wide source actions, not workspace package installation.
   const acquireState = {key: null, sequence: 0, busy: false, review: null};
+  let managerObservation = null;
+  let managerWorkspaceBusy = false;
+  function managerMutationBlocked() {
+    return acquireState.busy || installState.busy || installState.restartRequired || managerWorkspaceBusy ||
+      managerObservation?.restart_required === true ||
+      ['queued','running'].includes(managerObservation?.installation_job?.state);
+  }
+  function syncManagerActions() {
+    for (const button of document.querySelectorAll('[data-manager-mutation]'))
+      button.disabled = managerMutationBlocked();
+  }
+  function showManagerJob(job, restartRequired = false) {
+    $('pahManagerJob').textContent = job ? `${job.key}: ${job.state} — ${job.message || ''}${restartRequired || job.restart_required ? ' · Restart PAH before further installation or launch.' : ''}${job.log ? ` · Log: ${job.log}` : ''}` : 'No installation job in this host session.';
+  }
+  function closeManagerAcquisition() {
+    clearAcquisitionReview(); acquireState.key = null; acquireState.sequence++;
+    $('pahAcquirePanel').hidden = true;
+  }
+  function closeManagerInstallation() {
+    clearInstallReview(); installState.key = null;
+    $('pahInstallPanel').hidden = true;
+  }
   const acquireInputs = ['pahAcquireMethod', 'pahAcquireRemote', 'pahAcquireBranch', 'pahAcquirePath', 'pahAcquireDestination'];
   function clearAcquisitionReview() {
     acquireState.review = null;
@@ -3040,6 +3062,7 @@
   }
   function setAcquisitionBusy(busy) {
     acquireState.busy = busy;
+    syncManagerActions();
     for (const id of [...acquireInputs, 'pahAcquireSaveRemote', 'pahAcquireReview', 'pahAcquireClose', 'pahAcquireNetwork']) $(id).disabled = busy;
     $('pahAcquireExecute').disabled = busy || !acquireState.review || acquireState.review.plan.network_blocked === true || (acquireState.review.plan.network_required && !$('pahAcquireNetwork').checked);
   }
@@ -3052,7 +3075,8 @@
   }
   const acquisitionPost = (path, body) => api(path, {method:'POST', body: JSON.stringify(body)});
   async function openAcquisitionPanel(key, label) {
-    if (acquireState.busy) return;
+    if (managerMutationBlocked()) return;
+    closeManagerInstallation();
     const seq = ++acquireState.sequence;
     acquireState.key = key;
     selectEnvironmentPanel('applications', {refresh:false});
@@ -3140,10 +3164,10 @@
     $('pahAcquireReview').onclick = reviewAcquisitionAction;
     $('pahAcquireExecute').onclick = executeAcquisitionAction;
     $('pahAcquireSaveRemote').onclick = saveAcquisitionRemote;
-    $('pahAcquireClose').onclick = () => { if (!acquireState.busy) { clearAcquisitionReview(); acquireState.key = null; $('pahAcquirePanel').hidden = true; } };
+    $('pahAcquireClose').onclick = () => { if (!acquireState.busy) closeManagerAcquisition(); };
   }
 
-  const installState = {key:null, review:null, busy:false, timer:null, jobId:null, sequence:0};
+  const installState = {key:null, review:null, busy:false, timer:null, jobId:null, sequence:0, restartRequired:false, submitting:false};
   function clearInstallReview() {
     installState.review = null;
     $('pahInstallPlan').hidden = true;
@@ -3154,12 +3178,15 @@
     $('pahInstallStart').disabled = true;
   }
   function syncInstallControls() {
-    const busy = installState.busy;
+    const busy = installState.busy || installState.restartRequired || !installState.key;
+    syncManagerActions();
     for (const id of ['pahInstallMode','pahInstallReview','pahInstallNetwork']) $(id).disabled = busy;
     $('pahInstallStart').disabled = busy || !installState.review || installState.review.plan.network_blocked ||
       (installState.review.request.mode === 'online' && !$('pahInstallNetwork').checked);
   }
   async function checkInstallationStatus() {
+    if (installState.submitting) return;
+    installState.busy = true; syncInstallControls();
     if (installState.timer) clearTimeout(installState.timer);
     installState.timer = null;
     const seq = ++installState.sequence;
@@ -3170,6 +3197,9 @@
       const job = result.job;
       const wasActive = installState.jobId && installState.busy;
       installState.busy = Boolean(job && ['queued','running'].includes(job.state));
+      installState.restartRequired = Boolean(job?.restart_required);
+      if (managerObservation) { managerObservation.installation_job = job; managerObservation.restart_required = installState.restartRequired; }
+      showManagerJob(job, installState.restartRequired);
       if (job) {
         installState.jobId = job.id;
         $('pahInstallStatus').textContent = `${job.key}: ${job.state} — ${job.message}\nLog: ${job.log}\nLog bytes: ${job.log_bytes ?? 'unknown'}${job.restart_required ? '\nRestart required before relying on discovery.' : ''}`;
@@ -3179,12 +3209,13 @@
     } catch (error) {
       if (seq !== installState.sequence) return;
       installState.busy = true;
+      $('pahManagerJob').textContent = 'Installation status uncertain. Open diagnostics to check again.';
       $('pahInstallStatus').textContent = `Installation status uncertain — ${error.message}. Check status before retrying.`;
     } finally { if (seq === installState.sequence) syncInstallControls(); }
   }
   function openInstallationPanel(key, label) {
-    if (installState.busy && !$('pahInstallPanel').hidden) return;
-    if (installState.busy && installState.key && installState.key !== key) return;
+    if (managerMutationBlocked()) return;
+    closeManagerAcquisition();
     selectEnvironmentPanel('applications', {refresh:false});
     installState.key = key;
     $('pahInstallPanel').hidden = false;
@@ -3193,13 +3224,13 @@
     installState.busy = true; syncInstallControls(); checkInstallationStatus();
   }
   async function reviewInstallationAction() {
-    if (installState.busy || !installState.key) return;
+    if (managerMutationBlocked() || !installState.key) return;
     const request = {key:installState.key, mode:$('pahInstallMode').value};
-    clearInstallReview(); installState.busy = true; syncInstallControls();
+    clearInstallReview(); installState.busy = true; installState.submitting = true; syncInstallControls();
     try {
       const plan = await acquisitionPost('/api/components/installation-review', request);
       if (plan.schema !== 'pah-installation-review@1' || plan.key !== request.key || plan.mode !== request.mode || typeof plan.plan_token !== 'string' || !Array.isArray(plan.sources)) throw new Error('Invalid installation review');
-      if (!$('pahEnvironmentDialog').open || $('pahEnvApplicationsPanel').hidden || $('pahInstallPanel').hidden) return;
+      if (!$('pahEnvironmentDialog').open || $('pahEnvApplicationsPanel').hidden || $('pahInstallPanel').hidden || installState.key !== request.key) return;
       installState.review = {request, plan};
       $('pahInstallPlan').textContent = [`Interpreter: ${plan.interpreter}`, `Dependency mode: ${plan.mode}`, ...plan.sources.map(s => `${s.key}: ${s.path}${s.extra ? ` [${s.extra}]` : ''}`), 'Existing host environment will be modified. No repository acquisition or update. Restart required.'].join('\n');
       $('pahInstallPlan').hidden = false;
@@ -3207,13 +3238,13 @@
       $('pahInstallStart').hidden = false;
       $('pahInstallStatus').textContent = plan.network_blocked ? 'Host offline policy prohibits dependency downloads.' : 'Review selected sources and interpreter before installing.';
     } catch (error) { $('pahInstallStatus').textContent = `Installation review failed — ${error.message}`; }
-    finally { installState.busy = false; syncInstallControls(); }
+    finally { installState.submitting = false; installState.busy = false; syncInstallControls(); }
   }
   async function startInstallationAction() {
-    if (installState.busy || !installState.review || $('pahInstallStart').disabled) return;
+    if (managerMutationBlocked() || !installState.review || $('pahInstallStart').disabled) return;
     const {request, plan} = installState.review;
     const allow_network = request.mode === 'online' && $('pahInstallNetwork').checked;
-    clearInstallReview(); installState.busy = true; syncInstallControls();
+    clearInstallReview(); installState.busy = true; installState.submitting = true; syncInstallControls();
     $('pahInstallStatus').textContent = 'Submitting reviewed installation…';
     try {
       const result = await acquisitionPost('/api/components/installation-start', {request, plan_token:plan.plan_token, allow_network});
@@ -3221,17 +3252,26 @@
     } catch (error) {
       $('pahInstallStatus').textContent = `Submission failed or uncertain — ${error.message}. Checking current job status.`;
     }
+    installState.submitting = false;
     await checkInstallationStatus();
   }
   function bindInstallationPanel() {
     $('pahInstallReview').onclick = reviewInstallationAction;
     $('pahInstallStart').onclick = startInstallationAction;
-    $('pahInstallCheck').onclick = () => { if (!installState.review && (!installState.busy || installState.jobId || !installState.timer)) checkInstallationStatus(); };
+    $('pahInstallCheck').onclick = () => { if (!installState.review && !installState.submitting) checkInstallationStatus(); };
     $('pahInstallMode').onchange = clearInstallReview;
     $('pahInstallNetwork').onchange = syncInstallControls;
-    $('pahInstallClose').onclick = () => { clearInstallReview(); $('pahInstallPanel').hidden = true; };
+    $('pahInstallClose').onclick = closeManagerInstallation;
     $('pahEnvironmentDialog').addEventListener('close', clearInstallReview);
     $('pahEnvironmentSharedInstall').onclick = () => openInstallationPanel('pah_shared','PAH_Shared');
+    $('pahManagerSharedOpen').onclick = () => selectEnvironmentPanel('infrastructure', {focus:true});
+    $('pahManagerJobOpen').onclick = () => {
+      if (acquireState.busy || installState.submitting || managerWorkspaceBusy) return;
+      closeManagerAcquisition(); clearInstallReview(); installState.key = null;
+      $('pahInstallPanel').hidden = false;
+      $('pahInstallTitle').textContent = 'Host installation diagnostics';
+      installState.busy = true; syncInstallControls(); checkInstallationStatus();
+    };
   }
 
   function renderEnvironmentModuleSummary(profile = null) {
@@ -3239,6 +3279,9 @@
     const scope = $('pahEnvironmentModuleScope');
     if (!list || !scope) return;
     list.replaceChildren();
+    managerObservation = null;
+    $('pahManagerShared').textContent = 'Source not checked.';
+    $('pahManagerJob').textContent = 'Installation status not checked.';
     if (!profile) {
       scope.textContent = 'Application management status needs refresh.';
       return;
@@ -3247,6 +3290,10 @@
       scope.textContent = 'Application status belongs to another host context. Refresh after synchronizing the host editor.';
       return;
     }
+    managerObservation = profile;
+    showManagerJob(profile.installation_job, profile.restart_required);
+    const sharedSource = profile.shared_source;
+    $('pahManagerShared').textContent = sharedSource?.standalone_eligible ? 'Required source available. Inspect installed readiness separately.' : 'Required source not confirmed. Locate or acquire it before installing applications.';
     scope.textContent = `Host editor workspace: ${activeResearchWorkspace()?.name || 'none'} · repository: ${state.workspace || 'none'} · running host interpreter (staged environments are not checked)`;
     if (profile.staged_configuration_error) scope.textContent += ' · staged configuration unreadable';
     const modules = (profile.modules || []).filter(item =>
@@ -3261,7 +3308,7 @@
       const status = document.createElement('span');
       const installation = item.installation_status === 'metadata_present' ? 'Package metadata present' :
         item.installation_status === 'missing' ? 'Not installed in host' : `Installation: ${item.installation_status || 'unknown'}`;
-      status.textContent = `${installation} · ${item.enabled ? 'workspace enabled' : 'workspace disabled'}${item.staged ? ' · independent environment staged (unverified)' : ''}`;
+      status.textContent = `${installation} · ${!profile.workspace_id ? 'no workspace selected' : item.enabled ? 'workspace enabled' : 'workspace disabled'}${item.staged ? ' · independent environment staged (unverified)' : ''}`;
       const detail = document.createElement('span');
       const runtime = item.runtime;
       detail.textContent = runtime ?
@@ -3272,27 +3319,61 @@
       version.className = 'small-muted';
       version.textContent = `Installed host version: ${item.version || 'not reported'} · ${item.registered ? 'registered' : 'not registered'}`;
       row.append(label, source, status, detail, version);
-      if (item.installation_status !== 'unresolved' && item.module_id !== 'research_search') {
+      row.dataset.applicationKey = item.module_id;
+      const actions = document.createElement('div');
+      actions.className = 'pah-environment-actions';
+      const action = (text, title, handler, mutation = true) => {
         const button = document.createElement('button');
-        button.type = 'button'; button.textContent = 'Manage source';
-        button.setAttribute('aria-label', `Manage source for ${label.textContent}`);
-        button.onclick = () => openAcquisitionPanel(item.module_id, label.textContent);
-        row.append(button);
-        if (observation.standalone_eligible) {
-          const install = document.createElement('button');
-          install.type = 'button'; install.textContent = 'Install / reconcile';
-          install.setAttribute('aria-label', `Install ${label.textContent}`);
-          install.onclick = () => openInstallationPanel(item.module_id, label.textContent);
-          row.append(install);
+        button.type = 'button'; button.textContent = text;
+        button.setAttribute('aria-label', title);
+        if (mutation) button.dataset.managerMutation = '';
+        button.onclick = () => {
+          if (managerObservation !== profile || !environmentContextMatches(profile) || (mutation && managerMutationBlocked())) return;
+          handler();
+        };
+        actions.append(button);
+      };
+      if (item.installation_status !== 'unresolved' && item.module_id !== 'research_search') {
+        action(observation.standalone_eligible ? 'Manage source' : 'Acquire / locate source',
+          `Manage source for ${label.textContent}`, () => openAcquisitionPanel(item.module_id, label.textContent));
+        if (observation.standalone_eligible && sharedSource?.standalone_eligible) {
+          action(item.installation_status === 'missing' ? 'Install' : 'Install / reconcile',
+            `Install ${label.textContent}`, () => openInstallationPanel(item.module_id, label.textContent));
+        } else if (observation.standalone_eligible) {
+          action('Resolve required infrastructure', `Resolve infrastructure for ${label.textContent}`,
+            () => selectEnvironmentPanel('infrastructure', {focus:true}), false);
+        }
+        if (observation.standalone_eligible && observation.source_kind === 'git') {
+          action('Repository updates', `Repository updates for ${label.textContent}`, async () => {
+            closeManagerAcquisition(); closeManagerInstallation();
+            $('pahEnvironmentDialog').close();
+            await openComponentVersionsDialog(item.module_id);
+          });
+        }
+        if (profile.workspace_id && item.registered && item.installation_status === 'metadata_present') {
+          action(item.enabled ? 'Disable in workspace' : 'Enable in workspace',
+            `${item.enabled ? 'Disable' : 'Enable'} ${label.textContent} in workspace`, async () => {
+              if (item.enabled && !confirm(`Disable ${label.textContent} in this workspace? Its managed runtime may stop.`)) return;
+              closeManagerAcquisition(); closeManagerInstallation();
+              managerWorkspaceBusy = true; syncManagerActions();
+              try { await saveWorkspaceModule(item.module_id, !item.enabled); }
+              catch (error) { toast(error.message, true); }
+              finally { managerWorkspaceBusy = false; await refreshEnvironmentModules(); }
+            });
         }
       }
+      row.append(actions);
       list.appendChild(row);
     }
+    syncManagerActions();
     if (!modules.length) scope.textContent = 'No managed application declarations returned.';
   }
 
   async function refreshEnvironmentModules() {
     const request = ++environmentModuleRequest;
+    managerObservation = null;
+    $('pahManagerShared').textContent = 'Checking required source…';
+    $('pahManagerJob').textContent = 'Checking installation status…';
     $('pahEnvironmentModuleList').replaceChildren();
     $('pahEnvironmentModuleScope').textContent = 'Checking local application status…';
     try {
@@ -3302,6 +3383,8 @@
       renderEnvironmentModuleSummary(profile);
     } catch (error) {
       if (request !== environmentModuleRequest) return;
+      $('pahManagerShared').textContent = 'Source status unavailable.';
+      $('pahManagerJob').textContent = 'Status unavailable. Open installation diagnostics to check again.';
       $('pahEnvironmentModuleScope').textContent = `Application status unavailable — ${error.message}`;
     }
   }
@@ -3440,8 +3523,8 @@
     const tabs = [...document.querySelectorAll('[data-env-tab]')];
     const selected = tabs.find(tab => tab.dataset.envTab === key);
     if (!selected) return;
-    if (key !== 'applications' && !acquireState.busy) clearAcquisitionReview();
-    if (key !== 'applications') clearInstallReview();
+    if (key !== 'applications' && !acquireState.busy) closeManagerAcquisition();
+    if (key !== 'applications') closeManagerInstallation();
     for (const tab of tabs) {
       const active = tab === selected;
       tab.setAttribute('aria-selected', String(active));
@@ -4246,7 +4329,7 @@
     }
   }
 
-  async function openComponentVersionsDialog() {
+  async function openComponentVersionsDialog(componentKey = null) {
     if (state.componentVersions.busy) return;
     closeServiceMenus();
     const dialog = $('componentVersionsDialog');
@@ -4255,6 +4338,11 @@
     $('componentVersionsAllowNetwork').checked = false;
     dialog.showModal();
     await reloadComponentVersionStatus({preserveSelection: false});
+    if (componentKey && dialog.open && !state.componentVersions.stale) {
+      const input = [...document.querySelectorAll('#componentVersionsRows input[data-component-key]')].find(el => el.dataset.componentKey === componentKey);
+      if (input && !input.disabled) { input.checked = true; updateComponentVersionControls(); }
+      else componentVersionResult('Selected repository unavailable; inspect local status before proceeding.');
+    }
   }
 
   function describeCompatibility(report) {

@@ -166,5 +166,13 @@ def test_browser_review_workflow():
             resolve(8,{**snapshot,'updated':{'components':[{'key':'pah','old':old,'new':new,'changed':True}]}})
             page.locator('#componentVersionsResult').get_by_text('Reconcile and verify',exact=False).wait_for()
             assert not page.locator('#componentVersionsReview').is_visible()
+            page.locator('#componentVersionsClose').click()
+            page.evaluate("()=>{openVersions('ml_lab');}")
+            resolve(9,snapshot)
+            page.locator('[data-component-key="ml_lab"]').wait_for()
+            page.wait_for_function("document.querySelector('[data-component-key=ml_lab]').checked")
+            assert page.locator('#componentVersionsRows input:checked').count() == 1
+            assert request(9)['path'] == '/api/components/status'
+            assert page.evaluate('requests.length') == 10
         finally:
             browser.close()

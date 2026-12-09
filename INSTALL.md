@@ -456,3 +456,7 @@ restart PAH after installation, then enable the application for the workspace.
 The action does not clone repositories, provision browser/system tools or
 activate independent environments. A failed install can leave partial package
 changes. See `docs/architecture/rel-lc/REL-LC-05D_04_IN_APP_INSTALLATION.md`.
+
+### Manage an existing installation
+
+Open **Tools → Environment → Applications** for the Application Manager. It shows all managed application declarations, including missing owners. Resolve required PAH_Shared source prerequisites before installing a selected application. Each Git-backed application links to the existing repository status/review dialog with that owner selected; this does not fetch or update automatically. Use Installation diagnostics to inspect the current host installation job, including its local log path and restart requirement. Restart the PAH process after a package-changing installation attempt before submitting another installation or launching applications. Workspace enablement is separate from installation. Existing source and runtime observations are not proof of full scientific readiness.

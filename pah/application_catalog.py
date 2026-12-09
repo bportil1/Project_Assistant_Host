@@ -95,4 +95,5 @@ def application_catalog(root: Path, *, enabled: Iterable[str] = (),
         rows.append(item)
     return {'schema': 'pah-application-catalog@1', 'modules': rows,
             'environment': 'running_host', 'staged_configuration_error': staged_error,
+            'shared_source': resolve_source(root, 'pah_shared').to_dict(),
             'dependency_verification': 'not_performed', 'execution_authorized': False}

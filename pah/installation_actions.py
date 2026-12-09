@@ -149,6 +149,8 @@ class InstallationJobs:
         with self._lock:
             if self._job and self._job['state'] in ('queued', 'running'):
                 raise InstallationActionError('An installation is already in progress.')
+            if self._restart_pending:
+                raise InstallationActionError('Restart PAH before starting another installation.')
             plan = review_installation(root, payload['request'])
             if plan['plan_token'] != payload['plan_token']:
                 raise InstallationActionError('Installation review is stale; review again.')

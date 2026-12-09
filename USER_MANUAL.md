@@ -217,3 +217,7 @@ For fresh installs, optional modules, and diagnostics, continue to the [Installa
 ---
 
 **Attribution and antecedents.** This manual was prepared and authored by **Bryan Portillo** for PAH. PAH's orchestration behavior is distinct from the scientific methods, editors, runtime libraries, and individual applications supplied by independent projects. Their respective origins and contributions should not be attributed to PAH by implication.
+
+### Application Manager
+
+Under **Tools → Environment → Applications**, use Acquire / locate source for missing owners, Manage source for existing sources, and Install / reconcile for validated sources with the required infrastructure source available. Infrastructure status / repair opens the existing Shared readiness panel. Repository updates opens the existing reviewed updater with the selected Git owner preselected; review and apply remain distinct. Installation diagnostics shows the current host-session job and retained log path, even when the initiating panel was closed. After restart, prior logs remain in `.pah/installation-jobs/`; the live manager does not claim to reconstruct historical jobs. Registered applications with valid host package metadata can be enabled or disabled in the selected workspace. Disabling requires confirmation because it can stop that workspace's managed runtime. No workspace is implicitly created or enabled by acquisition or installation.
