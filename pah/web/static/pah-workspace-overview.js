@@ -1,6 +1,14 @@
 (() => {
   'use strict';
   const home = document.getElementById('workspaceHome');
+  let interactiveSessionId = null;
+  let sessionClosing = false;
+  let pendingLaunches = 0;
+  const launchButtons = [...document.querySelectorAll('.workspace-project-launch button')];
+  function updateLaunchButtons() {
+    for (const button of launchButtons) button.disabled = !interactiveSessionId || sessionClosing || button.dataset.pending === 'true';
+  }
+  updateLaunchButtons();
   // Per-tab, per-workspace, per-host presentation preferences only. Storage
   // failures (private browsing, file fixtures) leave native disclosure usable.
   const disclosureKey = home && JSON.stringify(['pah.workspace.home.v1', home.dataset.hostId, home.dataset.workspaceId]);
@@ -29,26 +37,29 @@
     launch.addEventListener('submit', async event => {
       event.preventDefault();
       const button = launch.querySelector('button');
-      if (button.disabled) return;
+      if (button.disabled || !interactiveSessionId || sessionClosing) return;
+      const launchSession = interactiveSessionId;
       const status = launch.querySelector('.launch-status');
       const project = launch.elements.namedItem('project_id').value;
       if (!project || !home) return;
-      button.disabled = true;
+      button.dataset.pending = 'true';
+      pendingLaunches++;
+      updateLaunchButtons();
       status.textContent = 'Requesting independent instance…';
       try {
         const path = [home.dataset.workspaceId, project, launch.dataset.moduleId].map(encodeURIComponent);
-        const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/modules/${path[2]}/instances`, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+        const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/modules/${path[2]}/instances`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:launchSession})});
         const data = await response.json();
         const instance = data.instance;
         if (!response.ok || !data.ok) throw new Error(data.error || 'Launch failed');
-        if (instance?.workspace_id !== home.dataset.workspaceId || instance?.owner_instance_id !== home.dataset.hostId || instance?.workspace_project_id !== project || instance?.module_id !== launch.dataset.moduleId || !instance?.module_instance_id) throw new Error('Unconfirmed instance registration');
+        if (instance?.workspace_id !== home.dataset.workspaceId || instance?.owner_instance_id !== home.dataset.hostId || instance?.workspace_project_id !== project || instance?.launch_session_id !== launchSession || instance?.module_id !== launch.dataset.moduleId || !instance?.module_instance_id) throw new Error('Unconfirmed instance registration');
         status.textContent = 'Instance registered; browser readiness not verified. ';
         const link = document.createElement('a');
         link.href = `/workspaces/${path[0]}/instances/${encodeURIComponent(instance.module_instance_id)}/open`;
         link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open registered instance';
         status.append(link);
       } catch (error) { status.textContent = `${error.message}. Check registered activity before retrying.`; }
-      finally { button.disabled = false; }
+      finally { delete button.dataset.pending; pendingLaunches--; updateLaunchButtons(); if (instancesPanel?.open) loadActivity(); }
     });
   }
   const form = document.getElementById('addProjectForm');
@@ -120,23 +131,28 @@
   const instancesPanel = document.getElementById('workspaceInstancesPanel');
   const instancesHolder = document.getElementById('workspaceInstances');
   const activityRefresh = document.getElementById('workspaceActivityRefresh');
+  const activityScope = document.getElementById('workspaceActivityScope');
   let activityBusy = false;
   async function loadActivity() {
     if (!instancesPanel || !instancesHolder || activityBusy) return;
+    const session = activityScope?.value === 'all' ? null : interactiveSessionId;
+    if (activityScope?.value !== 'all' && !session) { instancesHolder.textContent = 'Current session unavailable. Choose all registered instances to inspect workspace activity explicitly.'; return; }
     activityBusy = true;
+    if (activityScope) activityScope.disabled = true;
     instancesHolder.textContent = 'Loading workspace instance activity…';
     if (activityRefresh) activityRefresh.disabled = true;
     try {
       const workspace = encodeURIComponent(instancesPanel.dataset.workspaceId);
-      const response = await fetch(`/api/research-workspaces/${workspace}/instance-activity`, {cache: 'no-store'});
+      const suffix = session ? `?launch_session_id=${encodeURIComponent(session)}` : '';
+      const response = await fetch(`/api/research-workspaces/${workspace}/instance-activity${suffix}`, {cache: 'no-store'});
       if (!response.ok) throw new Error(`Could not load workspace activity (${response.status})`);
       const data = await response.json();
-      if (data.workspace_id !== instancesPanel.dataset.workspaceId || data.host_instance_id !== home.dataset.hostId) throw new Error('Workspace activity scope mismatch.');
+      if (data.workspace_id !== instancesPanel.dataset.workspaceId || data.host_instance_id !== home.dataset.hostId || (data.launch_session_id ?? null) !== session || (session && session !== interactiveSessionId)) throw new Error('Workspace activity scope mismatch.');
       const count = document.getElementById('workspaceInstanceCount');
       if (count) count.textContent = `${data.instance_count} registered`;
       instancesHolder.replaceChildren();
       if (!data.instances?.length) {
-        instancesHolder.textContent = 'No registered application instances in this workspace and PAH host.';
+        instancesHolder.textContent = session ? 'No registered application instances launched by this session.' : 'No registered application instances in this workspace and PAH host.';
         return;
       }
       const summary = document.createElement('p');
@@ -144,7 +160,7 @@
       summary.textContent = `${data.instance_count} instance${data.instance_count === 1 ? '' : 's'} · ${data.monitored_instances} monitored · ${data.reported_active_count ?? 0} reported active · ${data.recorded_other_count ?? 0} other recorded`;
       const warning = document.createElement('p');
       warning.className = 'note';
-      warning.textContent = 'Reported active means a producer recorded an active state; it is not proof that its process is still alive or belongs to this browser session.';
+      warning.textContent = 'Jobs are observations from exact instance readers, not proof of live execution or of which browser session initiated a job.';
       instancesHolder.appendChild(warning);
       instancesHolder.appendChild(summary);
       for (const instance of data.instances) {
@@ -153,7 +169,7 @@
         const name = document.createElement('strong');
         name.textContent = `${instance.module_id} · ${instance.module_instance_id}`;
         const context = document.createElement('p');
-        context.textContent = `Lifecycle: ${instance.lifecycle} · Project association: ${instance.workspace_project_id || 'Not recorded'} · Project path: ${instance.host_project_id || 'Not specified'}`;
+        context.textContent = `Lifecycle: ${instance.lifecycle} · Project association: ${instance.workspace_project_id || 'Not recorded'} · Project path: ${instance.host_project_id || 'Not specified'} · Launch session: ${instance.launch_session_id || 'Unassigned'}`;
         const monitor = document.createElement('p');
         monitor.textContent = `Instance job monitoring: ${instance.monitoring === 'attached' ? 'Available' : instance.monitoring === 'unavailable' ? 'Unavailable' : 'Not attached'}`;
         item.append(name, context, monitor);
@@ -204,12 +220,13 @@
         instancesHolder.appendChild(item);
       }
     } catch (error) { instancesHolder.textContent = error.message; }
-    finally { activityBusy = false; if (activityRefresh) activityRefresh.disabled = false; }
+    finally { activityBusy = false; if (activityRefresh) activityRefresh.disabled = false; if (activityScope) activityScope.disabled = false; }
   }
   if (instancesPanel) {
     instancesPanel.addEventListener('toggle', () => { if (instancesPanel.open) loadActivity(); });
   }
   if (activityRefresh) activityRefresh.addEventListener('click', loadActivity);
+  if (activityScope) activityScope.addEventListener('change', loadActivity);
   // Read-only artifact navigation uses the workspace ID from this page, not
   // the host-global selected workspace or a free-form project path.
   const artifactPanel = document.getElementById('workspaceArtifactsPanel');
@@ -257,8 +274,8 @@
     artifactPanel.addEventListener('toggle', () => { if (artifactPanel.open) loadArtifacts(); });
   }
   if (artifactRefresh) artifactRefresh.addEventListener('click', loadArtifacts);
-  // UI-08B: one *interactive page* session per visit. This ID is never used
-  // to infer scientific job ownership or mutate another workspace.
+  // One interactive page session per visit. Record original launch provenance;
+  // never infer scientific job initiation or mutate another workspace.
   const sessionPanel = document.getElementById('workspaceSessionPanel');
   const sessionStatus = document.getElementById('workspaceSessionStatus');
   const closeButton = document.getElementById('workspaceCloseSession');
@@ -269,21 +286,22 @@
   const historyPanel = document.getElementById('workspaceSessionHistoryPanel');
   const historyHolder = document.getElementById('workspaceSessionHistory');
   const historyRefresh = document.getElementById('workspaceSessionHistoryRefresh');
-  let interactiveSessionId = null;
-  let sessionClosing = false;
   const sessionBase = sessionPanel ? `/api/research-workspaces/${encodeURIComponent(sessionPanel.dataset.workspaceId)}/sessions` : null;
   async function createInteractiveSession() {
     if (!sessionBase) return;
     try {
       const response = await fetch(sessionBase, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}', cache:'no-store'});
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.session?.session_id) throw new Error(data.error || `Cannot start session (${response.status})`);
+      if (!response.ok || !data.session?.session_id || data.session.workspace_id !== sessionPanel.dataset.workspaceId || data.session.host_instance_id !== sessionPanel.dataset.hostId || data.session.state !== 'open') throw new Error(data.error || `Cannot confirm session (${response.status})`);
       interactiveSessionId = data.session.session_id;
       sessionStatus.textContent = `Session ${interactiveSessionId.slice(0,12)}… · Workspace ${sessionPanel.dataset.workspaceId} · Host ${sessionPanel.dataset.hostId}`;
       closeButton.disabled = false;
+      updateLaunchButtons();
+      if (instancesPanel?.open) loadActivity();
     } catch (error) {
       sessionStatus.textContent = `Session tracking unavailable: ${error.message}. No session closure will be recorded.`;
       closeButton.disabled = true;
+      updateLaunchButtons();
     }
   }
   function promptForClose(event) {
@@ -301,7 +319,9 @@
   if (closeForm) closeForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (!sessionBase || !interactiveSessionId || sessionClosing) return;
+    if (pendingLaunches) { closeError.textContent = 'Wait for the pending launch result before closing.'; return; }
     sessionClosing = true;
+    updateLaunchButtons();
     const submit = document.getElementById('workspaceConfirmClose');
     submit.disabled = true;
     closeError.textContent = '';
@@ -311,13 +331,14 @@
         body:JSON.stringify({policy:'keep_background'}), cache:'no-store',
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.session?.state !== 'closed') throw new Error(data.error || `Could not archive session (${response.status})`);
+      if (!response.ok || data.session?.state !== 'closed' || data.session.session_id !== interactiveSessionId || data.session.workspace_id !== sessionPanel.dataset.workspaceId || data.session.host_instance_id !== sessionPanel.dataset.hostId) throw new Error(data.error || `Could not archive session (${response.status})`);
       interactiveSessionId = null;
       window.location.assign('/launcher');
     } catch (error) {
-      closeError.textContent = `${error.message}. Session remains open; nothing was stopped.`;
+      closeError.textContent = `${error.message}. Closure not confirmed; retry closure or inspect history. No stop was requested.`;
     } finally {
       sessionClosing = false;
+      updateLaunchButtons();
       submit.disabled = false;
     }
   });
@@ -347,7 +368,9 @@
         detail.textContent = `Host: ${entry.host_instance_id || 'Unrecorded'} · Opened: ${entry.opened_at || 'Unrecorded'} · Closed: ${entry.closed_at || 'Not confirmed'}`;
         const observed = document.createElement('p');
         observed.textContent = entry.observed_job_count === null ? 'No closure observation recorded' : `Observed at closure: ${entry.observed_instance_count ?? 0} registered instances, ${entry.observed_job_count} jobs (not proven session-owned)`;
-        row.append(name, detail, observed);
+        const scoped = document.createElement('p');
+        scoped.textContent = entry.session_instance_count == null ? 'No launch-session observation recorded' : `Session-launched at closure: ${entry.session_instance_count} registered instances, ${entry.session_job_count} observed jobs`;
+        row.append(name, detail, scoped, observed);
         historyHolder.append(row);
       }
     } catch (error) { historyHolder.textContent = error.message; }

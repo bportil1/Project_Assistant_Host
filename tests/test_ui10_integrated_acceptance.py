@@ -232,9 +232,9 @@ def test_browser_workspace_session_stays_distinct_from_old_activity(browser):
       window.fetch=async (url,opts={})=>{
         const method=opts.method||'GET';window.ui10Calls.push([url,method]);
         let payload={};
-        if (url==='/api/research-workspaces/w1/sessions' && method==='POST') payload={session:{session_id:'0123456789abcdef'}};
+        if (url==='/api/research-workspaces/w1/sessions' && method==='POST') payload={session:{session_id:'0123456789abcdef',workspace_id:'w1',host_instance_id:'host1',state:'open'}};
         else if(url.endsWith('/sessions') && method==='GET')payload={sessions:[{session_id:'old-session',unconfirmed_open:false,host_instance_id:'host1',opened_at:'before',closed_at:'before',observed_job_count:0}]};
-        else if(url.endsWith('/instance-activity'))payload={workspace_id:'w1',host_instance_id:'host1',instances:[],instance_count:0};
+        else if(url.includes('/instance-activity'))payload={workspace_id:'w1',host_instance_id:'host1',launch_session_id:url.includes('?')?'0123456789abcdef':null,instances:[],instance_count:0};
         else if(url.endsWith('/published-artifacts'))payload={workspace_id:'w1',host_instance_id:'host1',count:0,artifacts:[]};
         else if(url==='/api/research-workspaces')payload={shared_roots:[]};
         return {ok:true,status:200,json:async()=>payload};
@@ -401,11 +401,11 @@ def test_browser_ui15_home_scoped_disclosure_and_project_update(browser):
       window.fetch=async (url,opts={})=>{
         window.calls.push([url,opts.method||'GET']);
         let payload={};
-        if(url.endsWith('/sessions')) payload={session:{session_id:'fixture-session-001'}};
+        if(url.endsWith('/sessions')) payload={session:{session_id:'fixture-session-001',workspace_id:'w1',host_instance_id:'h1',state:'open'}};
         else if(url==='/api/research-workspaces') payload={shared_roots:[{id:'r1',name:'Root',available:true}]};
         else if(url.endsWith('/projects')) payload={ok:true,workspace:{id:'w1',projects:[{id:'p1',name:'New Project',available:true,path:'/fixture'}]}};
         else if(url.endsWith('/published-artifacts')) payload={workspace_id:'w1',host_instance_id:'h1',count:0,artifacts:[]};
-        else if(url.endsWith('/instance-activity')) payload={workspace_id:'other',host_instance_id:'h1',instances:[{module_id:'must not show'}],instance_count:1};
+        else if(url.includes('/instance-activity')) payload={workspace_id:'other',host_instance_id:'h1',instances:[{module_id:'must not show'}],instance_count:1};
         return {ok:true,status:200,json:async()=>payload};
       };
     }''')
@@ -433,3 +433,51 @@ def test_browser_ui15_home_scoped_disclosure_and_project_update(browser):
     assert page.evaluate("JSON.parse(window.saved[JSON.stringify(['pah.workspace.home.v1','h1','w1'])]).artifacts")
     assert not errors, errors
     page.close()
+
+
+def test_browser_ui17b_session_bound_launch_and_activity_scope(browser):
+    from jinja2 import Environment, select_autoescape
+    from pah.contracts import ModuleManifest
+    from pah.workspace_home import workspace_home_inventory
+    workspace = {'id':'w1','name':'Test','enabled_modules':['ml_lab'], 'resources':{},
+                 'projects':[{'id':'p1','name':'One','available':True,'path':'/fixture'}]}
+    home = workspace_home_inventory(workspace, {'ml_lab':ModuleManifest('ml_lab','ML Lab')}, [], host_id='h1', adapter_ids=['ml_lab'])
+    html = Environment(autoescape=select_autoescape(default_for_string=True)).from_string(_static_html('workspace_overview.html')).render(
+        workspace=workspace,home=home,host_id='h1',artifact_count=0,launch_modules=['ml_lab'],url_for=lambda *a,**kw:'')
+    page = browser.new_page()
+    page.set_content(html)
+    errors=[]
+    page.on('pageerror',lambda err:errors.append(str(err)))
+    try:
+        page.evaluate('''() => {
+          window.calls=[];
+          window.fetch=async (url,opts={})=>{
+            window.calls.push([url,opts.method||'GET',opts.body||null]);
+            let payload={};
+            if(url.endsWith('/sessions')) payload={session:{session_id:'abc',workspace_id:'w1',host_instance_id:'h1',state:'open'}};
+            else if(url.endsWith('/modules/ml_lab/instances')) payload={ok:true,instance:{module_instance_id:'child',module_id:'ml_lab',owner_instance_id:'h1',workspace_id:'w1',workspace_project_id:'p1',launch_session_id:'abc'}};
+            else if(url.includes('/instance-activity')) {
+              const current=url.includes('launch_session_id=abc');
+              payload={workspace_id:'w1',host_instance_id:'h1',launch_session_id:current?'abc':null,instance_count:current?1:2,instances:[{module_instance_id:'child',module_id:'ml_lab',launch_session_id:'abc',jobs:[]},...(!current?[{module_instance_id:'old-child',module_id:'ml_lab',launch_session_id:'old',jobs:[]}]:[])]};
+            }
+            else if(url==='/api/research-workspaces') payload={shared_roots:[]};
+            return {ok:true,status:200,json:async()=>payload};
+          };
+        }''')
+        assert page.locator('.workspace-project-launch button').is_disabled()
+        page.add_script_tag(content=(STATIC/'pah-workspace-overview.js').read_text())
+        page.wait_for_function("!document.querySelector('.workspace-project-launch button').disabled")
+        page.locator('.workspace-project-launch select').select_option('p1')
+        page.locator('.workspace-project-launch button').click()
+        page.locator('.launch-status a').wait_for()
+        assert page.evaluate("JSON.parse(window.calls.find(x=>x[0].endsWith('/modules/ml_lab/instances'))[2]).session_id") == 'abc'
+        page.locator('#workspaceInstancesPanel summary').click()
+        page.wait_for_function("document.querySelector('#workspaceInstances').textContent.includes('ml_lab · child')")
+        assert 'old-child' not in page.locator('#workspaceInstances').inner_text()
+        page.locator('#workspaceActivityScope').select_option('all')
+        page.wait_for_function("document.querySelector('#workspaceInstances').textContent.includes('old-child')")
+        page.locator('#workspaceActivityScope').select_option('session')
+        page.wait_for_function("!document.querySelector('#workspaceActivityScope').disabled && !document.querySelector('#workspaceInstances').textContent.includes('old-child')")
+        assert not errors, errors
+    finally:
+        page.close()

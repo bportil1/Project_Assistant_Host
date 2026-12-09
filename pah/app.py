@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+from contextlib import nullcontext
 import json
 import os
 import shlex
@@ -15,8 +16,8 @@ from .core.filesystem import FileConflictError, FileSystemError, FileSystemServi
 from .core.git import GitError, LocalGitService
 from .core.terminal import TerminalError, TerminalManager
 from .core.workspace import WorkspaceError, WorkspaceManager
-from .workspace_artifacts import published_artifacts_for_workspace
-from .workspace_activity import instance_activity_for_workspace
+from .workspace_artifacts import published_artifacts_for_workspace, inspect_project_handoff_scope
+from .workspace_activity import instance_activity_for_workspace, session_activity_from_observation
 from .workspace_launch import PROJECT_LAUNCH_MODULES, project_launch_context
 from .workspace_home import workspace_home_inventory, scoped_instance, local_instance_url
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
@@ -1517,8 +1518,12 @@ def create_app(
 
     @app.post("/api/research-workspaces/<workspace_id>/projects/<project_id>/modules/<module_id>/instances")
     def workspace_launch_project_instance(workspace_id: str, project_id: str, module_id: str):
-        if request.get_data() and request.get_json(silent=True) != {}:
-            return error_response(WorkspaceError("Project launch accepts identity only"), 400)
+        payload, error = _workspace_session_request()
+        if error is not None:
+            return error
+        if set(payload) - {"session_id"} or ("session_id" in payload and not isinstance(payload["session_id"], str)):
+            return error_response(WorkspaceError("Project launch accepts session identity only"), 400)
+        session_id = payload.get("session_id")
         # Reload the persisted catalog before resolving an explicitly named
         # workspace; this does not activate or select that workspace.
         workspaces.catalog_snapshot()
@@ -1532,12 +1537,18 @@ def create_app(
                 "instance_id": instance_runtime.instance_id,
                 "runtime_dir": str(instance_runtime.runtime_dir),
                 "state_dir": str(workspaces.state_dir),
-            })
+            }, launch_session_id=session_id)
         except (WorkspaceError, OSError, ValueError) as exc:
             return error_response(exc, 400)
         try:
-            record = runtime_registry.launch_instance(module_id, context=context)
-            route = runtime_registry.route_instance(record["module_instance_id"])
+            # A session-bound launch cannot race a close observation in this host.
+            # Legacy identity-only requests remain explicitly unassigned.
+            guard = workspace_sessions.locked_session(workspace_id, session_id) if session_id is not None else nullcontext()
+            with guard:
+                record = runtime_registry.launch_instance(module_id, context=context)
+                route = runtime_registry.route_instance(record["module_instance_id"])
+        except SessionLedgerError as exc:
+            return error_response(exc, 409)
         except (RuntimeError, ValueError, OSError) as exc:
             return error_response(exc, 503)
         return jsonify({"ok": True, "instance": route}), 201
@@ -1593,6 +1604,19 @@ def create_app(
         snapshot = workspaces.workspace_snapshot(workspace_id)
         if not snapshot:
             return error_response(WorkspaceError(f"Unknown research workspace: {workspace_id}"), 404)
+        session_id = request.args.get("launch_session_id")
+        try:
+            guard = workspace_sessions.locked_session(workspace_id, session_id) if session_id is not None else nullcontext()
+            with guard:
+                result = observe_workspace_activity(snapshot["id"], launch_session_id=session_id)
+        except SessionLedgerError as exc:
+            return error_response(exc, 409)
+        response = jsonify({"ok": True, "workspace_id": snapshot["id"],
+                            "host_instance_id": instance_runtime.instance_id, **result})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def observe_workspace_activity(workspace_id, *, launch_session_id=None):
         job_observer._safe(job_observer.attach_runtime_readers, runtime_registry, job_monitor)
         routes = []
         for identity in runtime_registry.instances():
@@ -1600,14 +1624,10 @@ def create_app(
                 routes.append(runtime_registry.route_instance(identity))
             except (ModuleInstanceNotFound, ModuleInstanceConflict):
                 continue
-        result = instance_activity_for_workspace(
-            routes, job_monitor.readers_snapshot(),
-            workspace_id=snapshot["id"], host_instance_id=instance_runtime.instance_id,
+        return instance_activity_for_workspace(
+            routes, job_monitor.readers_snapshot(), workspace_id=workspace_id,
+            host_instance_id=instance_runtime.instance_id, launch_session_id=launch_session_id,
         )
-        response = jsonify({"ok": True, "workspace_id": snapshot["id"],
-                            "host_instance_id": instance_runtime.instance_id, **result})
-        response.headers["Cache-Control"] = "no-store"
-        return response
 
     def _workspace_session_request():
         """Reject cross-origin browser mutations; enforce a small JSON contract."""
@@ -1659,19 +1679,14 @@ def create_app(
         # Do not close a session if its requested observation cannot be saved.
         # No host-global jobs or unnamed module readers are assigned to it.
         try:
-            job_observer._safe(job_observer.attach_runtime_readers, runtime_registry, job_monitor)
-            routes = []
-            for identity in runtime_registry.instances():
-                try:
-                    routes.append(runtime_registry.route_instance(identity))
-                except (ModuleInstanceNotFound, ModuleInstanceConflict):
-                    continue
-            observed = instance_activity_for_workspace(
-                routes, job_monitor.readers_snapshot(),
-                workspace_id=workspace_id, host_instance_id=instance_runtime.instance_id,
-            )
-            archived = workspace_sessions.close(workspace_id, session_id,
-                                                 observed_activity=observed, policy="keep_background")
+            with workspace_sessions.locked_session(workspace_id, session_id, require_open=False) as existing:
+                if existing.get("state") == "closed":
+                    archived = existing
+                else:
+                    observed = observe_workspace_activity(workspace_id)
+                    archived = workspace_sessions.close(workspace_id, session_id,
+                        observed_activity=observed, policy="keep_background",
+                        session_activity=session_activity_from_observation(observed, session_id))
         except SessionLedgerError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 409
         except OSError:
@@ -1700,6 +1715,35 @@ def create_app(
             "artifacts": artifacts, "count": len(artifacts),
             "scope": "explicitly published in this workspace and PAH host",
         })
+
+    @app.post("/api/research-workspaces/<workspace_id>/projects/<project_id>/handoff-scope/inspect")
+    def workspace_handoff_scope_inspect(workspace_id: str, project_id: str):
+        # Read-only identity preflight; no artifact contents or transfer capability.
+        payload, error = _workspace_session_request()
+        if error is not None:
+            return error
+        if set(payload) != {"artifact_id", "receiver_instance_id"} or not all(
+                isinstance(v, str) and v.strip() for v in payload.values()):
+            return error_response(ValueError("Explicit artifact and receiving instance identities required"), 400)
+        workspaces.catalog_snapshot()
+        snapshot = workspaces.workspace_snapshot(workspace_id)
+        if not snapshot:
+            abort(404)
+        try:
+            artifact = lab_artifacts.get(payload["artifact_id"])
+            entries = published_artifacts_for_workspace([artifact] if artifact else [],
+                workspace_id=workspace_id, host_instance_id=instance_runtime.instance_id)
+            if not entries:
+                raise ValueError("Artifact lacks matching workspace publication metadata")
+            producer = runtime_registry.route_instance(entries[0]["module_instance_id"])
+            receiver = runtime_registry.route_instance(payload["receiver_instance_id"])
+            result = inspect_project_handoff_scope(artifact, snapshot, project_id,
+                host_instance_id=instance_runtime.instance_id, producer_route=producer, receiver_route=receiver)
+        except (ValueError, ModuleInstanceNotFound, ModuleInstanceConflict) as exc:
+            return error_response(exc, 409)
+        response = jsonify({"ok": True, "result": result})
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.post("/api/research-workspaces/<workspace_id>/projects")
     def add_workspace_project(workspace_id: str):

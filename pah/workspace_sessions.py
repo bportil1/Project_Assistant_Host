@@ -8,6 +8,7 @@ relabelled as session-owned by this code.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -95,8 +96,20 @@ class WorkspaceSessionLedger:
             raise SessionLedgerError("Workspace session identity mismatch")
         return record
 
+    @contextmanager
+    def locked_session(self, workspace_id: str, session_id: str, *, require_open: bool = True):
+        """Serialize session-bound launches with closure within this host process."""
+        with self._lock:
+            record = self._read(workspace_id, session_id)
+            if record.get("host_instance_id") != self.host_instance_id:
+                raise SessionLedgerError("Session belongs to another PAH host")
+            if require_open and record.get("state") != "open":
+                raise SessionLedgerError("Session is not open")
+            yield dict(record)
+
     def close(self, workspace_id: str, session_id: str, *, observed_activity: Mapping[str, Any],
-              policy: str = "keep_background") -> dict[str, Any]:
+              policy: str = "keep_background",
+              session_activity: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Archive the interface session; **never** stop/detach producer jobs.
 
         ``observed_activity`` is an observation of workspace-registered
@@ -118,6 +131,11 @@ class WorkspaceSessionLedger:
                 "workspace_activity_observed_at_close": dict(observed_activity),
                 "workspace_activity_scope": "registered workspace instances; NOT proven session-owned jobs",
             })
+            if session_activity is not None:
+                if session_activity.get("launch_session_id") != session_id:
+                    raise SessionLedgerError("Session observation identity mismatch")
+                record["launch_session_activity_observed_at_close"] = dict(session_activity)
+                record["launch_session_activity_scope"] = "instances launched by session; job states observed, not job initiation proof"
             self._store(self._path(workspace_id, session_id), record)
             return dict(record)
 
@@ -134,6 +152,7 @@ class WorkspaceSessionLedger:
                     unreadable += 1
                     continue
                 observation = record.get("workspace_activity_observed_at_close") or {}
+                session_observation = record.get("launch_session_activity_observed_at_close") or {}
                 results.append({
                     "session_id": record["session_id"],
                     "host_instance_id": record.get("host_instance_id"),
@@ -144,6 +163,8 @@ class WorkspaceSessionLedger:
                     "closure_policy": record.get("closure_policy"),
                     "observed_instance_count": observation.get("instance_count") if isinstance(observation, dict) else None,
                     "observed_job_count": observation.get("job_count") if isinstance(observation, dict) else None,
+                    "session_instance_count": session_observation.get("instance_count") if isinstance(session_observation, dict) else None,
+                    "session_job_count": session_observation.get("job_count") if isinstance(session_observation, dict) else None,
                     "unconfirmed_open": record.get("state") == "open",
                 })
         results.sort(key=lambda item: (str(item.get("opened_at") or ""), item["session_id"]), reverse=True)

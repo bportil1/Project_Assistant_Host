@@ -37,6 +37,7 @@ def instance_activity_for_workspace(
     *,
     workspace_id: str,
     host_instance_id: str,
+    launch_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Summarize registered instances and explicitly instance-addressed jobs.
 
@@ -54,6 +55,8 @@ def instance_activity_for_workspace(
             continue
         if route.get("workspace_id") != workspace_id or route.get("owner_instance_id") != host_instance_id:
             continue
+        if launch_session_id is not None and route.get("launch_session_id") != launch_session_id:
+            continue
         identity = route.get("module_instance_id")
         module = route.get("module_id")
         if not isinstance(identity, str) or not identity or not isinstance(module, str) or not module:
@@ -63,6 +66,7 @@ def instance_activity_for_workspace(
             "module_instance_id": identity,
             "host_project_id": route.get("host_project_id") if isinstance(route.get("host_project_id"), str) else None,
             "workspace_project_id": route.get("workspace_project_id") if isinstance(route.get("workspace_project_id"), str) else None,
+            "launch_session_id": route.get("launch_session_id") if isinstance(route.get("launch_session_id"), str) else None,
             "lifecycle": str(route.get("lifecycle") or "unreported"),
             "managed_process": route.get("managed_process") is True,
             "openable": local_instance_url(route) is not None,
@@ -132,5 +136,20 @@ def instance_activity_for_workspace(
         "reported_active_count": active_count,
         "recorded_other_count": historical_count,
         "activity_semantics": "reported producer states, not a current-session or liveness guarantee",
-        "scope": "explicit PAH host and workspace instance registration; exact instance-addressed job readers only",
+        "launch_session_id": launch_session_id,
+        "scope": ("instances launched by this session; exact instance-addressed job observations, not job initiation proof"
+                  if launch_session_id is not None else
+                  "explicit PAH host and workspace instance registration; exact instance-addressed job readers only"),
     }
+
+
+def session_activity_from_observation(observed: Mapping[str, Any], session_id: str) -> dict[str, Any]:
+    """Subset one already collected host/workspace observation without rereading jobs."""
+    entries = [entry for entry in observed["instances"] if entry.get("launch_session_id") == session_id]
+    jobs = [job for entry in entries for job in entry["jobs"]]
+    active = sum(job["activity_group"] == "reported_active" for job in jobs)
+    return {**observed, "instances": entries, "instance_count": len(entries),
+            "monitored_instances": sum(entry["monitoring"] == "attached" for entry in entries),
+            "job_count": len(jobs), "reported_active_count": active,
+            "recorded_other_count": len(jobs) - active, "launch_session_id": session_id,
+            "scope": "instances launched by this session; exact instance-addressed job observations, not job initiation proof"}

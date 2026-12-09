@@ -75,7 +75,7 @@ def test_ui_has_explicit_close_and_history_without_unload_side_effects():
     app = (source / "pah/app.py").read_text()
     assert 'id="workspaceCloseDialog"' in html
     assert 'id="workspaceSessionHistoryPanel"' in html
-    assert 'Other registered instance activity' in html
+    assert 'Registered instance activity' in html and 'workspaceActivityScope' in html
     assert "createInteractiveSession();" in js
     assert "window.location.assign('/launcher')" in js
     assert "pagehide" not in js and "beforeunload" not in js

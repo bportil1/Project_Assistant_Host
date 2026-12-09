@@ -8,7 +8,7 @@ from pah.core.workspace import WorkspaceError
 PROJECT_LAUNCH_MODULES = frozenset({'ml_lab', 'pypique', 'code_analyzer'})
 
 
-def project_launch_context(workspace, project_id, module_id, *, runtime):
+def project_launch_context(workspace, project_id, module_id, *, runtime, launch_session_id=None):
     if not workspace or not workspace.get('id'):
         raise WorkspaceError('Unknown workspace')
     if module_id not in PROJECT_LAUNCH_MODULES or module_id not in workspace.get('enabled_modules', ()):
@@ -23,5 +23,5 @@ def project_launch_context(workspace, project_id, module_id, *, runtime):
     # to another project. Module defaults remain relative to the chosen root.
     return ModuleContext(project_root=root, working_root=root,
                          workspace_id=workspace['id'], workspace_name=workspace.get('name'),
-                         workspace_project_id=project['id'], resources={'repository': root},
+                         workspace_project_id=project['id'], launch_session_id=launch_session_id, resources={'repository': root},
                          runtime=runtime).for_module(module_id)
