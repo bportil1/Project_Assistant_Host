@@ -583,6 +583,19 @@
           <button id="toolsComponentVersions" type="button"><span>Component Versions &amp; Sources…</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
         </div>
       </section>
+      <section aria-labelledby="pahEnvInfrastructureTitle">
+        <h3 id="pahEnvInfrastructureTitle">Required Infrastructure</h3>
+        <p class="small-muted">PAH_Shared is required shared UI infrastructure, not a scientific application. Local readiness and source availability are separate checks. Setup enforcement will be updated in the installation sprint.</p>
+        <div class="pah-environment-infrastructure" aria-label="PAH_Shared infrastructure status">
+          <strong>PAH_Shared <span class="pah-environment-required">Required</span></strong>
+          <span id="pahEnvironmentSharedStatus" role="status" aria-live="polite">Checking installed package…</span>
+          <span id="pahEnvironmentSharedSourceState" class="small-muted">Source location not checked</span>
+        </div>
+        <div class="pah-environment-actions">
+          <button id="pahEnvironmentSharedRefresh" type="button">Refresh readiness</button>
+          <button id="pahEnvironmentSharedSource" type="button">Locate PAH_Shared source…</button>
+        </div>
+      </section>
       <section aria-labelledby="pahEnvRuntimeTitle">
         <h3 id="pahEnvRuntimeTitle">Runtime</h3>
         <p class="small-muted">Configure the host editor's Python interpreter using the existing environment management dialog.</p>

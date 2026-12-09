@@ -20,7 +20,7 @@ from uuid import uuid4
 
 from .core.workspace import WorkspaceManager
 from .instance_runtime import _pid_alive
-from .module_catalog import MODULE_CATEGORIES, module_category
+from .module_catalog import MODULE_CATEGORIES, module_category, is_shared_infrastructure_module
 
 
 class LauncherError(RuntimeError):
@@ -119,11 +119,13 @@ class LauncherManager:
         return changed
 
     def _module_map(self) -> dict[str, Any]:
-        return {manifest.module_id: manifest for manifest in self.module_registry.all()}
+        return {manifest.module_id: manifest for manifest in self.module_registry.all()
+                if not is_shared_infrastructure_module(manifest.module_id)}
 
     def workspace_cards(self) -> list[dict[str, Any]]:
         manager = WorkspaceManager(self.state_dir, persist_active_workspace=False)
-        manager.configure_available_modules(item.module_id for item in self.module_registry.all())
+        manager.configure_available_modules(item.module_id for item in self.module_registry.all()
+                                            if not is_shared_infrastructure_module(item.module_id))
         catalog = manager.catalog_snapshot()
         module_map = self._module_map()
         all_instances = self.instances()
@@ -136,7 +138,10 @@ class LauncherManager:
         cards: list[dict[str, Any]] = []
         for workspace in catalog.get("workspaces", []):
             workspace_id = str(workspace.get("id") or "")
-            enabled_ids = [str(value) for value in workspace.get("enabled_modules", [])]
+            legacy_shared = any(is_shared_infrastructure_module(value)
+                                for value in workspace.get("enabled_modules", []))
+            enabled_ids = [str(value) for value in workspace.get("enabled_modules", [])
+                           if not is_shared_infrastructure_module(value)]
             missing_modules = [module_id for module_id in enabled_ids if module_id not in module_map]
             modules = []
             categories: dict[str, dict[str, Any]] = {}
@@ -173,6 +178,8 @@ class LauncherManager:
                     })
 
             warnings: list[str] = []
+            if legacy_shared:
+                warnings.append("Legacy PAH_Shared application association is ignored; check required infrastructure under Tools → Environment.")
             if unavailable_resources:
                 roles = ", ".join(item["role"] for item in unavailable_resources)
                 warnings.append(f"Unavailable resources: {roles}")

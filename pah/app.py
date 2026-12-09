@@ -19,6 +19,7 @@ from .workspace_artifacts import published_artifacts_for_workspace
 from .workspace_activity import instance_activity_for_workspace
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager
+from .shared_infrastructure import shared_infrastructure_snapshot
 from .full_tools import FullToolManager
 from .jobs import JobMonitorAggregator
 from pah_jobs.exchange import WorkspaceJobReader
@@ -45,7 +46,7 @@ from .contracts.uca_source_revision import verified_selection
 from .labs.quality_impact import QualityImpactInspector, QualityImpactError, ScenarioError, ForwardEvaluationError, ComparisonError
 from .labs.quality_impact_mi import MIContractError
 from .labs.runtime_artifact_refresh import reconcile_module_artifacts
-from .module_catalog import MODULE_CATEGORIES, WORKSPACE_PRESETS, default_module_registry
+from .module_catalog import MODULE_CATEGORIES, WORKSPACE_PRESETS, default_module_registry, is_shared_infrastructure_module
 from .runtime import (
     HostSurfaceRuntimeAdapter, RuntimeRegistry, RuntimeRegistryError,
     register_host_surface_fallbacks,
@@ -281,7 +282,7 @@ def create_app(
 
     def module_state_snapshot() -> dict:
         context = orchestration_context()
-        enabled_ids = set(workspaces.enabled_modules())
+        enabled_ids = {item for item in workspaces.enabled_modules() if not is_shared_infrastructure_module(item)}
         manifests = {item.module_id: item for item in module_registry.all()}
         all_ids = sorted(set(manifests) | enabled_ids)
         modules = []
@@ -808,6 +809,11 @@ def create_app(
     @app.get("/api/orchestration/modules")
     def orchestration_modules():
         return jsonify({"ok": True, **module_state_snapshot()})
+
+    @app.get("/api/infrastructure/shared")
+    def infrastructure_shared_status():
+        """Read-only readiness of mandatory shared infrastructure, not a science module."""
+        return jsonify({"ok": True, "shared": shared_infrastructure_snapshot(Path(__file__).resolve().parents[1])})
 
     @app.get("/api/components/status")
     def component_versions_status():
@@ -1481,6 +1487,8 @@ def create_app(
             abort(404)
         return render_template(
             "workspace_overview.html", workspace=snapshot,
+            application_modules=[module for module in snapshot.get("enabled_modules", [])
+                                 if not is_shared_infrastructure_module(module)],
             host_id=instance_runtime.instance_id,
         )
 

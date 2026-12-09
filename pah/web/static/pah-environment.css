@@ -98,3 +98,16 @@
   color: #05244c;
   background: #dcecf6;
 }
+
+/* UI-11 integrated requirement: PAH_Shared is mandatory infrastructure. */
+.pah-environment-infrastructure {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 10px 12px; margin: 0 0 12px;
+  border: 1px solid #c8d7e2; border-radius: 5px; background: #fff;
+  font-size: 12px;
+}
+.pah-environment-required {
+  display: inline-block; margin-left: 6px; padding: 1px 6px;
+  background: #edf1f5; color: #304961; border-radius: 4px;
+  font-size: 10px; font-weight: 650;
+}

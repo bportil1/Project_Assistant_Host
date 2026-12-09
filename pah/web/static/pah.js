@@ -3021,11 +3021,42 @@
     }
   }
 
+  // Infrastructure is not an installed/enabled application and must not
+  // contribute to the workspace's scientific-module count. Source presence
+  // never implies a compatible installation in the PAH Python environment.
+  async function refreshSharedInfrastructure() {
+    const status = $('pahEnvironmentSharedStatus');
+    const source = $('pahEnvironmentSharedSourceState');
+    if (!status || !source) return;
+    status.textContent = 'Checking local installation…';
+    status.className = '';
+    try {
+      const data = await api('/api/infrastructure/shared');
+      const shared = data.shared || {};
+      const labels = {
+        ready: 'Ready', missing: 'Not installed', incompatible: 'Incompatible version',
+        missing_assets: 'Installed assets missing', interpreter_unavailable: 'PAH Python unavailable',
+        check_failed: 'Readiness check failed', unavailable: 'Status unavailable',
+      };
+      const prefix = labels[shared.status] || 'Status unavailable';
+      status.textContent = `${prefix}${shared.version ? ` · v${shared.version}` : ''}${shared.detail ? ` — ${shared.detail}` : ''}`;
+      status.className = shared.ready ? 'pah-environment-ready' : 'pah-environment-warning';
+      const sourceLabel = shared.source_available ? 'Source located' : 'Standalone source unavailable';
+      source.textContent = `${sourceLabel}${shared.source_error ? ` — ${shared.source_error}` : ''}`;
+      source.title = shared.source_path || '';
+    } catch (error) {
+      status.textContent = `Readiness unavailable — ${error.message}`;
+      status.className = 'pah-environment-warning';
+      source.textContent = 'Source location not checked';
+    }
+  }
+
   function openHostEnvironmentDialog() {
     closeServiceMenus();
     refreshHostContextSummary();
     renderEnvironmentModuleSummary();
     $('pahEnvironmentDialog').showModal();
+    refreshSharedInfrastructure().catch(() => {});
   }
 
   function renderResearchWorkspaceSelectors() {
@@ -5778,6 +5809,11 @@
 
   $('toolsEnvironment').onclick = () => openHostEnvironmentDialog();
   $('pahEnvironmentClose').onclick = () => $('pahEnvironmentDialog').close();
+  $('pahEnvironmentSharedRefresh').onclick = () => refreshSharedInfrastructure().catch(() => {});
+  $('pahEnvironmentSharedSource').onclick = () => {
+    $('pahEnvironmentDialog').close();
+    configureComponentSource('pah_shared').catch(() => {});
+  };
   // Open existing tool dialogs without stacking two modal windows.
   for (const id of ['workspaceNewButton', 'workspaceResourcesButton', 'moduleInstancesToggle', 'toolsComponentVersions', 'toolsPythonEnvironment']) {
     $(id).addEventListener('click', () => $('pahEnvironmentDialog').close(), {capture: true});

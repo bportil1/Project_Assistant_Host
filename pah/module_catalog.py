@@ -62,6 +62,11 @@ _KNOWN_MODULE_CATEGORIES = {
     "research_search": "literature_references",
 }
 
+def is_shared_infrastructure_module(module_id: str) -> bool:
+    """Legacy aliases identify infrastructure, never scientific applications."""
+    return str(module_id or '').strip().lower().replace('-', '_') in {'pah_shared', 'pahshared'}
+
+
 def module_category(manifest: ModuleManifest) -> tuple[str, str]:
     metadata = dict(manifest.metadata or {})
     category = str(metadata.get("category") or _KNOWN_MODULE_CATEGORIES.get(manifest.module_id) or "").strip()
@@ -134,7 +139,7 @@ HOST_MODULES = (
 def default_module_registry(*, discover: bool = True) -> ModuleRegistry:
     registry = ModuleRegistry(_with_category(item) for item in HOST_MODULES)
     if discover:
-        registry.discover_entry_points()
+        registry.discover_entry_points(exclude_module_ids={"pah_shared", "pah-shared", "pahshared"})
         for item in registry.all():
             registry.register(_with_category(item), replace=True)
     return registry

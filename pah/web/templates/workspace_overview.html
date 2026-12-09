@@ -72,7 +72,7 @@
     <details class="panel">
       <summary>Applications enabled for this workspace</summary>
       <ul>
-        {% for module in workspace.enabled_modules %}<li>{{ module }}</li>{% else %}<li>No applications enabled</li>{% endfor %}
+        {% for module in application_modules %}<li>{{ module }}</li>{% else %}<li>No applications enabled</li>{% endfor %}
       </ul>
     </details>
     <details class="panel" id="workspaceInstancesPanel" data-workspace-id="{{ workspace.id }}">

@@ -46,7 +46,7 @@ class ModuleRegistry:
         selected = {str(value) for value in (module_ids or ())}
         return ModuleRegistry(item for item in self.all() if item.module_id in selected)
 
-    def discover_entry_points(self, *, group: str = "pah.modules") -> tuple[ModuleManifest, ...]:
+    def discover_entry_points(self, *, group: str = "pah.modules", exclude_module_ids: Iterable[str] = ()) -> tuple[ModuleManifest, ...]:
         """Discover optional modules without hard-coded imports in PAH.
 
         A third-party/standalone module can expose a manifest through the
@@ -54,6 +54,7 @@ class ModuleRegistry:
         a module-local manifest with equivalent fields.
         """
 
+        excluded = {str(module_id).strip().lower().replace('-', '_') for module_id in exclude_module_ids}
         discovered: list[ModuleManifest] = []
         try:
             candidates = metadata.entry_points()
@@ -63,7 +64,10 @@ class ModuleRegistry:
             return ()
         for entry_point in candidates:
             try:
-                manifest = self.register(entry_point.load(), replace=True)
+                candidate = coerce_module_manifest(entry_point.load())
+                if candidate.module_id.strip().lower().replace('-', '_') in excluded:
+                    continue  # e.g. PAH_Shared must never enter the science app registry.
+                manifest = self.register(candidate, replace=True)
                 discovered.append(manifest)
             except Exception as exc:
                 self._discovery_errors.append({"entry_point": entry_point.name, "error": str(exc)})
