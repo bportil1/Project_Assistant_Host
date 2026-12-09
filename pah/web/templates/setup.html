@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Installation setup · Project Assistant Host</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-welcome.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-setup.css') }}">
+</head>
+<body>
+<main class="setup-page" aria-labelledby="setupTitle">
+  <header><p class="welcome-kicker">Project Assistant Host</p><h1 id="setupTitle">Installation setup</h1>
+    <p>Choose a profile, acquire missing standalone sources, then review installation. Existing projects and workspace selections are unchanged.</p>
+    <nav class="welcome-actions"><a href="/">Welcome / Startup</a><button id="setupRefresh" type="button">Refresh observations</button></nav>
+  </header>
+  <p id="setupStatus" role="status" aria-live="polite">Checking local installation…</p>
+  <section class="setup-section" aria-labelledby="setupProfileTitle">
+    <h2 id="setupProfileTitle">1. Select installation profile</h2>
+    <fieldset id="setupSelection" disabled>
+      <label for="setupProfile">Profile</label><select id="setupProfile"></select>
+      <div id="setupCustom" hidden><h3>Individual applications</h3><div id="setupApplicationChoices"></div></div>
+      <p id="setupScope"></p><button id="setupSave" type="button">Save selection</button>
+    </fieldset>
+  </section>
+  <section class="setup-section" aria-labelledby="setupSourceTitle">
+    <h2 id="setupSourceTitle">2. Inspect and acquire sources</h2>
+    <p>Required infrastructure is included in every profile. Existing valid sources are reused. Choose a source action only when a location needs acquisition or correction.</p>
+    <ul id="setupSources" aria-label="Selected component observations"></ul>
+    <fieldset id="setupAcquisition" hidden disabled>
+      <legend id="setupAcquireTitle">Manage source</legend>
+      <label for="setupMethod">Source method</label><select id="setupMethod"><option value="git">Clone Git repository</option><option value="zip">Import local ZIP</option><option value="locate">Register existing directory</option></select>
+      <div id="setupGitFields"><label for="setupRemote">Repository remote (blank uses configured remote)</label><input id="setupRemote" autocomplete="off" placeholder="SSH/HTTPS or absolute local Git path"><label for="setupBranch">Branch or tag (optional)</label><input id="setupBranch" autocomplete="off"><button id="setupSaveRemote" type="button">Save remote settings</button></div>
+      <div id="setupPathFields" hidden><label for="setupPath">Absolute local source or archive path</label><input id="setupPath" autocomplete="off"></div>
+      <div id="setupDestinationFields"><label for="setupDestination">Destination (blank uses canonical default)</label><input id="setupDestination" autocomplete="off"></div>
+      <p id="setupConfiguredRemote"></p>
+      <button id="setupSourceReview" type="button">Review source action</button><button id="setupSourceClose" type="button">Cancel source action</button>
+    </fieldset>
+  </section>
+  <section class="setup-section" aria-labelledby="setupInstallTitle">
+    <h2 id="setupInstallTitle">3. Review and install selected profile</h2>
+    <fieldset id="setupInstallation" disabled>
+      <label for="setupMode">Dependency mode</label><select id="setupMode"><option value="offline">Offline — existing local dependencies</option><option value="online">Online — authorized dependency downloads</option></select>
+      <p>Uses the existing PAH virtual environment. Stop all other PAH sessions and applications first. Installation may modify shared dependencies and requires a host restart.</p>
+      <button id="setupInstallReview" type="button">Review installation</button>
+    </fieldset>
+    <pre id="setupJob" role="status" aria-live="polite" hidden></pre>
+  </section>
+  <section class="setup-section" id="setupReview" hidden aria-labelledby="setupReviewTitle">
+    <h2 id="setupReviewTitle" tabindex="-1">Review pending action</h2><pre id="setupReviewText"></pre>
+    <label id="setupNetworkLabel" hidden><input id="setupNetwork" type="checkbox"> Authorize network access for this reviewed operation only</label>
+    <div class="welcome-actions"><button id="setupCancelReview" type="button">Cancel review</button><button id="setupExecute" type="button" class="primary" disabled>Execute reviewed action</button></div>
+  </section>
+  <section class="setup-section" aria-labelledby="setupFinishTitle"><h2 id="setupFinishTitle">4. Continue to workspace management</h2>
+    <p id="setupFinish">Setup status has not yet been observed.</p><p>Returning to Welcome does not certify installation or enable applications. Create or load a workspace explicitly.</p>
+    <div class="welcome-actions"><a href="/">Return to Welcome</a><a href="/host">Open host tools for diagnostics</a></div>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='pah-setup.js') }}"></script>
+</body>
+</html>

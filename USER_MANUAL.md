@@ -34,6 +34,12 @@ PAH is a **local-first host** for research and software projects. It combines a 
 
 When starting PAH without a selected project, the local launcher can help choose an existing workspace or open a new instance. The exact initial screen depends on how PAH is launched and on stored workspace state.
 
+### Installation setup and profiles
+
+On the Welcome screen, select **First-time setup / manage installation** to configure an installation before creating a workspace. The same page is available under **Tools → Environment → Applications → Installation setup / profiles**. Select and save a profile or individual applications, resolve any missing standalone sources, then review the selected installation. Required PAH_Shared is included in every profile. Git cloning and dependency downloads have separate explicit network authorization; offline mode remains available. Existing sources are reused and no workspace is created or changed by setup.
+
+Installation modifies the existing host environment: stop other sessions and application instances first, inspect the job/log, then restart the host. The selected profile is retained; reopening the wizard re-observes current source and package state instead of rerunning previously reviewed operations. Package metadata and registration are not proof of a successful scientific launch. Return to Welcome to create/load a workspace and explicitly enable the applications. See [installation instructions](INSTALL.md) for acquisition methods and limitations.
+
 ### Reading availability indicators
 
 An application can be **installed**, **enabled for a workspace**, and **running**—these are different conditions. An installed module may be disabled in the current research workspace; an enabled module may not be running; an unavailable dependency may block only one workflow. Treat the displayed capability and readiness message as authoritative for the current installation.

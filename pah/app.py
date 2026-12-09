@@ -27,6 +27,8 @@ from .application_catalog import application_catalog
 from .acquisition_settings import acquisition_configuration, configure_remote, discover_at, preview_clone
 from .acquisition_actions import review_acquisition, execute_acquisition
 from .installation_actions import InstallationJobs, InstallationActionError, review_installation
+from .setup_wizard import setup_snapshot, save_selection
+from .installation_profiles import ProfileError
 from .source_locations import SourceLocationError
 from .runtime_activation import verify_for_launch, staged_project_modules
 from .full_tools import FullToolManager
@@ -780,6 +782,28 @@ def create_app(
     def welcome_home():
         """Always enter PAH through the context chooser, not saved host UI state."""
         return render_template("welcome.html")
+
+    @app.get("/setup")
+    def setup_home():
+        return render_template("setup.html")
+
+    @app.get("/api/setup/status")
+    def setup_status():
+        try:
+            return jsonify({"ok": True, **setup_snapshot(
+                component_versions.root, registered=(item.module_id for item in module_registry.all()),
+                job=installation_jobs.status()["job"], restart_required=installation_jobs.restart_pending())})
+        except (ProfileError, SourceLocationError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
+
+    @app.post("/api/setup/selection")
+    def setup_selection():
+        try:
+            if installation_jobs.busy():
+                raise ProfileError("An installation is running; wait for its terminal result.")
+            return jsonify({"ok": True, "selection": save_selection(component_versions.root, request.get_json(silent=True))})
+        except (ProfileError, OSError, RuntimeError) as exc:
+            raise ComponentVersionError(str(exc)) from exc
 
     @app.get("/host")
     def index():

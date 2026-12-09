@@ -18,6 +18,8 @@ from .core.file_locking import interprocess_lock
 from .lifecycle import LifecycleError, _venv_python, preflight_standalone_sources
 from .offline_source_builds import offline_requested, project_metadata, verify_local_requirements
 from .installed_verification import sha256
+from .setup_wizard import selection_plan
+from .installation_profiles import ProfileError
 
 
 class InstallationActionError(ValueError):
@@ -25,13 +27,25 @@ class InstallationActionError(ValueError):
 
 
 def review_installation(root: Path, payload: object) -> dict:
-    if (not isinstance(payload, dict) or set(payload) != {'key', 'mode'}
-            or not isinstance(payload['key'], str) or payload['mode'] not in ('offline', 'online')):
-        raise InstallationActionError('Select one application and offline or online dependency mode.')
-    key = payload['key']
-    owner = ECOSYSTEM.components.get(key)
-    if not owner or owner.owner_contract != 'archive_metadata' or owner.role not in ('application', 'infrastructure') or not owner.package:
-        raise InstallationActionError('Component does not have a managed installation contract.')
+    if not isinstance(payload, dict) or payload.get('mode') not in ('offline', 'online'):
+        raise InstallationActionError('Select an installation scope and offline or online dependency mode.')
+    if set(payload) == {'key', 'mode'} and isinstance(payload['key'], str):
+        key = payload['key']
+        owner = ECOSYSTEM.components.get(key)
+        if not owner or owner.owner_contract != 'archive_metadata' or owner.role not in ('application', 'infrastructure') or not owner.package:
+            raise InstallationActionError('Component does not have a managed installation contract.')
+        profile = 'core' if key == 'pah_shared' else 'custom'
+        components = [] if profile == 'core' else [key]
+    elif set(payload) == {'profile', 'components', 'mode'}:
+        try:
+            selected = selection_plan({k: payload[k] for k in ('profile', 'components')})
+        except ProfileError as exc:
+            raise InstallationActionError(str(exc)) from exc
+        profile = selected['profile']
+        components = selected['selected_component_ids'] if profile == 'custom' else []
+        key = 'profile:' + profile
+    else:
+        raise InstallationActionError('Select one application or a declared installation profile.')
     root = root.resolve()
     python = _venv_python(root)
     if not python.is_file() or (root / '.venv').is_symlink() or not (root / '.venv/pyvenv.cfg').is_file():
@@ -41,8 +55,6 @@ def review_installation(root: Path, payload: object) -> dict:
                     (line.split('=', 1) for line in config.read_text(encoding='utf-8').splitlines() if '=' in line))
     if settings.get('include-system-site-packages') != 'false':
         raise InstallationActionError('Managed installation requires a venv without system site-packages.')
-    profile = 'core' if key == 'pah_shared' else 'custom'
-    components = [] if profile == 'core' else [key]
     try:
         selection = preflight_standalone_sources(root, profile=profile, components=components)
         sources = []

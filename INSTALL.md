@@ -108,6 +108,17 @@ If Shared acquisition is deferred or fails and the default source is missing, or
 
 A minimal base Python may lack `packaging`; setup prepares the build tooling before selected dependency constraint inspection and can evaluate constraints through the prepared host interpreter. Python 3.10 still requires a TOML parser available for initial static source validation.
 
+### First-time installation wizard (REL-LC-05D-06)
+
+After the initial host environment is available, run `python run.py` using `.venv`. Choose **First-time setup / manage installation** on Welcome (or **Tools → Environment → Applications → Installation setup / profiles** from the host). No workspace or project is required. The wizard reports missing Shared infrastructure, existing application metadata, and the recommended next step from local observations.
+
+1. Save Core, Software Quality Lab, Code & Data Lab, Research Workbench, Full ecosystem, or Custom applications. Every selection includes PAH Core and PAH_Shared. Saving selects installation scope only; nothing is downloaded or installed.
+2. For each missing or invalid source, choose Git, ZIP, or register an existing source. Review and execute the actual source action. Existing valid sources are reused. Local ZIP paths refer to the host filesystem; remote URLs are explicit. Review and authorize network Git acquisition separately where required.
+3. Once all selected sources are valid, review one profile-scoped installation into the existing `.venv`. Offline mode is the default; online dependency installation requires separate explicit approval and is blocked by offline policy. Stop all other PAH sessions and application instances before reconciling the environment. Monitor the real job state and local diagnostic log.
+4. Restart the host after a completed installation (or a failure that changed the environment). Return to the wizard and inspect current source, Shared readiness, application metadata and registration observations. These do not certify all imports, dependencies or runtime workflows. Return to Welcome to create/load a workspace and enable installed applications explicitly.
+
+The wizard retains only the chosen profile and custom application IDs in `.pah/setup_selection.json`. Reopening or restarting re-observes sources and packages; it never automatically repeats acquisition, retries a failed install, or persists network authorization or review tokens. A running installation is observed through the existing installation job manager. Terminal job diagnostics are kept in `.pah/installation-jobs/`; profile installation is not transactional and interrupted package changes are not automatically rolled back. Existing wheel-only installations can be observed without a checkout, but source reconciliation requires validated sources. This wizard is an opt-in entry point; it does not block existing workspace navigation or certify live scientific acceptance.
+
 ### Explicit Git source acquisition (REL-LC-02C)
 
 Source acquisition is separate from package installation. Existing valid standalone sources need no clone. For missing sources, provide an exact remote supplied by the repository owner, not an inferred account/name. For example, using a local Git checkout as the source:
