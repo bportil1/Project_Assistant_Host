@@ -260,13 +260,15 @@ def inspect_environment(root: Path, key: str, interpreter: str | Path | None = N
     return observation
 
 
-def stage_environment(root: Path, key: str, interpreter: str | Path) -> dict:
+def stage_environment(root: Path, key: str, interpreter: str | Path, *, replace_existing: bool = True) -> dict:
     component = _component(key)
     # Explicit execution authorization is the CLI stage operation. An empty
     # venv is a valid *candidate* for future dependency installation.
     observation = _probe(root, component.key, interpreter)
     with interprocess_lock(registry_path(root).with_suffix(".lock")):
         bindings = _read(root)
+        if not replace_existing and component.key in bindings:
+            raise ComponentEnvironmentError("Existing staged binding preserved; clear it explicitly first")
         prefix = Path(observation["prefix"])
         if any(k != component.key and Path(b["prefix"]).resolve() == prefix for k, b in bindings.items()):
             raise ComponentEnvironmentError("Environment already staged for another application")
