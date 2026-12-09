@@ -747,12 +747,21 @@ def create_app(
 
     @app.get("/pah-shared/<asset>")
     def shared_table_asset(asset: str):
-        """Serve the pinned shared table UI without copying common JS/CSS."""
-        if asset not in {"table.css", "table_view.mjs", "table_component.mjs", "table_exports.mjs"}:
+        """Serve explicitly approved shared UI assets from the installed package."""
+        if asset not in {"table.css", "table_view.mjs", "table_component.mjs", "table_exports.mjs",
+                         "interactive_graph_view.mjs", "interactive_graph_view.css"}:
             abort(404)
-        from pah_shared import static_asset
         mime = "text/css" if asset.endswith(".css") else "text/javascript"
-        return Response(static_asset(asset).read_bytes(), mimetype=mime)
+        try:
+            from pah_shared import static_asset
+            content = static_asset(asset).read_bytes()
+            if not content:
+                raise ValueError("Empty shared asset")
+            return Response(content, mimetype=mime)
+        except (ImportError, OSError, ValueError):
+            # Known asset, but the installed package is absent or incomplete.
+            # Never fall back to a vendored or arbitrary filesystem copy.
+            abort(503, description="Required PAH_Shared asset unavailable; check Tools > Environment.")
 
     @app.get("/")
     def welcome_home():

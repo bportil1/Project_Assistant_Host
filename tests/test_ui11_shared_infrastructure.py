@@ -10,12 +10,13 @@ HTML = ROOT / 'pah/web/templates/index.html'
 JS = ROOT / 'pah/web/static/pah.js'
 
 
-def _snapshot(tmp_path, monkeypatch, *, version='0.4.0', constraints=('>=0.4,<0.5',), missing=()):
+def _snapshot(tmp_path, monkeypatch, *, version='0.4.0', constraints=('>=0.4,<0.5',), missing=(), public_missing=()):
     python = tmp_path / 'python'
     python.write_text('', encoding='utf-8')
     monkeypatch.setattr('pah.shared_infrastructure.shared_bootstrap.declared_constraints', lambda root: constraints)
     monkeypatch.setattr('pah.shared_infrastructure.shared_bootstrap._installed_version', lambda py, root: version)
     monkeypatch.setattr('pah.shared_infrastructure.shared_bootstrap._installed_missing_graph_assets', lambda py, root: missing)
+    monkeypatch.setattr('pah.shared_infrastructure._unavailable_public_graph_assets', lambda py, root: public_missing)
     return shared_infrastructure_snapshot(tmp_path, python=python)
 
 
@@ -137,3 +138,9 @@ def test_workspace_page_excludes_legacy_shared_entry_from_application_loop():
     app = (ROOT / 'pah/app.py').read_text(encoding='utf-8')
     assert '{% for module in application_modules %}' in template
     assert 'if not is_shared_infrastructure_module(module)' in app
+
+
+def test_present_graph_files_rejected_by_public_accessor_are_not_ready(tmp_path, monkeypatch):
+    info = _snapshot(tmp_path, monkeypatch, public_missing=('interactive_graph_view.mjs', 'interactive_graph_view.css'))
+    assert info['status'] == 'missing_assets' and not info['ready']
+    assert info['missing_assets'] == ['interactive_graph_view.mjs', 'interactive_graph_view.css']

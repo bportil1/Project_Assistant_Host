@@ -7,11 +7,44 @@ workspace. Enforcement of the required dependency is a separate P1 change.
 """
 from __future__ import annotations
 
+import json
+import subprocess
 from pathlib import Path
 
 from . import shared_bootstrap
 from .lifecycle import _venv_python
 from .source_locations import source_path
+
+
+def _unavailable_public_graph_assets(python: Path, root: Path) -> tuple[str, ...]:
+    """Probe the graph pair through the same public accessor as the HTTP route.
+
+    A stale 0.4.0 wheel may contain both files but reject their public names.
+    Keep this UI readiness check separate from P1 setup enforcement.
+    """
+    names = ("interactive_graph_view.mjs", "interactive_graph_view.css")
+    snippet = """import json
+from pah_shared import static_asset
+missing = []
+for name in %r:
+    try:
+        if not static_asset(name).read_bytes():
+            missing.append(name)
+    except (OSError, ValueError):
+        missing.append(name)
+print(json.dumps(missing))
+""" % (names,)
+    result = subprocess.run([str(python), "-c", snippet], cwd=root,
+                            capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise shared_bootstrap.SharedBootstrapError("Cannot inspect PAH_Shared public graph assets in PAH environment")
+    try:
+        missing = json.loads(result.stdout)
+        if not isinstance(missing, list) or any(name not in names for name in missing):
+            raise ValueError("invalid public asset probe")
+    except (ValueError, TypeError) as exc:
+        raise shared_bootstrap.SharedBootstrapError("Invalid PAH_Shared public graph asset probe output") from exc
+    return tuple(missing)
 
 
 def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = None) -> dict:
@@ -64,9 +97,10 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         else:
             if shared_bootstrap._graph_assets_required(installed):
                 missing = shared_bootstrap._installed_missing_graph_assets(interpreter, root)
-                result["missing_assets"] = list(missing)
+                public_missing = _unavailable_public_graph_assets(interpreter, root)
+                result["missing_assets"] = list(dict.fromkeys((*missing, *public_missing)))
             if result["missing_assets"]:
-                result.update(status="missing_assets", detail="Required graph assets are missing from installed package")
+                result.update(status="missing_assets", detail="Required graph assets are missing or unavailable through the installed package public accessor")
             else:
                 result.update(status="ready", ready=True, detail="Compatible installed package and required assets detected")
     except (shared_bootstrap.SharedBootstrapError, OSError, ValueError) as exc:
