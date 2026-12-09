@@ -1,0 +1,349 @@
+{
+  "schema_version": 1,
+  "components": {
+    "pah": {
+      "role": "host",
+      "label": "PAH host",
+      "repository_name": "Project_Assistant_Host",
+      "aliases": [],
+      "required_in_all_profiles": true,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": null,
+      "package": {
+        "distribution": "project-assistant-host",
+        "identity_evidence": "archive_metadata",
+        "default_extra": null,
+        "imports": [
+          "pah",
+          "flask"
+        ],
+        "compatibility_tests": [
+          "tests"
+        ],
+        "entry_points": []
+      },
+      "dependencies": [
+        {
+          "component": "pah_shared",
+          "constraint": ">=0.4,<0.5",
+          "when_extra": null,
+          "evidence": "host pyproject.toml graph extra",
+          "basis": "required_infrastructure_policy"
+        }
+      ],
+      "owner_contract": "archive_metadata"
+    },
+    "pah_shared": {
+      "role": "infrastructure",
+      "label": "PAH_Shared",
+      "repository_name": "PAH_Shared",
+      "aliases": [],
+      "required_in_all_profiles": true,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": null,
+      "package": {
+        "distribution": "pah-shared",
+        "identity_evidence": "archive_metadata",
+        "default_extra": null,
+        "imports": [
+          "pah_shared"
+        ],
+        "compatibility_tests": [
+          "tests"
+        ],
+        "entry_points": []
+      },
+      "dependencies": [],
+      "owner_contract": "archive_metadata"
+    },
+    "code_analyzer": {
+      "role": "application",
+      "label": "Code Analyzer",
+      "repository_name": "Code_Repository_Cataloguer",
+      "aliases": [],
+      "required_in_all_profiles": false,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "main",
+        "repository_url": null,
+        "provenance": "legacy_host_declaration_unverified"
+      },
+      "package": {
+        "distribution": "code-repository-cataloguer",
+        "identity_evidence": "archive_metadata",
+        "default_extra": "web",
+        "imports": [
+          "code_analyzer",
+          "numpy",
+          "flask"
+        ],
+        "compatibility_tests": [
+          "tests"
+        ],
+        "entry_points": []
+      },
+      "dependencies": [
+        {
+          "component": "pah_shared",
+          "constraint": ">=0.4,<0.5",
+          "when_extra": "web",
+          "evidence": "owner pyproject.toml web extra",
+          "basis": "archive_metadata"
+        }
+      ],
+      "owner_contract": "archive_metadata"
+    },
+    "pypique": {
+      "role": "application",
+      "label": "pyPIQUE",
+      "repository_name": "pyPIQUE",
+      "aliases": [],
+      "required_in_all_profiles": false,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "main",
+        "repository_url": "git@github.com:bportil1/pyPIQUE.git",
+        "provenance": "legacy_host_declaration_unverified"
+      },
+      "package": {
+        "distribution": "pyPIQUE",
+        "identity_evidence": "archive_metadata",
+        "default_extra": "full",
+        "imports": [
+          "pique_py",
+          "flask",
+          "bandit"
+        ],
+        "compatibility_tests": [
+          "tests/test_pah_integration.py"
+        ],
+        "entry_points": [
+          [
+            "pah.modules",
+            "pypique"
+          ],
+          [
+            "pah.runtimes",
+            "pypique"
+          ]
+        ]
+      },
+      "dependencies": [
+        {
+          "component": "pah_shared",
+          "constraint": ">=0.4,<0.5",
+          "when_extra": "full",
+          "evidence": "owner pyproject.toml full extra",
+          "basis": "archive_metadata"
+        }
+      ],
+      "owner_contract": "archive_metadata"
+    },
+    "hsqa_dbn": {
+      "role": "application",
+      "label": "HSQA_DBN",
+      "repository_name": "HSQA_DBN",
+      "aliases": [],
+      "required_in_all_profiles": false,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "refactor",
+        "repository_url": "git@github.com:bportil1/HSQA_DBN.git",
+        "provenance": "legacy_host_declaration_unverified"
+      },
+      "package": {
+        "distribution": "hsqa-dbn",
+        "identity_evidence": "archive_metadata",
+        "default_extra": "visual",
+        "imports": [
+          "hsqa_dbn",
+          "dash",
+          "plotly",
+          "torch",
+          "geomloss"
+        ],
+        "compatibility_tests": [
+          "tests/test_pah_module_adapter.py"
+        ],
+        "entry_points": [
+          [
+            "pah.modules",
+            "hsqa_dbn"
+          ],
+          [
+            "pah.runtimes",
+            "hsqa_dbn"
+          ]
+        ]
+      },
+      "dependencies": [
+        {
+          "component": "pah_shared",
+          "constraint": ">=0.4,<0.5",
+          "when_extra": "visual",
+          "evidence": "owner pyproject.toml visual extra",
+          "basis": "archive_metadata"
+        }
+      ],
+      "owner_contract": "archive_metadata"
+    },
+    "ml_lab": {
+      "role": "application",
+      "label": "ML Lab",
+      "repository_name": "ML_Lab",
+      "aliases": [],
+      "required_in_all_profiles": false,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "main",
+        "repository_url": null,
+        "provenance": "legacy_host_declaration_unverified"
+      },
+      "package": {
+        "distribution": "ml-lab",
+        "identity_evidence": "archive_metadata",
+        "default_extra": "ui",
+        "imports": [
+          "ml_lab",
+          "flask"
+        ],
+        "compatibility_tests": [
+          "tests/test_pah_integration.py"
+        ],
+        "entry_points": [
+          [
+            "pah.modules",
+            "ml_lab"
+          ],
+          [
+            "pah.runtimes",
+            "ml_lab"
+          ]
+        ]
+      },
+      "dependencies": [
+        {
+          "component": "pah_shared",
+          "constraint": ">=0.4,<0.5",
+          "when_extra": "ui",
+          "evidence": "owner pyproject.toml ui extra",
+          "basis": "archive_metadata"
+        }
+      ],
+      "owner_contract": "archive_metadata"
+    },
+    "tech_documents": {
+      "role": "application",
+      "label": "Document Workbench",
+      "repository_name": "Research_Document_Workbench",
+      "aliases": [],
+      "required_in_all_profiles": false,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "main",
+        "repository_url": null,
+        "provenance": "legacy_host_declaration_unverified"
+      },
+      "package": {
+        "distribution": "research-document-workbench",
+        "identity_evidence": "host_declaration_unverified",
+        "default_extra": "web",
+        "imports": [
+          "tech_documents",
+          "flask",
+          "nbformat",
+          "jupyter_client",
+          "ipykernel",
+          "nbconvert"
+        ],
+        "compatibility_tests": [
+          "tests"
+        ],
+        "entry_points": []
+      },
+      "dependencies": [],
+      "owner_contract": "host_declaration_unverified"
+    },
+    "reference_manager": {
+      "role": "application",
+      "label": "Reference Manager",
+      "repository_name": "Research_Paper_Repository_Manager",
+      "aliases": [],
+      "required_in_all_profiles": false,
+      "source_kinds": [
+        "git",
+        "extracted",
+        "bundled"
+      ],
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "main",
+        "repository_url": null,
+        "provenance": "legacy_host_declaration_unverified"
+      },
+      "package": {
+        "distribution": "research-paper-repository-manager",
+        "identity_evidence": "host_declaration_unverified",
+        "default_extra": "web",
+        "imports": [
+          "reference_manager",
+          "fitz",
+          "flask"
+        ],
+        "compatibility_tests": [
+          "tests"
+        ],
+        "entry_points": []
+      },
+      "dependencies": [],
+      "owner_contract": "host_declaration_unverified"
+    },
+    "research_search": {
+      "role": "companion",
+      "label": "Research Search",
+      "repository_name": null,
+      "aliases": [
+        "paper_searcher"
+      ],
+      "required_in_all_profiles": false,
+      "source_kinds": [],
+      "git_hint": null,
+      "package": null,
+      "dependencies": [],
+      "owner_contract": "pending_owner_verification"
+    }
+  }
+}

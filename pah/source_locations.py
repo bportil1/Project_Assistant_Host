@@ -12,25 +12,20 @@ from pathlib import Path
 import tempfile
 import re
 
-from .components import GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
+from .components import ECOSYSTEM, GitComponent, PythonComponent
 
 
 class SourceLocationError(ValueError):
     pass
 
 
-KNOWN_KEYS = frozenset({c.key for c in GIT_COMPONENTS} | {"pah_shared"})
-SOURCE_NAMES = {c.key: Path(c.path).name for c in GIT_COMPONENTS}
-SOURCE_NAMES["pah_shared"] = "PAH_Shared"
-DISTRIBUTIONS = {
-    "code_analyzer": "code-repository-cataloguer",
-    "pypique": "pyPIQUE",
-    "hsqa_dbn": "hsqa-dbn",
-    "ml_lab": "ml-lab",
-    "tech_documents": "research-document-workbench",
-    "reference_manager": "research-paper-repository-manager",
-    "pah_shared": "pah-shared",
-}
+# Preserve standalone registry semantics: host and unresolved companion are
+# not configurable application source paths. All names come from the manifest.
+_SOURCE_COMPONENTS = tuple(c for role in ("application", "infrastructure")
+                           for c in ECOSYSTEM.components.values() if c.role == role)
+KNOWN_KEYS = frozenset(c.key for c in _SOURCE_COMPONENTS)
+SOURCE_NAMES = {c.key: c.repository_name for c in _SOURCE_COMPONENTS}
+DISTRIBUTIONS = {c.key: c.package.distribution for c in _SOURCE_COMPONENTS}
 
 
 def config_file(root: Path) -> Path:

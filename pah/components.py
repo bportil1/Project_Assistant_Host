@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .ecosystem_manifest import load_manifest
+
 
 @dataclass(frozen=True)
 class PythonComponent:
@@ -56,126 +58,35 @@ class SystemTool:
     package_name: str | None = None
 
 
-PYTHON_COMPONENTS = (
-    PythonComponent(
-        key="pah",
-        label="PAH host",
-        path=".",
-        install_spec=".",
-        imports=("pah", "flask"),
-    ),
-    PythonComponent(
-        key="code_analyzer",
-        required=False,
-        label="Code Analyzer",
-        path="../Code_Repository_Cataloguer",
-        install_spec="../Code_Repository_Cataloguer[web]",
-        imports=("code_analyzer", "numpy", "flask"),
-    ),
-    PythonComponent(
-        key="pypique",
-        required=False,
-        label="pyPIQUE",
-        path="../pyPIQUE",
-        install_spec="../pyPIQUE[full]",
-        imports=("pique_py", "flask", "bandit"),
-        compatibility_tests=("tests/test_pah_integration.py",),
-        pah_entry_points=(("pah.modules", "pypique"), ("pah.runtimes", "pypique")),
-    ),
-    PythonComponent(
-        key="hsqa_dbn",
-        required=False,
-        label="HSQA_DBN",
-        path="../HSQA_DBN",
-        install_spec="../HSQA_DBN[visual]",
-        imports=("hsqa_dbn", "dash", "plotly", "torch", "geomloss"),
-        compatibility_tests=("tests/test_pah_module_adapter.py",),
-        pah_entry_points=(("pah.modules", "hsqa_dbn"), ("pah.runtimes", "hsqa_dbn")),
-    ),
-    PythonComponent(
-        key="ml_lab",
-        required=False,
-        label="ML Lab",
-        path="../ML_Lab",
-        install_spec="../ML_Lab[ui]",
-        imports=("ml_lab", "flask"),
-        compatibility_tests=("tests/test_pah_integration.py",),
-        pah_entry_points=(("pah.modules", "ml_lab"), ("pah.runtimes", "ml_lab")),
-    ),
-    PythonComponent(
-        key="tech_documents",
-        required=False,
-        label="Document Workbench",
-        path="../Research_Document_Workbench",
-        install_spec="../Research_Document_Workbench[web]",
-        imports=(
-            "tech_documents",
-            "flask",
-            "nbformat",
-            "jupyter_client",
-            "ipykernel",
-            "nbconvert",
-        ),
-    ),
-    PythonComponent(
-        key="reference_manager",
-        required=False,
-        label="Reference Manager",
-        path="../Research_Paper_Repository_Manager",
-        install_spec="../Research_Paper_Repository_Manager[web]",
-        imports=("reference_manager", "fitz", "flask"),
-    ),
-    # Research Search is a *companion service* owned by Reference Manager,
-    # not another PAH Python distribution. It is surfaced via FullTools and
-    # must not be required, installed or updated from nested Git checkouts.
-)
+# Canonical static identities. Legacy setup handles shared bootstrap separately;
+# do not insert shared or the unresolved companion into its application loops.
+ECOSYSTEM = load_manifest()
 
 
-# Explicit --latest-modules operations target standalone source repositories only.
-# Default setup/update never advances these repositories.
-GIT_COMPONENTS = (
-    GitComponent(
-        key="code_analyzer",
-        required=False,
-        label="Code Analyzer",
-        path="../Code_Repository_Cataloguer",
-    ),
-    GitComponent(
-        key="pypique",
-        required=False,
-        label="pyPIQUE",
-        path="../pyPIQUE",
-        repository_url="git@github.com:bportil1/pyPIQUE.git",
-    ),
-    GitComponent(
-        key="hsqa_dbn",
-        required=False,
-        label="HSQA_DBN",
-        path="../HSQA_DBN",
-        repository_url="git@github.com:bportil1/HSQA_DBN.git",
-        default_branch="refactor",
-    ),
-    GitComponent(
-        key="ml_lab",
-        required=False,
-        label="ML Lab",
-        path="../ML_Lab",
-    ),
-    GitComponent(
-        key="tech_documents",
-        required=False,
-        label="Document Workbench",
-        path="../Research_Document_Workbench",
-    ),
-    GitComponent(
-        key="reference_manager",
-        required=False,
-        label="Reference Manager",
-        path="../Research_Paper_Repository_Manager",
-    ),
-    # Research Search is owned by the Reference Manager's runtime contract;
-    # no nested checkout is managed by the PAH Git component lifecycle.
-)
+def _python_projection(component):
+    package = component.package
+    path = component.legacy_path
+    return PythonComponent(
+        key=component.key, label=component.label, path=path,
+        install_spec=path + (f"[{package.default_extra}]" if package.default_extra else ""),
+        imports=package.imports, required=component.required_in_all_profiles,
+        compatibility_tests=package.compatibility_tests, pah_entry_points=package.entry_points,
+    )
+
+
+def _git_projection(component):
+    hint = component.git_hint
+    return GitComponent(
+        key=component.key, label=component.label, path=component.legacy_path,
+        repository_url=hint.repository_url, remote=hint.remote,
+        default_branch=hint.default_branch, required=component.required_in_all_profiles,
+    )
+
+
+PYTHON_COMPONENTS = tuple(_python_projection(c) for c in ECOSYSTEM.components.values()
+                          if c.role in {"host", "application"})
+GIT_COMPONENTS = tuple(_git_projection(c) for c in ECOSYSTEM.components.values()
+                       if c.role == "application")
 
 
 BROWSER_ASSETS = (

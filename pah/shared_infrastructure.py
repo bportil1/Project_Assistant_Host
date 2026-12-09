@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from . import shared_bootstrap
+from .components import ECOSYSTEM
 from .lifecycle import _venv_python
 from .source_locations import source_path
 
@@ -55,11 +56,12 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
     Probe the intended PAH venv, never an arbitrary module's Python runtime.
     """
     root = Path(root).resolve()
+    declaration = ECOSYSTEM.component("pah_shared")
     result = {
-        "key": "pah_shared",
-        "label": "PAH_Shared",
+        "key": declaration.key,
+        "label": declaration.label,
         "role": "core_infrastructure",
-        "required": True,
+        "required": declaration.required_in_all_profiles,
         "enforced_by_setup": False,  # P1 installation migration is not implemented yet.
         "status": "unavailable",
         "ready": False,
