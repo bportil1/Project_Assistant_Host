@@ -195,6 +195,7 @@ def _run(command, *, cwd, env, log):
 
 
 def provision(root, key, wheelhouses, destination, **options):
+    from .installed_verification import sha256, wheel_selection, record_provisioning
     report, inventory = _prepare(root, key, wheelhouses, destination, **options)
     dest = Path(report['destination'])
     # Create at final path: venv scripts embed absolute paths. Never move a venv.
@@ -211,16 +212,20 @@ def provision(root, key, wheelhouses, destination, **options):
             # Only verified wheel files are exposed to pip, never arbitrary HTML
             # index pages or archives in the original wheelhouse directories.
             for name, wheel in inventory.items():
-                try:
-                    os.link(wheel['path'], links / name)
-                except OSError:
-                    shutil.copyfile(wheel['path'], links / name)
+                # Freeze the actual bytes used by pip, not hardlinks to mutable wheels.
+                shutil.copyfile(wheel['path'], links / name)
+            frozen = _inventory([links])
+            for wheel in frozen.values():
+                wheel['sha256'] = sha256(wheel['path'])
             _run([sys.executable, '-I', '-m', 'venv', dest], cwd=scratch, env=env, log=log)
             _run([python, '-I', '-m', 'pip', '--disable-pip-version-check', '--no-input',
                   '--no-cache-dir', 'install', '--no-index', '--only-binary=:all:',
                   '--find-links', links, '--report', dest / 'pah-pip-install-report.json', *report['requirements']], cwd=scratch, env=env, log=log)
             _run([python, '-I', '-m', 'pip', '--disable-pip-version-check', '--no-input', 'check'],
                  cwd=scratch, env=env, log=log)
+            selected = wheel_selection(dest / 'pah-pip-install-report.json', frozen)
+            if any(sha256(frozen[w['filename']]['path']) != w['sha256'] for w in selected.values()):
+                raise ProvisioningError('Selected wheel changed during installation')
         obs = ce.inspect_environment(root, report['component_id'], python)
         if (obs['metadata_status'] != 'observed'
                 or obs['distributions']['project-assistant-host']['status'] != 'missing'):
@@ -228,6 +233,7 @@ def provision(root, key, wheelhouses, destination, **options):
         if report['shared_required']:
             if obs['distributions']['pah-shared']['status'] != 'metadata_present':
                 raise ProvisioningError('Required shared distribution metadata missing')
+        evidence = record_provisioning(root, report, obs, selected)
         if report['stage_requested']:
             ce.stage_environment(root, report['component_id'], python, replace_existing=False)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -235,7 +241,7 @@ def provision(root, key, wheelhouses, destination, **options):
     return {**report, 'schema': 'pah-offline-provisioning-result@1', 'dependency_resolution_performed': True,
             'pip_check_passed': True, 'interpreter': str(python), 'staged': report['stage_requested'],
             'installation_verified': False, 'log': str(log),
-            'pip_report': str(dest / 'pah-pip-install-report.json'), 'observation': obs}
+            'pip_report': str(dest / 'pah-pip-install-report.json'), 'evidence': evidence, 'observation': obs}
 
 
 def main(argv=None):

@@ -206,6 +206,26 @@ def prepare_builder(root, key, wheelhouses, destination):
             'interpreter': str(python), 'requirements': requirements, 'log': str(log), 'staged': False}
 
 
+def source_fingerprint(source, files=None):
+    """Hash the exact eligible source tree (paths, modes and file contents)."""
+    entries = []
+    for relative in sorted(_source_files(source) if files is None else files):
+        path = source / relative
+        entries.append([relative.as_posix(), stat.S_IMODE(path.stat().st_mode), _sha256(path)])
+    return hashlib.sha256(json.dumps(entries, ensure_ascii=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def source_revision(source):
+    """An observed local HEAD is descriptive; dirty source is separately hashed."""
+    if not (source / '.git').exists():
+        return None
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_ALLOW_PROTOCOL='file', GIT_OPTIONAL_LOCKS='0')
+    result = subprocess.run(['git', '-C', str(source), 'rev-parse', '--verify', 'HEAD'],
+                            env=env, capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def build_wheel(root, key, wheelhouse, interpreter):
     component = ECOSYSTEM.component(key)
     source = require_source(root, component.key)
@@ -226,10 +246,13 @@ def build_wheel(root, key, wheelhouse, interpreter):
         copied.mkdir()
         output = scratch / 'wheel'
         output.mkdir()
-        for relative in _source_files(source):
+        revision = source_revision(source)
+        files = list(_source_files(source))
+        for relative in files:
             target = copied / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / relative, target)
+        fingerprint = source_fingerprint(copied, files)
         if require_source(root, component.key) != source:
             raise OfflineSourceError('Canonical source changed during snapshot')
         log = scratch / 'build.log'
@@ -246,6 +269,9 @@ def build_wheel(root, key, wheelhouse, interpreter):
         name, wheel = next(iter(inventory.items()))
         if wheel['name'] != canonical(component.package.distribution) or Version(wheel['version']) != Version(project['version']):
             raise OfflineSourceError('Built wheel identity/version does not match canonical source')
+        if (require_source(root, component.key) != source or source_fingerprint(source) != fingerprint
+                or source_revision(source) != revision):
+            raise OfflineSourceError('Canonical source changed during wheel build; wheel not published')
         final = destination / name
         digest = _sha256(wheel['path'])
         # Same filesystem; hard-link publication is atomic and cannot replace.
@@ -254,7 +280,8 @@ def build_wheel(root, key, wheelhouse, interpreter):
         except FileExistsError as exc:
             raise OfflineSourceError(f'Wheel already exists; preserved: {final}') from exc
     return {'schema': 'pah-offline-source-build@1', 'component_id': component.key, 'source': str(source),
-            'wheel': str(final), 'sha256': digest, 'build_interpreter': str(python), 'installation_verified': False}
+            'wheel': str(final), 'sha256': digest, 'build_interpreter': str(python),
+            'source_fingerprint': fingerprint, 'git_head': revision, 'installation_verified': False}
 
 
 def _sha256(path):

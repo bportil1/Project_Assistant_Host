@@ -317,3 +317,19 @@ If setup is run without access to package indexes, first ensure Flask, build too
 ---
 
 **Attribution.** Installation guide prepared and authored by **Bryan Portillo**. PAH Core is a host/orchestration application; the standalone modules it can launch and any third-party tools remain independently maintained components.
+
+### Verify a managed independent installation (REL-LC-04D-01)
+
+New offline wheel provisioning records local installation evidence before
+staging. Verify it without changing the environment:
+
+```bash
+python -m pah.installed_verification ml_lab
+```
+
+For source matching, retain the JSON output of `pah.offline_source_builds build`
+(outside the source checkout) and pass each required owner report with
+`--source-build-report`. See
+`docs/architecture/rel-lc/REL-LC-04D_01_INSTALLATION_EVIDENCE.md`.
+Existing venvs without managed evidence remain unverified. This check does not
+activate independent runtimes or replace existing packages.

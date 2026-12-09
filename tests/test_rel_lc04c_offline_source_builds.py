@@ -70,6 +70,8 @@ def test_build_actual_wheel_no_source_changes(source, monkeypatch):
     result = builds.build_wheel(root, 'pah_shared', house, sys.executable)
     target = Path(result['wheel'])
     assert builds._sha256(target) == result['sha256']
+    assert result['source_fingerprint'] == builds.source_fingerprint(owner)
+    assert result['git_head'] is None
     with zipfile.ZipFile(target) as archive:
         assert archive.read('pah_shared/__init__.py') == b'VALUE = 7\n'
     assert before == {str(p.relative_to(owner)): p.read_bytes() for p in owner.rglob('*') if p.is_file()}
