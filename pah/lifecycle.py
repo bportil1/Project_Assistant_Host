@@ -739,6 +739,13 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
         "assets": [],
         "tools": [],
     }
+    # Staged interpreter bindings are a separate read-only observation, not
+    # proof of installed readiness and not a switch of Doctor's active runtime.
+    from .component_environments import configuration, ComponentEnvironmentError
+    try:
+        report["component_environments"] = configuration(root)
+    except ComponentEnvironmentError as exc:
+        report["component_environments"] = {"activation_enabled": False, "configuration_error": str(exc)}
     if not report["python"]["ok"] or not report["venv"]["ok"]:
         report["ok"] = False
 
@@ -923,6 +930,18 @@ def print_doctor(report: dict) -> None:
             detail.append(f"submodule={item['submodule_state']}")
         suffix = f" — {'; '.join(detail)}" if detail else ""
         print(f"{mark} {item['label']}{suffix}")
+
+    staged = report.get("component_environments", {})
+    print("\nSTAGED APPLICATION ENVIRONMENTS (not active)")
+    if staged.get("configuration_error"):
+        print(f"! {staged['configuration_error']}")
+    else:
+        for item in staged.get("components", []):
+            binding = item.get("staged")
+            if binding is not None:
+                print(f"  {item['component_id']}: {binding['interpreter']} — inspect explicitly; activation pending")
+        if not any(item.get("staged") for item in staged.get("components", [])):
+            print("  None staged; existing host runtime unchanged.")
 
     print("\nBROWSER ASSETS")
     for item in report["assets"]:
