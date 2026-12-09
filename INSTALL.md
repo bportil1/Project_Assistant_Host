@@ -119,6 +119,15 @@ After the initial host environment is available, run `python run.py` using `.ven
 
 The wizard retains only the chosen profile and custom application IDs in `.pah/setup_selection.json`. Reopening or restarting re-observes sources and packages; it never automatically repeats acquisition, retries a failed install, or persists network authorization or review tokens. A running installation is observed through the existing installation job manager. Terminal job diagnostics are kept in `.pah/installation-jobs/`; profile installation is not transactional and interrupted package changes are not automatically rolled back. Existing wheel-only installations can be observed without a checkout, but source reconciliation requires validated sources. This wizard is an opt-in entry point; it does not block existing workspace navigation or certify live scientific acceptance.
 
+### Fresh-installation acceptance (REL-LC-05D)
+
+For a clean Core-only test, use a separate checkout and state directory, acquire
+Shared during setup, then acquire and install ML_Lab through the Welcome wizard.
+The read-only local checkpoint runner observes the initial, acquired, installed
+and project-bound launched stages. See [the acceptance protocol](docs/architecture/rel-lc/REL-LC-05D_08_FRESH_INSTALLATION_ACCEPTANCE.md)
+for exact commands, dependency authorization, restart, and manual scientific and
+existing-installation checks. A passing checkpoint is not release acceptance.
+
 ### Explicit Git source acquisition (REL-LC-02C)
 
 Source acquisition is separate from package installation. Existing valid standalone sources need no clone. For missing sources, provide an exact remote supplied by the repository owner, not an inferred account/name. For example, using a local Git checkout as the source:
