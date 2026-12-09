@@ -1287,6 +1287,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", type=Path, default=ROOT, help="PAH repository root")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("profiles", help="List declared installation profiles (JSON; read-only)")
+    plan_parser = sub.add_parser("plan", help="Resolve an installation profile (JSON; never installs)")
+    plan_parser.add_argument("--profile", default="core", help="Profile ID or custom")
+    plan_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
+
     setup_parser = sub.add_parser("setup", help="Install sibling source repositories, assets, and readiness")
     setup_parser.add_argument("--skip-submodules", action="store_true", help="Compatibility flag; submodule sync never runs")
     setup_parser.add_argument(
@@ -1341,6 +1346,20 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command in {"profiles", "plan"}:
+        from dataclasses import asdict
+        from .installation_profiles import ProfileError, installation_profiles, plan_installation
+        try:
+            if args.command == "profiles":
+                report = {"profiles": [asdict(p) for p in installation_profiles()], "custom_supported": True}
+                print(json.dumps(report, indent=2, sort_keys=True))
+                return 0
+            report = plan_installation(args.profile, components=args.component)
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 1 if report["declaration_status"] == "blocked" else 0
+        except ProfileError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
     root = args.root.expanduser().resolve()
     try:
         if args.command == "setup":
