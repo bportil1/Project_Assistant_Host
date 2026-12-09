@@ -41,3 +41,8 @@ p {line-height:1.55;font-size:13px;color:var(--muted);}.welcome-lead {margin:0 0
 .welcome-foot a {color:#a6d7f3;}
 @media (max-width:520px) {.welcome-content {padding:18px;}.welcome-shell-grid {grid-template-columns:1fr;}.welcome-shell-grid aside {display:none;}.welcome-foot {flex-direction:column;align-items:flex-start;}}
 #welcomeChoices[hidden] {display:none !important;}
+
+.welcome-choice:disabled {opacity:.6;cursor:not-allowed;}
+#welcomeCreateStatus:empty {display:none;}
+#welcomeReviewSaved[hidden],#welcomeStartupStatus[hidden] {display:none;}
+.welcome-dialog h1:focus-visible,.welcome-dialog h2:focus-visible {outline:2px solid #8ec8eb;outline-offset:4px;}

@@ -261,3 +261,47 @@ def test_browser_workspace_session_stays_distinct_from_old_activity(browser):
     assert page.evaluate("window.ui10Calls.every(x=>!x[0].includes('/w2/'))")
     assert not errors, errors
     page.close()
+
+
+def test_browser_ui13_welcome_focus_and_recovery(browser):
+    """Native focus/modal behavior; HTTP responses are deliberately controlled."""
+    page = _page(browser, 'welcome.html', 'pah-welcome.js')
+    try:
+        assert page.locator('[data-choice]:disabled').count() == 3
+        page.evaluate("""() => {
+          window.ui13Calls = [];
+          window.fetch = (url, opts={}) => new Promise((resolve, reject) => {
+            window.ui13Calls.push({url,opts,resolve,reject});
+          });
+        }""")
+        page.add_script_tag(content=(STATIC / 'pah-welcome.js').read_text(encoding='utf-8'))
+        assert page.locator('#welcomeTitle').evaluate('e=>document.activeElement===e')
+        page.keyboard.press('Escape')
+        assert page.locator('#pahWelcome').evaluate("e=>e.matches(':modal')")
+        page.locator('[data-choice="handoff"]').focus()
+        page.keyboard.press('Enter')
+        assert page.locator('#handoffTitle').evaluate('e=>document.activeElement===e')
+        page.locator('#welcomeHandoff [data-back]').click()
+        assert page.locator('[data-choice="handoff"]').evaluate('e=>document.activeElement===e')
+        page.locator('[data-choice="load"]').click()
+        page.locator('#welcomeLoad [data-back]').click()
+        page.locator('[data-choice="create"]').click()
+        page.evaluate("window.ui13Calls[0].reject(new Error('stale'))")
+        assert page.locator('#welcomeError').is_hidden()
+        page.locator('#welcomeWorkspaceName').fill('Example')
+        page.locator('#welcomeCreateForm [type="submit"]').click()
+        assert page.locator('#welcomeCreateForm [data-back]').is_disabled()
+        assert page.locator('#welcomeWorkspaceName').get_attribute('readonly') is not None
+        page.evaluate("document.querySelector('#welcomeCreateForm').dispatchEvent(new Event('submit',{cancelable:true}))")
+        assert page.evaluate('window.ui13Calls.length') == 2
+        page.evaluate("window.ui13Calls[1].reject(new Error('lost response'))")
+        page.locator('#welcomeReviewSaved').wait_for()
+        assert page.locator('#welcomeReviewSaved').evaluate('e=>document.activeElement===e')
+        assert page.locator('#welcomeCreateForm [type="submit"]').is_disabled()
+        page.locator('#welcomeReviewSaved').click()
+        page.evaluate("window.ui13Calls[2].resolve({ok:true,status:200,json:async()=>({ok:true,workspaces:[{id:'example'}]})})")
+        page.locator('.welcome-workspace-link').wait_for()
+        assert page.locator('.welcome-workspace-link').get_attribute('href') == '/workspaces/example'
+        assert page.evaluate('window.ui13Calls.filter(c=>c.opts.method==="POST").length') == 1
+    finally:
+        page.close()

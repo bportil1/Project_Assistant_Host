@@ -12,33 +12,35 @@
     <header class="welcome-shell-top"><strong>PAH</strong><span>Project Assistant Host</span><span class="welcome-shell-meta">No workspace selected</span></header>
     <div class="welcome-shell-grid"><aside></aside><main><div class="welcome-shell-placeholder"></div><div class="welcome-shell-placeholder short"></div></main></div>
   </div>
-  <dialog id="pahWelcome" class="welcome-dialog" aria-labelledby="welcomeTitle" open>
+  <dialog id="pahWelcome" class="welcome-dialog" aria-labelledby="welcomeTitle" aria-describedby="welcomeLead" open>
     <div class="welcome-content">
       <p class="welcome-kicker">Project Assistant Host</p>
-      <h1 id="welcomeTitle">Welcome to PAH</h1>
-      <p class="welcome-lead">Choose how to begin. PAH never automatically reopens a prior workspace.</p>
+      <h1 id="welcomeTitle" tabindex="-1">Welcome to PAH</h1>
+      <p id="welcomeLead" class="welcome-lead">Choose how to begin. PAH never automatically reopens a prior workspace.</p>
+      <p id="welcomeStartupStatus" role="status">Startup controls require JavaScript. If they remain disabled, reload PAH and check that local assets are available.</p>
       <section id="welcomeChoices" aria-label="Startup choices">
-        <button type="button" class="welcome-choice" data-choice="create"><strong>Create New Workspace</strong><span>Start a named working context; add projects and applications explicitly</span></button>
-        <button type="button" class="welcome-choice" data-choice="load"><strong>Load Existing Workspace</strong><span>Open a saved workspace's own PAH page</span></button>
-        <button type="button" class="welcome-choice" data-choice="handoff"><strong>Create PAH Handoff Package</strong><span>Review requirements for a single-repository lab distribution</span></button>
+        <button type="button" class="welcome-choice" disabled data-choice="create"><strong>Create New Workspace</strong><span>Start a named working context; add projects and applications explicitly</span></button>
+        <button type="button" class="welcome-choice" disabled data-choice="load"><strong>Load Existing Workspace</strong><span>Open a saved workspace's own PAH page</span></button>
+        <button type="button" class="welcome-choice" disabled data-choice="handoff"><strong>Create PAH Handoff Package</strong><span>Review requirements for a single-repository lab distribution</span></button>
       </section>
       <section id="welcomeCreate" class="welcome-step" hidden aria-labelledby="createTitle">
-        <h2 id="createTitle">Create a workspace</h2>
+        <h2 id="createTitle" tabindex="-1">Create a workspace</h2>
         <p>A workspace can contain multiple equally first-class projects. This creates an empty workspace; no project, module, or existing session is selected automatically.</p>
-        <form id="welcomeCreateForm">
+        <form id="welcomeCreateForm" aria-busy="false">
           <label for="welcomeWorkspaceName">Workspace name</label>
           <input id="welcomeWorkspaceName" name="name" maxlength="120" required autocomplete="off" placeholder="Research workspace">
-          <div class="welcome-actions"><button type="button" data-back>Back</button><button type="submit" class="primary">Create Workspace</button></div>
+          <p id="welcomeCreateStatus" role="status" aria-live="polite"></p>
+          <div class="welcome-actions"><button type="button" id="welcomeReviewSaved" hidden>Review saved workspaces</button><button type="button" data-back>Back</button><button type="submit" class="primary">Create Workspace</button></div>
         </form>
       </section>
       <section id="welcomeLoad" class="welcome-step" hidden aria-labelledby="loadTitle">
-        <h2 id="loadTitle">Load an existing workspace</h2>
+        <h2 id="loadTitle" tabindex="-1">Load an existing workspace</h2>
         <p>Choose a workspace to visit its own page. No applications or processes are automatically started.</p>
-        <div id="welcomeWorkspaceList" class="welcome-workspace-list" role="status" aria-live="polite">Loading workspaces…</div>
+        <div id="welcomeWorkspaceList" class="welcome-workspace-list" aria-label="Saved workspaces" aria-live="polite" aria-busy="false">Loading workspaces…</div>
         <div class="welcome-actions"><button type="button" data-back>Back</button><button type="button" id="welcomeReload">Refresh list</button></div>
       </section>
       <section id="welcomeHandoff" class="welcome-step" hidden aria-labelledby="handoffTitle">
-        <h2 id="handoffTitle">PAH handoff packages</h2>
+        <h2 id="handoffTitle" tabindex="-1">PAH handoff packages</h2>
         <p class="welcome-notice">Planning entry only. Package creation and Git subtree assembly are not implemented yet; no repository will be created or modified here.</p>
         <div class="handoff-options">
           <article><h3>Software Quality Lab</h3><p>PAH Core · PAH_Shared · pyPIQUE · HSQA_DBN</p></article>

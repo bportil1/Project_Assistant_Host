@@ -56,7 +56,7 @@ function el(id) {
     id, hidden:false, disabled:false, textContent:'', value:'', href:'',
     dataset:{}, children:[],
     addEventListener(name,cb){handlers.set(`${id}:${name}`,cb)},
-    removeAttribute(){}, matches(){return false},showModal(){this.shown=true},
+    setAttribute(){}, removeAttribute(){}, matches(){return false},showModal(){this.shown=true},
     focus(){}, replaceChildren(){this.children=[]},append(node){this.children.push(node)},
     querySelector(){return el('submit')},closest(){return null},
   });
@@ -66,7 +66,7 @@ const calls=[];
 const context={
   document:{getElementById:el,querySelectorAll(query){return query==='[data-back]'?[el('back')]:[]},
   createElement(tag){return el(`created-${tag}-${nodes.size}`)}},
-  window:{location:{assign(url){calls.push(['navigate',url])}}},
+  window:{addEventListener(){},location:{assign(url){calls.push(['navigate',url])}}},
   fetch:async (url,options={})=>{
     calls.push(['fetch',url,options]);
     if(url==='/api/research-workspaces' && !options.method)return {ok:true,json:async()=>({ok:true,workspaces:[{id:'alpha',name:'Alpha',projects:[{id:'x'}]},{id:'beta',name:'Beta'}]})};
