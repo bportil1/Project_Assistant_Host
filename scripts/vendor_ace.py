@@ -8,6 +8,7 @@ not need network access.
 from __future__ import annotations
 
 import argparse
+import sys
 import shutil
 import tempfile
 import urllib.request
@@ -18,6 +19,8 @@ ACE_VERSION = "1.44.0"
 ACE_ARCHIVE_URL = f"https://github.com/ajaxorg/ace-builds/archive/refs/tags/v{ACE_VERSION}.zip"
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from pah.external_policy import require_external
 DESTINATION = ROOT / "pah" / "web" / "static" / "vendor" / "ace"
 
 
@@ -40,6 +43,7 @@ def install(*, force: bool = False) -> Path:
             headers={"User-Agent": "Project-Assistant-Host/Ace-Vendor"},
         )
         print(f"Downloading Ace {ACE_VERSION} from the official ace-builds repository...")
+        require_external(ROOT, "browser_asset_download")
         with urllib.request.urlopen(request, timeout=60) as response, archive_path.open("wb") as target:
             shutil.copyfileobj(response, target)
 

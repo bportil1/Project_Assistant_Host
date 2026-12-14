@@ -93,8 +93,10 @@ def review_acquisition(root: Path, payload: object) -> dict:
         except (OSError, zipfile.BadZipFile) as exc:
             raise SourceLocationError('Cannot inspect local ZIP archive.') from exc
         plan.update(archive=str(archive), archive_sha256=digest, destination=str(target))
-    plan['network_blocked'] = plan['network_required'] and any(
-        os.environ.get(k, '').lower() in ('1','true','yes','on') for k in ('PAH_LOCAL_ONLY','PIP_NO_INDEX'))
+    from .external_policy import external_decision
+    decision = external_decision(root, 'git_acquisition', transport=plan['clone']['transport']) if plan['network_required'] else None
+    plan['network_blocked'] = bool(decision and not decision['permitted'])
+    plan['network_policy'] = decision
     plan['plan_token'] = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     return plan
 
@@ -102,7 +104,7 @@ def review_acquisition(root: Path, payload: object) -> dict:
 def execute_acquisition(root: Path, payload: object) -> dict:
     if (not isinstance(payload, dict) or set(payload) != {'request','plan_token','allow_network'}
             or not isinstance(payload['plan_token'], str) or type(payload['allow_network']) is not bool):
-        raise SourceLocationError('Provide a reviewed request, plan token and explicit network decision.')
+        raise SourceLocationError('Provide a reviewed request, plan token and boolean compatibility field allow_network. Host policy controls external communication.')
     request = _request(payload['request'])
     # Serialize managed browser acquisitions across the host. Existing CLI and external
     # source registry writers are not coordinated by this operation lock.
@@ -110,11 +112,9 @@ def execute_acquisition(root: Path, payload: object) -> dict:
         plan = review_acquisition(root, request)
         if plan['plan_token'] != payload['plan_token']:
             raise SourceLocationError('Acquisition review is stale; inspect and review again.')
-        allow = payload['allow_network']
-        if allow != plan['network_required']:
-            raise SourceLocationError('Network authorization must match the reviewed transport.')
-        if allow and any(os.environ.get(k, '').lower() in ('1','true','yes','on') for k in ('PAH_LOCAL_ONLY','PIP_NO_INDEX')):
-            raise SourceLocationError('Network acquisition conflicts with offline mode.')
+        if plan['network_blocked']:
+            raise SourceLocationError('Host external communication policy: ' + ' '.join(plan['network_policy']['blockers']))
+        allow = plan['network_required']  # legacy executor argument, not a permission
         key, method = request['key'], request['method']
         if method == 'git':
             result = acquire_git(root, key, remote=request['remote'], branch=request['branch'],

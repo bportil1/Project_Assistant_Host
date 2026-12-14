@@ -1,8 +1,8 @@
 """Canonical host-installation external communication policy (INT-01-03A).
 
 This module makes policy decisions, not network requests. Callers must consult
-it immediately before an external operation; the legacy executors are migrated
-in subsequent patches. It is not a process sandbox or a system firewall.
+it immediately before an external operation. Managed lifecycle executors now
+consult it; research and application runtime enforcement remain separate. It is not a process sandbox or a system firewall.
 """
 from __future__ import annotations
 
@@ -154,8 +154,11 @@ def policy_snapshot(root: Path) -> dict:
             'git_transport_restriction_present': protocols is not None,
             'decisions': [_decision(observed, overrides, protocols, operation, transport)
                           for operation, transports in OPERATIONS.items() for transport in transports],
-            # Until 03B/03D, these are decisions for the new contract only.
-            'enforcement_phase': 'foundation_only', 'execution_authorized': False}
+            'enforcement_phase': 'managed_lifecycle',
+            'enforced_operations': ['git_acquisition', 'git_refresh', 'dependency_download',
+                                    'browser_asset_download', 'system_tool_download'],
+            'pending_operations': ['research_service', 'application_service'],
+            'execution_authorized': False}
 
 
 def configure_policy(root: Path, *, allow_external: bool, expected_revision: str,

@@ -63,7 +63,7 @@ def test_bad_settings_never_written(host, remote, branch):
 
 def test_saved_network_remote_does_not_authorize_clone(host):
     settings.configure_remote(host,'ml_lab','https://example.invalid/repo')
-    with pytest.raises(source_clone.CloneError,match='offline'):
+    with pytest.raises(source_clone.CloneError,match='local-only'):
         source_clone.acquire_git(host,'ml_lab',allow_network=True)
     assert not (host.parent/'ML_Lab').exists()
 

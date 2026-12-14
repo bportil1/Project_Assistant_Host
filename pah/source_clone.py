@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
 
+from .external_policy import require_external, ExternalPolicyError
 from .source_acquisition import AcquisitionError, _destination, _publish_new
 from .source_locations import (KNOWN_KEYS, SourceLocationError, _env_override,
                                _settings, _source_candidate, configure_source,
@@ -124,11 +125,14 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
     if expected_plan is not None and plan != expected_plan:
         raise CloneError("Git acquisition plan changed; review again.")
     transport = plan["transport"]
-    if plan["network_required"]:
-        if any(os.environ.get(k, "").lower() in ("1", "true", "yes", "on") for k in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")):
-            raise CloneError("Network acquisition conflicts with offline mode (PAH_LOCAL_ONLY/PIP_NO_INDEX).")
-        if not allow_network:
-            raise CloneError("Network acquisition requires explicit --allow-network authorization.")
+    # Legacy allow_network is accepted for compatibility, not authority.
+    def check_policy():
+        if plan["network_required"]:
+            try:
+                require_external(root, "git_acquisition", transport=transport)
+            except ExternalPolicyError as exc:
+                raise CloneError(f"Host external communication policy: {exc}") from exc
+    check_policy()
     restricted = os.environ.get("GIT_ALLOW_PROTOCOL")
     if restricted is not None and transport not in restricted.split(":"):
         raise CloneError("Requested transport is prohibited by GIT_ALLOW_PROTOCOL.")
@@ -160,6 +164,7 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
             if plan["requested_branch_or_tag"]:
                 command += ["--branch", plan["requested_branch_or_tag"]]
             command += ["--", plan["remote"], str(stage)]
+            check_policy()
             result = subprocess.run(command, cwd=staging, env=env, capture_output=True, text=True, errors="replace", check=False)
             if result.returncode:
                 # Avoid echoing potentially credential-bearing remote diagnostics.

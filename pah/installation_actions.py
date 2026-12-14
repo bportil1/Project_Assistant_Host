@@ -16,7 +16,7 @@ from uuid import uuid4
 from .components import ECOSYSTEM
 from .core.file_locking import interprocess_lock
 from .lifecycle import LifecycleError, _venv_python, preflight_standalone_sources
-from .offline_source_builds import offline_requested, project_metadata, verify_local_requirements
+from .offline_source_builds import project_metadata, verify_local_requirements
 from .installed_verification import sha256
 from .setup_wizard import selection_plan
 from .installation_profiles import ProfileError
@@ -66,10 +66,12 @@ def review_installation(root: Path, payload: object) -> dict:
                             'metadata_sha256': sha256(path / 'pyproject.toml')})
     except (LifecycleError, ValueError, OSError, KeyError) as exc:
         raise InstallationActionError(f'Installation preflight failed: {exc}') from exc
+    from .external_policy import external_decision
+    decision = external_decision(root, 'dependency_download') if payload['mode'] == 'online' else None
     plan = {'schema': 'pah-installation-review@1', 'key': key, 'mode': payload['mode'],
             'profile': profile, 'components': components, 'sources': sources,
             'interpreter': str(python), 'venv_config_sha256': sha256(config), 'interpreter_resolved': str(python.resolve()),
-            'network_blocked': payload['mode'] == 'online' and offline_requested(),
+            'network_blocked': bool(decision and not decision['permitted']), 'network_policy': decision,
             'restart_required': True, 'execution_authorized': False}
     plan['plan_token'] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
     return plan
@@ -94,6 +96,9 @@ def _install(root, plan, log):
            'setup', '--no-shared-acquisition', '--profile', plan['profile']]
     for key in plan['components']:
         cmd.extend(['--component', key])
+    if plan['mode'] == 'online':
+        from .external_policy import require_external
+        require_external(root, 'dependency_download')
     env = _environment(plan)
     with log.open('ab') as stream:
         result = subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
@@ -144,7 +149,7 @@ class InstallationJobs:
     def start(self, root, payload, *, active_instances=lambda: False):
         if (not isinstance(payload, dict) or set(payload) != {'request', 'plan_token', 'allow_network'}
                 or not isinstance(payload['plan_token'], str) or type(payload['allow_network']) is not bool):
-            raise InstallationActionError('Reviewed installation request and explicit network decision required.')
+            raise InstallationActionError('Reviewed installation request, plan token and boolean compatibility field allow_network required. Host policy controls external communication.')
         root = root.resolve()
         with self._lock:
             if self._job and self._job['state'] in ('queued', 'running'):
@@ -154,8 +159,8 @@ class InstallationJobs:
             plan = review_installation(root, payload['request'])
             if plan['plan_token'] != payload['plan_token']:
                 raise InstallationActionError('Installation review is stale; review again.')
-            if plan['network_blocked'] or payload['allow_network'] != (plan['mode'] == 'online'):
-                raise InstallationActionError('Dependency network authorization does not match the reviewed mode or offline policy.')
+            if plan['network_blocked']:
+                raise InstallationActionError('Host external communication policy: ' + ' '.join(plan['network_policy']['blockers']))
             if active_instances():
                 raise InstallationActionError('Stop all registered application instances before modifying the host environment.')
             identity = uuid4().hex

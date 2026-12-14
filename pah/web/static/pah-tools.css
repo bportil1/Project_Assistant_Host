@@ -681,3 +681,5 @@ button.result-row:hover,
 .component-versions-review p { margin: 4px 0 8px; font-size: 12px; }
 .component-review-plan { border-bottom: 1px solid var(--pah-border, #bfd0d9); padding: 6px 0; }
 .component-review-plan pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; margin: 4px 0; }
+
+.component-test-toggle[hidden] { display: none !important; }

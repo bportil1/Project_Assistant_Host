@@ -28,6 +28,7 @@ from .source_locations import (source_path, resolved_python_component, resolved_
 from .source_classification import SourceObservation
 from .installation_profiles import ProfileError, plan_installation
 from .source_clone import clone_missing_sources, CloneError
+from .external_policy import external_decision, require_external, ExternalPolicyError
 
 from .components import (
     BROWSER_ASSETS,
@@ -60,7 +61,9 @@ def _run(
     # Legacy editable mode is intentionally dependency-preserving when offline.
     # A no-index flag alone does not prevent direct-reference acquisition.
     from .offline_source_builds import offline_requested, legacy_editable_preflight, verify_local_requirements
-    if offline_requested() and cmd[1:4] == ["-m", "pip", "install"]:
+    pip_install = cmd[1:4] == ["-m", "pip", "install"]
+    if pip_install and (not external_decision(cwd, 'dependency_download')['permitted']
+                        or offline_requested() or "--no-index" in cmd):
         from .offline_provisioning import _offline_env
         if "-e" not in cmd or cmd.index("-e") != len(cmd) - 2:
             raise LifecycleError("Offline legacy setup cannot acquire build tools or dependencies; prepare them locally or use offline_provisioning.")
@@ -351,9 +354,9 @@ def ensure_build_tools(root: Path, python: Path) -> None:
     if result.returncode == 0:
         print("Build tooling already available in PAH .venv (pip, setuptools>=68, wheel, packaging).")
         return
-    from .offline_source_builds import offline_requested
-    if offline_requested():
-        raise LifecycleError("Offline setup needs locally prepared pip, setuptools>=68, wheel and packaging>=23; no automatic acquisition attempted.")
+    decision = external_decision(root, 'dependency_download')
+    if not decision['permitted']:
+        raise LifecycleError("Offline setup needs locally prepared pip, setuptools>=68, wheel and packaging>=23; no automatic acquisition attempted. " + ' '.join(decision['blockers']))
     print("Installing required Python build tooling in PAH .venv.")
     command = [python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel", "packaging>=23"]
     attempt = _run(command, cwd=root, check=False)
@@ -484,9 +487,9 @@ def provision_assets(root: Path, python: Path, *, force: bool = False, selection
             failures.append(message)
             print(f"✗ {message}")
             continue
-        from .offline_source_builds import offline_requested
-        if offline_requested():
-            message = f"{asset.owner}: {asset.label}: offline mode prohibits provisioning scripts"
+        decision = external_decision(root, 'browser_asset_download')
+        if not decision['permitted']:
+            message = f"{asset.owner}: {asset.label}: offline policy prohibits provisioning scripts: " + ' '.join(decision['blockers'])
             failures.append(message)
             print(f"✗ {message}")
             continue
@@ -528,9 +531,11 @@ def _privileged(command: Sequence[str]) -> list[str]:
 
 
 def _install_package(package: str, *, manager: str, cwd: Path, apt_update: bool = False) -> None:
+    require_external(cwd, "system_tool_download")
     if manager == "apt":
         if apt_update:
             _run(_privileged(["apt-get", "update"]), cwd=cwd)
+        require_external(cwd, "system_tool_download")
         _run(_privileged(["apt-get", "install", "-y", package]), cwd=cwd)
         return
     if manager == "dnf":
@@ -607,6 +612,7 @@ def _download_release_asset(asset: dict, destination: Path) -> None:
 
 
 def _install_quarto(*, manager: str, cwd: Path) -> None:
+    require_external(cwd, "system_tool_download")
     if manager == "brew":
         _run(["brew", "install", "--cask", "quarto"], cwd=cwd)
         return
@@ -619,7 +625,9 @@ def _install_quarto(*, manager: str, cwd: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="pah-quarto-") as temp_dir:
         package = Path(temp_dir) / name
         print(f"Downloading Quarto package: {name}")
+        require_external(cwd, "system_tool_download")
         _download_release_asset(asset, package)
+        require_external(cwd, "system_tool_download")
         if manager == "apt":
             _run(_privileged(["apt-get", "install", "-y", str(package)]), cwd=cwd)
         else:
@@ -628,9 +636,9 @@ def _install_quarto(*, manager: str, cwd: Path) -> None:
 
 def provision_system_tools(root: Path) -> list[str]:
     """Best-effort installation for optional tools PAH can provision safely."""
-    from .offline_source_builds import offline_requested
-    if offline_requested():
-        raise LifecycleError("Offline mode prohibits automatic system tool installation.")
+    decision = external_decision(root, 'system_tool_download')
+    if not decision['permitted']:
+        raise LifecycleError("Offline policy prohibits automatic system tool installation. " + ' '.join(decision['blockers']))
     print("\n== Optional feature tools ==")
     manager = _package_manager()
     failures: list[str] = []
@@ -643,6 +651,7 @@ def provision_system_tools(root: Path) -> list[str]:
             continue
         print(f"Installing {tool.label} ({tool.affects})")
         try:
+            require_external(root, 'system_tool_download')
             if tool.installer == "package" and tool.package_name:
                 if manager is None:
                     raise LifecycleError("no supported package manager found")
@@ -660,7 +669,7 @@ def provision_system_tools(root: Path) -> list[str]:
                 _install_quarto(manager=manager, cwd=root)
             else:
                 raise LifecycleError("no automatic installer is registered")
-        except (LifecycleError, SourceLocationError, subprocess.CalledProcessError) as exc:
+        except (LifecycleError, ExternalPolicyError, SourceLocationError, subprocess.CalledProcessError) as exc:
             message = f"{tool.label}: {exc}"
             failures.append(message)
             print(f"! {message}")
@@ -1219,9 +1228,13 @@ def setup(
         )
     print(f"PAH setup: {root}")
     plan = _setup_plan(profile, components)
-    from .offline_source_builds import offline_requested
-    if (not skip_assets or force_assets or not skip_system_tools) and offline_requested() and os.environ.get("PAH_CLONE_DRY_RUN") != "1":
-        raise LifecycleError("Offline setup cannot provision browser assets or system tools automatically.")
+    if os.environ.get("PAH_CLONE_DRY_RUN") != "1":
+        for requested, operation in ((not skip_assets or force_assets, 'browser_asset_download'),
+                                     (not skip_system_tools, 'system_tool_download')):
+            if requested:
+                decision = external_decision(root, operation)
+                if not decision['permitted']:
+                    raise LifecycleError("Offline setup cannot provision browser assets or system tools automatically. " + ' '.join(decision['blockers']))
     clone_failures: list[str] = []
     explicit_shared = any(x is not None for x in (shared_remote, shared_zip, shared_source))
     if explicit_shared and (not shared_acquisition or clone_missing):
@@ -1353,7 +1366,7 @@ def _parser() -> argparse.ArgumentParser:
         "--force-download", "--clone-missing", dest="clone_missing", action="store_true",
         help="Legacy bulk acquisition of explicitly configured missing Git sources before setup",
     )
-    setup_parser.add_argument("--allow-network", action="store_true", help="Authorize network Git acquisition for configured Shared bootstrap or --clone-missing (not other operations)")
+    setup_parser.add_argument("--allow-network", action="store_true", help="Deprecated compatibility flag; host external policy controls permission")
     shared_group = setup_parser.add_mutually_exclusive_group()
     shared_group.add_argument("--shared-remote", help="Exact Git remote for missing PAH_Shared")
     shared_group.add_argument("--shared-zip", help="Local ZIP archive for missing PAH_Shared")

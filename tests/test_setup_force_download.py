@@ -86,7 +86,7 @@ def test_no_network_when_offline_required(tmp_path, monkeypatch):
     from pah.source_clone import acquire_git
     root = _sources_except(tmp_path, "pah_shared")
     monkeypatch.setenv("PIP_NO_INDEX", "1")
-    with pytest.raises(CloneError, match="conflicts"):
+    with pytest.raises(CloneError, match="local-only"):
         acquire_git(root, "pah_shared", remote="https://example.invalid/shared.git", allow_network=True)
 
 

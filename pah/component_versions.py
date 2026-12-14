@@ -457,6 +457,7 @@ class ComponentVersionManager:
         return tuple(normalized)
 
     def snapshot(self) -> dict:
+        from .external_policy import external_decision
         with self._lock:
             items = [component_version_snapshot(self.root, component) for component in self.components]
             counts: dict[str, int] = {}
@@ -477,7 +478,7 @@ class ComponentVersionManager:
                     "counts": counts,
                 },
                 "last_fetch_at": self._last_fetch_at,
-                "network_refresh_permitted": not any(os.environ.get(k, "").lower() in {"1", "true", "yes", "on"} for k in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX")),
+                "network_refresh_permitted": any(external_decision(self.root, "git_refresh", transport=t)["permitted"] for t in ("ssh", "https")),
                 "compatibility": dict(self._compatibility),
             }
 

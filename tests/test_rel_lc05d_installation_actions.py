@@ -85,10 +85,10 @@ def test_stale_review_and_active_instances(host):
 
 def test_network_policy_and_explicit_authorization(host,monkeypatch):
     jobs=actions.InstallationJobs()
-    with pytest.raises(actions.InstallationActionError,match='authorization'): jobs.start(host,submit(host,request(mode='online')))
+    with pytest.raises(actions.InstallationActionError,match='disabled'): jobs.start(host,submit(host,request(mode='online')))
     monkeypatch.delenv('PIP_NO_INDEX'); monkeypatch.delenv('PAH_LOCAL_ONLY')
-    with pytest.raises(actions.InstallationActionError,match='authorization'): jobs.start(host,submit(host,request(mode='online'))|{'allow_network':False})
-    with pytest.raises(actions.InstallationActionError,match='authorization'): jobs.start(host,submit(host)|{'allow_network':True})
+    with pytest.raises(actions.InstallationActionError,match='disabled'): jobs.start(host,submit(host,request(mode='online'))|{'allow_network':False})
+    assert not actions.review_installation(host,request())['network_blocked']
 
 
 def test_worker_progress_duplicate_prevention_and_result(host,monkeypatch):
@@ -161,8 +161,8 @@ def test_browser_review_then_start_and_poll():
             page.evaluate("requests[0].resolve({schema:'pah-installation-job@1',job:null})")
             page.locator('#pahInstallMode').select_option('online'); page.locator('#pahInstallReview').click()
             page.evaluate("requests[1].resolve({schema:'pah-installation-review@1',key:'ml_lab',mode:'online',plan_token:'token',interpreter:'/demo/.venv/bin/python',sources:[{key:'ml_lab',path:'/demo/ML_Lab',extra:'ui'}],network_blocked:false})")
-            page.locator('#pahInstallPlan').wait_for(); assert page.locator('#pahInstallStart').is_disabled()
-            page.locator('#pahInstallNetwork').check(); assert page.locator('#pahInstallStart').is_enabled()
+            page.locator('#pahInstallPlan').wait_for(); assert page.locator('#pahInstallStart').is_enabled()
+            assert page.locator('#pahInstallNetworkLabel').is_hidden()
             assert page.evaluate('requests.length')==2
             page.locator('#pahInstallStart').click()
             assert page.evaluate('requests[2].body')=={'request':request(mode='online'),'plan_token':'token','allow_network':True}

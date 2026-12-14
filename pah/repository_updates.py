@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import tempfile
 
+from .external_policy import require_external, ExternalPolicyError
 from .components import ECOSYSTEM
 from .repository_state import (inspect_repository, _git, _value, _config, _commit,
                                RepositoryInspectionError)
@@ -175,11 +176,15 @@ def refresh_upstream(root: Path, key: str, *, allow_network: bool = False) -> di
         transport, endpoint = _transport(urls[0])
     except CloneError as exc:
         raise RepositoryUpdateError("Configured remote is unsupported or contains credentials.") from exc
-    if transport != "file":
-        offline = any(os.environ.get(k, "").lower() in {"1", "true", "yes", "on"}
-                      for k in ("PAH_LOCAL_ONLY", "PIP_NO_INDEX"))
-        if offline or allow_network is not True:
-            raise RepositoryUpdateError("Network refresh requires explicit authorization and non-offline mode.")
+    # The persisted host policy is the only network permission; the legacy
+    # allow_network argument cannot grant or revoke it.
+    def check_policy():
+        if transport != "file":
+            try:
+                require_external(root, "git_refresh", transport=transport)
+            except ExternalPolicyError as exc:
+                raise RepositoryUpdateError(f"Host external communication policy: {exc}") from exc
+    check_policy()
     restriction = os.environ.get("GIT_ALLOW_PROTOCOL")
     if restriction is not None and transport not in restriction.split(":"):
         raise RepositoryUpdateError("Configured transport prohibited by GIT_ALLOW_PROTOCOL.")
@@ -192,6 +197,7 @@ def refresh_upstream(root: Path, key: str, *, allow_network: bool = False) -> di
             stage = Path(scratch)
             fmt = _value(repo, "rev-parse", "--show-object-format")
             _execute_git(stage, "init", "--bare", "--template=", f"--object-format={fmt}")
+            check_policy()
             _execute_git(stage, "fetch", *_FETCH_FLAGS, "--", endpoint,
                          state["remote_branch_ref"] + ":refs/heads/pah-target", transport=transport)
             target = _commit(stage, "refs/heads/pah-target")
@@ -243,7 +249,7 @@ def main(argv=None) -> int:
         command = sub.add_parser(name)
         command.add_argument("component", choices=tuple(ECOSYSTEM.components))
         if name == "refresh":
-            command.add_argument("--allow-network", action="store_true")
+            command.add_argument("--allow-network", action="store_true", help="Deprecated; host external policy controls permission")
         if name == "apply":
             command.add_argument("--plan-token", required=True)
     args = parser.parse_args(argv)

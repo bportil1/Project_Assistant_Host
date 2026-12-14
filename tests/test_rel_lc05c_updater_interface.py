@@ -130,9 +130,9 @@ def test_browser_review_workflow():
             assert request(1) == {'path':'/api/components/fetch','body':{'keys':['pah'],'allow_network':False}}
             resolve(1,{**snapshot,'fetched':[{'key':'pah'}]})
             page.locator('#componentVersionsResult').get_by_text('Refreshed pah',exact=False).wait_for()
-            page.locator('#componentVersionsAllowNetwork').check()
+            assert page.locator('#componentVersionsAllowNetwork').is_hidden()
             fetch.click()
-            assert request(2)['body']['allow_network'] is True
+            assert request(2)['body']['allow_network'] is False
             resolve(2,{**snapshot,'fetched':[{'key':'pah'}]})
             page.locator('#componentVersionsResult').get_by_text('Refreshed pah',exact=False).wait_for()
             assert not page.locator('#componentVersionsAllowNetwork').is_checked()

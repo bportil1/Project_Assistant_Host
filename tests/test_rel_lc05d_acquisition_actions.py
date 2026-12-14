@@ -60,8 +60,8 @@ def test_network_requires_explicit_permission_and_offline_wins(host):
     req=request(remote='https://example.invalid/repo')
     plan=actions.review_acquisition(host,req)
     assert plan['network_required']
-    with pytest.raises(SourceLocationError,match='authorization'): run(host,req,plan)
-    with pytest.raises(SourceLocationError,match='offline'): run(host,req,plan,True)
+    with pytest.raises(SourceLocationError,match='disabled'): run(host,req,plan)
+    with pytest.raises(SourceLocationError,match='local-only'): run(host,req,plan,True)
     assert not (host.parent/'ML_Lab').exists()
 
 
@@ -144,13 +144,13 @@ def test_browser_review_network_and_uncertain_outcome():
             page.locator('#pahAcquireRemote').fill('https://example.invalid/ml')
             page.locator('#pahAcquireReview').click()
             page.evaluate("requests[1].resolve({schema:'pah-acquisition-review@1',component_id:'ml_lab',method:'git',destination:'/demo/ML_Lab',plan_token:'token',network_required:true,clone:{remote:'https://example.invalid/ml'}})")
-            page.locator('#pahAcquirePlan').wait_for(); assert page.locator('#pahAcquireExecute').is_disabled()
-            page.locator('#pahAcquireNetwork').check(); assert page.locator('#pahAcquireExecute').is_enabled()
+            page.locator('#pahAcquirePlan').wait_for(); assert page.locator('#pahAcquireExecute').is_enabled()
+            assert page.locator('#pahAcquireNetworkLabel').is_hidden()
             page.locator('#pahAcquireBranch').fill('main'); assert page.locator('#pahAcquireExecute').is_hidden()
             assert page.evaluate('requests.length')==2
             page.locator('#pahAcquireReview').click()
             page.evaluate("requests[2].resolve({schema:'pah-acquisition-review@1',component_id:'ml_lab',method:'git',destination:'/demo/ML_Lab',plan_token:'new',network_required:true,clone:{remote:'https://example.invalid/ml',requested_branch_or_tag:'main'}})")
-            page.locator('#pahAcquireNetwork').check(); page.locator('#pahAcquireExecute').click()
+            page.locator('#pahAcquireExecute').click()
             assert page.evaluate('requests[3].body')=={'request':request(remote='https://example.invalid/ml',branch='main'),'plan_token':'new','allow_network':True}
             page.evaluate("requests[3].reject(new Error('connection lost'))")
             page.locator('#pahAcquireStatus').get_by_text('outcome uncertain',exact=False).wait_for()

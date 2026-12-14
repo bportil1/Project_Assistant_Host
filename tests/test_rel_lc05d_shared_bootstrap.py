@@ -120,7 +120,7 @@ def test_unapproved_network_never_executes(host, monkeypatch, offline):
         monkeypatch.delenv('PAH_LOCAL_ONLY'); monkeypatch.delenv('PIP_NO_INDEX')
     monkeypatch.setattr(setup_bootstrap, 'execute_acquisition', lambda *_: pytest.fail('network execution forbidden'))
     failure = setup_bootstrap.bootstrap_shared_source(host, remote='https://example.invalid/shared.git', allow_network=offline)
-    assert ('offline policy' if offline else 'not authorized') in failure
+    assert ('local-only' if offline else 'disabled') in failure
     assert not (host.parent / 'PAH_Shared').exists()
 
 

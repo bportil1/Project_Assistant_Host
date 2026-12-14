@@ -436,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
         git_parser.add_argument("--branch", help="Requested branch/tag; otherwise use remote HEAD")
         git_parser.add_argument("--destination", type=Path, help="New absolute destination; defaults to resolved candidate")
         if action == "acquire-git":
-            git_parser.add_argument("--allow-network", action="store_true")
+            git_parser.add_argument("--allow-network", action="store_true", help="Deprecated; host external policy controls permission")
             git_parser.add_argument("--register", action="store_true")
     reset_parser = actions.add_parser("reset", help="Remove a saved source location")
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))

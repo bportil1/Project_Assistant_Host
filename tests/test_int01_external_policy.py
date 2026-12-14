@@ -35,7 +35,7 @@ def test_fresh_policy_is_read_only_and_local_only(root):
     assert view['valid'] and view['revision'] == policy.DEFAULT_REVISION
     assert view['configured_allow_external'] is False and not view['base_external_permitted']
     assert view['scope'] == 'host_installation' and not view['execution_authorized']
-    assert view['enforcement_phase'] == 'foundation_only'
+    assert view['enforcement_phase'] == 'managed_lifecycle'
     assert all(not row['permitted'] for row in view['decisions'])
     with pytest.raises(policy.ExternalPolicyError, match='disabled'):
         policy.require_external(root, 'git_refresh', transport='https')

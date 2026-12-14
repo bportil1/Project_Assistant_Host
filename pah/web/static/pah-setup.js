@@ -24,7 +24,7 @@
     $('setupAcquisition').disabled = waiting || !!review || dirty || !snapshot?.selection_saved || !sourceKey;
     $('setupInstallation').disabled = waiting || !!review || dirty || !!sourceKey || !snapshot?.selection_saved || !!snapshot?.missing_sources?.length;
     for (const b of $('setupSources').querySelectorAll('button')) b.disabled = waiting || dirty || !snapshot?.selection_saved || !!review || !!sourceKey;
-    $('setupExecute').disabled = !review || waiting || !!review?.plan.network_blocked || (review?.network && !$('setupNetwork').checked);
+    $('setupExecute').disabled = !review || waiting || !!review?.plan.network_blocked;
     $('setupCancelReview').disabled = busy;
   }
   function clearReview() {
@@ -144,9 +144,9 @@
         if (plan.schema!=='pah-installation-review@1'||plan.profile!==request.profile||plan.mode!==request.mode||!Array.isArray(plan.sources)||JSON.stringify(plan.components)!==JSON.stringify(request.components)) throw new Error('Invalid profile installation review.');
         lines=[`Profile: ${plan.profile}`,`Interpreter: ${plan.interpreter}`,`Dependency mode: ${plan.mode}`,...plan.sources.map(s=>`${s.key}: ${s.path}${s.extra?' ['+s.extra+']':''}`),'Modifies the existing host environment. No Git update or acquisition. Restart required.'];
       }
-      lines.push(`Network: ${network?'explicit authorization required':'none'}`);
-      if (plan.network_blocked) lines.push('Blocked by host offline policy.');
-      review={kind,request,plan,network}; $('setupReviewText').textContent=lines.join('\n'); $('setupReview').hidden=false; $('setupNetwork').checked=false; $('setupNetworkLabel').hidden=!network||plan.network_blocked; $('setupReviewTitle').focus();
+      lines.push(`Network: ${network?'subject to host external communication policy':'none'}`);
+      if (plan.network_blocked) lines.push(`External communication blocked: ${(plan.network_policy?.blockers || []).join(' ')}`);
+      review={kind,request,plan,network}; $('setupReviewText').textContent=lines.join('\n'); $('setupReview').hidden=false; $('setupNetwork').checked=false; $('setupNetworkLabel').hidden=true; $('setupReviewTitle').focus();
     } catch(e) { status(`Review failed — ${e.message}`); }
     finally {busy=false;sync();}
   }
@@ -158,7 +158,7 @@
   $('setupCancelReview').onclick=clearReview; $('setupNetwork').onchange=sync;
   $('setupExecute').onclick=async()=>{
     if (!review || $('setupExecute').disabled) return;
-    const action=review, allow_network=action.network && $('setupNetwork').checked;
+    const action=review, allow_network=Boolean(action.network);
     busy=true;clearReview();sync();status('Executing reviewed action…');
     let message;
     try {

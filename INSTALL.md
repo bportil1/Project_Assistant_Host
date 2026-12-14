@@ -2,7 +2,14 @@
 
 ## External communication policy (INT-01-03A foundation)
 
-The host-wide policy foundation is available through `python -m pah.external_policy status`. It defaults to local-only in the new decision service and stores its setting in ignored host metadata. **This milestone does not yet enforce the policy in existing network executors.** Existing offline flags and operation-specific permissions remain necessary until integration. See [policy contract and limitations](docs/architecture/rel-lc/INT-01-03A_EXTERNAL_COMMUNICATION_POLICY.md).
+The host-wide external communication policy now gates managed Git acquisition and refresh, Python dependency downloads, and browser/system asset provisioning. Its default is local-only. For a clean installation requiring network access, explicitly enable the policy before setup, using the CLI until the graphical settings panel is delivered:
+
+```bash
+python -m pah.external_policy status
+python -m pah.external_policy allow --expected-revision unconfigured --acknowledge-risk
+```
+
+Use `unconfigured` only for a new policy; otherwise copy the current revision from `status`. To revoke permission, run `python -m pah.external_policy deny --expected-revision CURRENT_REVISION` with the current revision. Enabling permission may permit transmission of local information during selected external operations. It does not initiate an operation or override `PAH_LOCAL_ONLY`, `PIP_NO_INDEX`, or Git transport restrictions. Existing in-flight operations are not cancelled. See [enforcement scope](docs/architecture/rel-lc/INT-01-03B_EXTERNAL_POLICY_ENFORCEMENT.md).
 
 ### Profile-scoped setup (REL-LC-03B)
 
@@ -98,7 +105,7 @@ The setup script creates or uses `.venv`, installs PAH Core, checks the environm
 
 If only PAH Core is present, interactive setup offers a Git clone, local ZIP import, existing standalone directory, or defer. The reviewed destination is shown before execution. Existing eligible Shared sources are reused without fetching or advancing revisions. Explicit repository addresses are required; PAH does not infer an owner or remote.
 
-For unattended setup, a saved acquisition remote or `PAH_CLONE_URL_PAH_SHARED` can supply the missing source. Local Git transport needs no network authorization. For SSH/HTTPS use `--allow-network` or affirm the exact reviewed terminal request; offline flags still block network Git acquisition. Python dependency installation remains a separate policy: ordinary setup retains its existing pip behavior, while `PAH_LOCAL_ONLY=1` or `PIP_NO_INDEX=1` requires local preinstalled dependencies and build tooling.
+For unattended setup, a saved acquisition remote or `PAH_CLONE_URL_PAH_SHARED` can supply the missing source. Local Git transport needs no network authorization. SSH/HTTPS and Python dependency downloads require the host-wide policy to permit them. In local-only mode, setup requires preinstalled dependencies and build tooling. Legacy `--allow-network` is accepted but cannot authorize a network operation.
 
 ```bash
 ./scripts/setup.sh --shared-source /absolute/path/to/PAH_Shared
@@ -117,11 +124,11 @@ A minimal base Python may lack `packaging`; setup prepares the build tooling bef
 After the initial host environment is available, run `python run.py` using `.venv`. Choose **First-time setup / manage installation** on Welcome (or **Tools → Environment → Applications → Installation setup / profiles** from the host). No workspace or project is required. The wizard reports missing Shared infrastructure, existing application metadata, and the recommended next step from local observations.
 
 1. Save Core, Software Quality Lab, Code & Data Lab, Research Workbench, Full ecosystem, or Custom applications. Every selection includes PAH Core and PAH_Shared. Saving selects installation scope only; nothing is downloaded or installed.
-2. For each missing or invalid source, choose Git, ZIP, or register an existing source. Review and execute the actual source action. Existing valid sources are reused. Local ZIP paths refer to the host filesystem; remote URLs are explicit. Review and authorize network Git acquisition separately where required.
-3. Once all selected sources are valid, review one profile-scoped installation into the existing `.venv`. Offline mode is the default; online dependency installation requires separate explicit approval and is blocked by offline policy. Stop all other PAH sessions and application instances before reconciling the environment. Monitor the real job state and local diagnostic log.
+2. For each missing or invalid source, choose Git, ZIP, or register an existing source. Review and execute the actual source action. Existing valid sources are reused. Local ZIP paths refer to the host filesystem; remote URLs are explicit. Review the source action; external Git access is determined by the saved host policy.
+3. Once all selected sources are valid, review one profile-scoped installation into the existing `.venv`. Offline mode is the default; online dependency installation requires the host policy to permit external communication. Stop all other PAH sessions and application instances before reconciling the environment. Monitor the real job state and local diagnostic log.
 4. Restart the host after a completed installation (or a failure that changed the environment). Return to the wizard and inspect current source, Shared readiness, application metadata and registration observations. These do not certify all imports, dependencies or runtime workflows. Return to Welcome to create/load a workspace and enable installed applications explicitly.
 
-The wizard retains only the chosen profile and custom application IDs in `.pah/setup_selection.json`. Reopening or restarting re-observes sources and packages; it never automatically repeats acquisition, retries a failed install, or persists network authorization or review tokens. A running installation is observed through the existing installation job manager. Terminal job diagnostics are kept in `.pah/installation-jobs/`; profile installation is not transactional and interrupted package changes are not automatically rolled back. Existing wheel-only installations can be observed without a checkout, but source reconciliation requires validated sources. This wizard is an opt-in entry point; it does not block existing workspace navigation or certify live scientific acceptance.
+The wizard retains only the chosen profile and custom application IDs in `.pah/setup_selection.json`. Reopening or restarting re-observes sources and packages; it never automatically repeats acquisition, retries a failed install, or persists review tokens. The separate host-wide policy is persistent. A running installation is observed through the existing installation job manager. Terminal job diagnostics are kept in `.pah/installation-jobs/`; profile installation is not transactional and interrupted package changes are not automatically rolled back. Existing wheel-only installations can be observed without a checkout, but source reconciliation requires validated sources. This wizard is an opt-in entry point; it does not block existing workspace navigation or certify live scientific acceptance.
 
 ### Fresh-installation acceptance (REL-LC-05D)
 
@@ -141,11 +148,11 @@ python -m pah.source_locations plan-clone pypique --remote /absolute/path/to/sou
 python -m pah.source_locations acquire-git pypique --remote /absolute/path/to/source-repo --destination /absolute/path/to/new-checkout --register
 ```
 
-For a network remote, first preview with `plan-clone` using its exact SSH or HTTPS URL. Run `acquire-git` with the same arguments and add `--allow-network` only when you authorize network access on your machine. `PAH_LOCAL_ONLY=1` or `PIP_NO_INDEX=1` blocks network Git acquisition even if authorized; local file transport remains available. Existing `GIT_ALLOW_PROTOCOL` restrictions are honored. HTTPS URLs must not contain embedded credentials; SSH agent/OS SSH configuration can be used. For deterministic transport enforcement the acquisition subprocess does not use global/system Git config, URL rewriting or credential helpers, and disables terminal prompts. Private HTTPS repositories requiring credential helpers may therefore need a separately obtained local checkout. No authentication is bypassed. No remote redirects or recursive submodule cloning are enabled.
+For a network remote, first preview with `plan-clone` using its exact SSH or HTTPS URL. Run `acquire-git` with the same arguments after explicitly enabling the host policy. `PAH_LOCAL_ONLY=1` or `PIP_NO_INDEX=1` blocks network Git acquisition even if authorized; local file transport remains available. Existing `GIT_ALLOW_PROTOCOL` restrictions are honored. HTTPS URLs must not contain embedded credentials; SSH agent/OS SSH configuration can be used. For deterministic transport enforcement the acquisition subprocess does not use global/system Git config, URL rewriting or credential helpers, and disables terminal prompts. Private HTTPS repositories requiring credential helpers may therefore need a separately obtained local checkout. No authentication is bypassed. No remote redirects or recursive submodule cloning are enabled.
 
 `--branch` selects an explicit branch/tag; omission uses the remote's HEAD. No branch name is inferred. `--register` saves the validated source location; otherwise no registry change occurs. The destination parent must already exist, be user-controlled and outside any Git checkout. A staged clone is checked against static package metadata and published using the same atomic no-replace operation as ZIP acquisition. The observed commit is recorded, but remote ownership and installation compatibility are not certified.
 
-The legacy `./scripts/setup.sh --force-download` (alias `--clone-missing`) remains a bulk compatibility entry point. It only attempts missing components with explicit `PAH_CLONE_URL_<KEY>` settings; `PAH_CLONE_BRANCH_<KEY>` is optional. `PAH_CLONE_OWNER` and legacy manifest URL hints no longer authorize cloning. Add `--allow-network` separately for network transports. To preview the bulk operation without cloning or installing anything:
+The legacy `./scripts/setup.sh --force-download` (alias `--clone-missing`) remains a bulk compatibility entry point. It only attempts missing components with explicit `PAH_CLONE_URL_<KEY>` settings; `PAH_CLONE_BRANCH_<KEY>` is optional. `PAH_CLONE_OWNER` and legacy manifest URL hints no longer authorize cloning. External transports require the host policy; legacy `--allow-network` cannot override it. To preview the bulk operation without cloning or installing anything:
 
 ```bash
 PAH_CLONE_DRY_RUN=1 ./scripts/setup.sh --clone-missing
@@ -353,7 +360,7 @@ For the actual user workflow after installation, see the [PAH User Manual](USER_
 Open **Tools → Environment → Sources, versions & compatibility → Component Versions & Sources**. The manager includes PAH Core, PAH_Shared and the six primary applications. **Locate source** chooses the exact standalone source directory for non-host components; the host source is fixed to this PAH checkout. The controls never clone a source repository or alter existing files merely by saving a path.
 
 1. **Refresh Local** inspects cached refs without network access. Check each selected repository's blockers.
-2. Select specific repositories. **Refresh Selected Upstreams** is optional; by default it permits local remotes only. For a configured network remote, explicitly check **Authorize network for this refresh** before clicking. Offline policy overrides authorization, and consent resets after each operation or selection change.
+2. Select specific repositories. **Refresh Selected Upstreams** is optional; local remotes are permitted subject to transport restrictions; configured external remotes require the host-wide external communication policy. Hard offline restrictions override the saved setting.
 3. **Review Selected Updates** displays complete current/target commit IDs, paths and configured tracking refs. It never fetches or modifies a checkout. **Select Eligible Updates** selects only preliminary clean, behind-upstream candidates; the backend still performs target checks.
 4. Stop affected applications and review the exact commits, then choose **Apply reviewed fast-forwards**. Applying uses only cached commits, never installs packages, and never fetches. Cancel or close to discard the review. On failure or uncertain completion, refresh local status and obtain a new review; earlier repositories in a batch may already have changed.
 5. Reconcile and verify installation separately. Restart PAH after updating its own source or required shared infrastructure. **Run Compatibility Checks** is a separate, explicitly selected operation using the legacy host test interpreter (including PAH host tests). It does not establish independent environment readiness.
@@ -367,7 +374,7 @@ python -m pah.repository_updates plan pypique
 python -m pah.repository_updates apply pypique --plan-token TOKEN_FROM_REVIEWED_PLAN
 ```
 
-The refresh command above assumes an explicitly configured local remote. SSH/HTTPS requires separately authorized `--allow-network` and non-offline mode. Review the exact target commit and copy its token; the apply command performs no network access or installation. Use `pah` or `pah_shared` to target those repositories. The old combined `update.sh` pull and `--latest-modules`/`--latest-shared` operations are retired. `PAH_LOCAL_ONLY=1 PIP_NO_INDEX=1 ./scripts/update.sh --no-pull` can explicitly reconcile a legacy installation if its local dependencies are prepared. Managed independent environments require rebuilding/reprovisioning and verification after source changes. Stop affected running instances before updating. See `docs/architecture/rel-lc/REL-LC-05B_REPOSITORY_UPDATES.md`.
+The refresh command above assumes an explicitly configured local remote. SSH/HTTPS requires the enabled host policy and no hard offline or transport restriction. Review the exact target commit and copy its token; the apply command performs no network access or installation. Use `pah` or `pah_shared` to target those repositories. The old combined `update.sh` pull and `--latest-modules`/`--latest-shared` operations are retired. `PAH_LOCAL_ONLY=1 PIP_NO_INDEX=1 ./scripts/update.sh --no-pull` can explicitly reconcile a legacy installation if its local dependencies are prepared. Managed independent environments require rebuilding/reprovisioning and verification after source changes. Stop affected running instances before updating. See `docs/architecture/rel-lc/REL-LC-05B_REPOSITORY_UPDATES.md`.
 
 If setup is run without access to package indexes, first ensure Flask, build tools, `pah-shared` (when required), and module-specific dependencies are available in the selected local environment. A source ZIP alone does not supply every Python dependency.
 
@@ -460,7 +467,7 @@ launch contracts remain separate work.
 
 After acquiring PAH_Shared and the application source, open **Tools → Environment
 → Applications → Install / reconcile**. Choose offline (preinstalled local
-dependencies) or explicitly authorize online Python dependency installation,
+dependencies) or select online Python dependency installation when the host policy permits it,
 review the selected sources and host interpreter, and apply. Core and Shared
 are reconciled along with the selected application. The Required Infrastructure
 panel also exposes a Core-profile install action. Close other applications and

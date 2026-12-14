@@ -34,7 +34,7 @@ def bootstrap_shared_source(root: Path, *, allow_network=False, remote=None,
     """Return a diagnostic on failure/defer; None means an eligible source exists.
 
     Local configured remotes may be acquired by default during setup. Network
-    remotes require a CLI grant or a terminal confirmation for this exact plan.
+    remotes require the persisted host policy; interactive selection still requires review.
     An invalid authoritative source is never silently replaced.
     """
     current = resolve_source(root, KEY)
@@ -90,15 +90,11 @@ def bootstrap_shared_source(root: Path, *, allow_network=False, remote=None,
         elif plan['method'] == 'zip':
             print(f"Archive: {plan['archive']}")
         if plan['network_blocked']:
-            return 'PAH_Shared acquisition blocked by offline policy.'
-        if plan['network_required'] and not allow_network:
-            if not interactive or _ask('Authorize this Git network acquisition? [y/N]: ').lower() != 'y':
-                return 'PAH_Shared network acquisition not authorized; use --allow-network or approve the reviewed terminal request.'
-            allow_network = True
-        elif prompted and _ask('Apply reviewed source action? [y/N]: ').lower() != 'y':
+            return 'PAH_Shared acquisition blocked by host external communication policy: ' + ' '.join(plan['network_policy']['blockers'])
+        if prompted and _ask('Apply reviewed source action? [y/N]: ').lower() != 'y':
             return 'PAH_Shared acquisition deferred.'
         result = execute_acquisition(root, {'request': request, 'plan_token': plan['plan_token'],
-                                            'allow_network': plan['network_required'] and allow_network})
+                                            'allow_network': plan['network_required']})
         observed = resolve_source(root, KEY)
         if not observed.standalone_eligible or observed.resolved_path != result['destination']:
             raise SourceLocationError('Acquired source is not the selected eligible PAH_Shared source.')

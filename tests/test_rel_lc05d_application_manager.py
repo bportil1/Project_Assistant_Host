@@ -79,7 +79,7 @@ def test_manager_contextual_actions_and_diagnostics():
             page.locator('#pahAcquireRemote').fill('https://example.invalid/ml')
             page.locator('#pahAcquireReview').click()
             page.evaluate("requests[2].resolve({schema:'pah-acquisition-review@1',component_id:'ml_lab',method:'git',destination:'/demo/ML_Lab',plan_token:'old',network_required:true,clone:{remote:'https://example.invalid/ml'}})")
-            page.locator('#pahAcquireNetwork').check()
+            page.locator('#pahAcquirePlan').wait_for(); assert page.locator('#pahAcquireNetworkLabel').is_hidden()
             page.get_by_role('button',name='Install ML Lab',exact=True).click()
             assert page.locator('#pahAcquirePanel').is_hidden()
             assert not page.locator('#pahAcquireNetwork').is_checked()

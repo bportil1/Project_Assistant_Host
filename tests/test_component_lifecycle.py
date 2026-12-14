@@ -311,6 +311,10 @@ def test_quarto_release_asset_selection_is_platform_package_specific():
 
 def test_optional_system_tool_provisioning_can_install_graphviz_and_quarto(monkeypatch, tmp_path: Path):
     import pah.lifecycle as lifecycle
+    from pah.external_policy import configure_policy
+    monkeypatch.delenv('PAH_LOCAL_ONLY', raising=False)
+    monkeypatch.delenv('PIP_NO_INDEX', raising=False)
+    configure_policy(tmp_path, allow_external=True, expected_revision='unconfigured', acknowledge_risk=True)
 
     installed: set[str] = set()
     monkeypatch.setattr(lifecycle, "_package_manager", lambda: "apt")
@@ -332,6 +336,10 @@ def test_optional_system_tool_provisioning_can_install_graphviz_and_quarto(monke
 
 def test_optional_system_tool_failure_does_not_raise(monkeypatch, tmp_path: Path):
     import pah.lifecycle as lifecycle
+    from pah.external_policy import configure_policy
+    monkeypatch.delenv('PAH_LOCAL_ONLY', raising=False)
+    monkeypatch.delenv('PIP_NO_INDEX', raising=False)
+    configure_policy(tmp_path, allow_external=True, expected_revision='unconfigured', acknowledge_risk=True)
 
     monkeypatch.setattr(lifecycle, "_package_manager", lambda: "apt")
     monkeypatch.setattr(lifecycle.shutil, "which", lambda command: None)
@@ -423,6 +431,12 @@ def test_setup_orchestrates_full_chain_and_optional_tool_failure_is_nonfatal(mon
     (tmp_path / "pyproject.toml").write_text('[project]\nname="project-assistant-host"\n')
     monkeypatch.delenv("PIP_NO_INDEX", raising=False)
     monkeypatch.delenv("PAH_LOCAL_ONLY", raising=False)
+    from pah.external_policy import configure_policy
+    shared = tmp_path.parent / (tmp_path.name + '-shared-source')
+    shared.mkdir()
+    (shared / 'pyproject.toml').write_text('[project]\nname="pah-shared"\nversion="0.4.0"\n')
+    monkeypatch.setenv('PAH_SOURCE_PAH_SHARED', str(shared))
+    configure_policy(tmp_path, allow_external=True, expected_revision='unconfigured', acknowledge_risk=True)
     calls: list[str] = []
     fake_python = tmp_path / ".venv/bin/python"
 

@@ -34,14 +34,14 @@ def test_unsupported_remote_rejected(host, remote):
 
 
 def test_offline_blocks_even_authorized_network(host):
-    with pytest.raises(git_source.CloneError, match="offline"):
+    with pytest.raises(git_source.CloneError, match="local-only"):
         git_source.acquire_git(host, "pah_shared", remote="https://example.invalid/repo", allow_network=True)
 
 
 def test_network_requires_permission_and_respects_transport_restriction(host, monkeypatch):
     monkeypatch.delenv("PAH_LOCAL_ONLY")
     monkeypatch.delenv("PIP_NO_INDEX")
-    with pytest.raises(git_source.CloneError, match="authorization"):
+    with pytest.raises(git_source.CloneError, match="disabled"):
         git_source.acquire_git(host, "pah_shared", remote="https://example.invalid/repo")
     with pytest.raises(git_source.CloneError, match="GIT_ALLOW_PROTOCOL"):
         git_source.acquire_git(host, "pah_shared", remote="https://example.invalid/repo", allow_network=True)
@@ -135,6 +135,8 @@ def test_authorized_network_failure_is_reported_without_credentials(host, monkey
     monkeypatch.delenv("PAH_LOCAL_ONLY")
     monkeypatch.delenv("PIP_NO_INDEX")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "https")
+    from pah.external_policy import configure_policy
+    configure_policy(host, allow_external=True, expected_revision="unconfigured", acknowledge_risk=True)
     original = subprocess.run
     calls = []
     def run(command, *args, **kwargs):

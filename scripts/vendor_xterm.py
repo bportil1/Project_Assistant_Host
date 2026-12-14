@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import shutil
 import tempfile
 import urllib.request
@@ -8,6 +9,8 @@ from pathlib import Path
 XTERM_VERSION = "6.0.0"
 FIT_VERSION = "0.11.0"
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from pah.external_policy import require_external
 DEST = ROOT / "pah" / "web" / "static" / "vendor" / "xterm"
 FILES = {
     f"https://unpkg.com/@xterm/xterm@{XTERM_VERSION}/lib/xterm.js": "xterm.js",
@@ -25,6 +28,7 @@ def main() -> None:
         for url, name in FILES.items():
             target = tmpdir / name
             print(f"Downloading {url}")
+            require_external(ROOT, "browser_asset_download")
             with urllib.request.urlopen(url, timeout=30) as response, target.open("wb") as out:
                 shutil.copyfileobj(response, out)
             shutil.move(str(target), DEST / name)

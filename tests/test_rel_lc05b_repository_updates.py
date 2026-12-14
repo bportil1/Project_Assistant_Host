@@ -169,11 +169,11 @@ def test_network_permission_and_transport_restrictions(repositories, monkeypatch
     def fail(*args, **kwargs):
         pytest.fail("Git execution must not occur")
     monkeypatch.setattr(updates, "_execute_git", fail)
-    with pytest.raises(updates.RepositoryUpdateError, match="authorization"):
+    with pytest.raises(updates.RepositoryUpdateError, match="disabled"):
         updates.refresh_upstream(repositories[0], "pypique", allow_network=True)
     monkeypatch.delenv("PAH_LOCAL_ONLY")
     monkeypatch.delenv("PIP_NO_INDEX")
-    with pytest.raises(updates.RepositoryUpdateError, match="authorization"):
+    with pytest.raises(updates.RepositoryUpdateError, match="disabled"):
         refresh(repositories)
     with pytest.raises(updates.RepositoryUpdateError, match="GIT_ALLOW_PROTOCOL"):
         updates.refresh_upstream(repositories[0], "pypique", allow_network=True)

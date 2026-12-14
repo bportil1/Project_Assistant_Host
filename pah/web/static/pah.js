@@ -3064,7 +3064,7 @@
     acquireState.busy = busy;
     syncManagerActions();
     for (const id of [...acquireInputs, 'pahAcquireSaveRemote', 'pahAcquireReview', 'pahAcquireClose', 'pahAcquireNetwork']) $(id).disabled = busy;
-    $('pahAcquireExecute').disabled = busy || !acquireState.review || acquireState.review.plan.network_blocked === true || (acquireState.review.plan.network_required && !$('pahAcquireNetwork').checked);
+    $('pahAcquireExecute').disabled = busy || !acquireState.review || acquireState.review.plan.network_blocked === true;
   }
   function acquisitionPayload() {
     const method = $('pahAcquireMethod').value;
@@ -3131,18 +3131,18 @@
       const lines = [`Method: ${plan.method}`, `Previous source: ${plan.previous_source?.candidate || 'none'}`, `Destination / registered path: ${plan.destination}`];
       if (plan.clone) lines.push(`Remote: ${plan.clone.remote}`, `Branch/tag: ${plan.clone.requested_branch_or_tag || 'remote HEAD'}`);
       if (plan.archive) lines.push(`Archive: ${plan.archive}`, `SHA-256: ${plan.archive_sha256}`);
-      lines.push(`Network: ${plan.network_required ? 'requires explicit authorization' : 'none'}`, 'Registers source only. No package installation or launch.');
+      lines.push(`Network: ${plan.network_required ? 'subject to host policy' : 'none'}`, 'Registers source only. No package installation or launch.');
       $('pahAcquirePlan').textContent = lines.join('\n'); $('pahAcquirePlan').hidden = false;
-      $('pahAcquireNetworkLabel').hidden = !plan.network_required || plan.network_blocked === true;
+      $('pahAcquireNetworkLabel').hidden = true;
       $('pahAcquireExecute').hidden = false;
-      $('pahAcquireStatus').textContent = plan.network_blocked === true ? 'Network acquisition is blocked by the host offline policy.' : 'Review the exact source and destination, then apply.';
+      $('pahAcquireStatus').textContent = plan.network_blocked === true ? `External communication blocked: ${(plan.network_policy?.blockers || []).join(' ')}` : 'Review the exact source and destination, then apply.';
     } catch (error) { $('pahAcquireStatus').textContent = `Review failed — ${error.message}`; }
     finally { setAcquisitionBusy(false); }
   }
   async function executeAcquisitionAction() {
     if (acquireState.busy || !acquireState.review || $('pahAcquireExecute').disabled) return;
     const {request, plan} = acquireState.review;
-    const allow_network = plan.network_required && $('pahAcquireNetwork').checked;
+    const allow_network = Boolean(plan.network_required);
     clearAcquisitionReview(); setAcquisitionBusy(true);
     $('pahAcquireStatus').textContent = 'Acquiring or registering source… Do not repeat this operation.';
     try {
@@ -3181,8 +3181,7 @@
     const busy = installState.busy || installState.restartRequired || !installState.key;
     syncManagerActions();
     for (const id of ['pahInstallMode','pahInstallReview','pahInstallNetwork']) $(id).disabled = busy;
-    $('pahInstallStart').disabled = busy || !installState.review || installState.review.plan.network_blocked ||
-      (installState.review.request.mode === 'online' && !$('pahInstallNetwork').checked);
+    $('pahInstallStart').disabled = busy || !installState.review || installState.review.plan.network_blocked;
   }
   async function checkInstallationStatus() {
     if (installState.submitting) return;
@@ -3234,16 +3233,16 @@
       installState.review = {request, plan};
       $('pahInstallPlan').textContent = [`Interpreter: ${plan.interpreter}`, `Dependency mode: ${plan.mode}`, ...plan.sources.map(s => `${s.key}: ${s.path}${s.extra ? ` [${s.extra}]` : ''}`), 'Existing host environment will be modified. No repository acquisition or update. Restart required.'].join('\n');
       $('pahInstallPlan').hidden = false;
-      $('pahInstallNetworkLabel').hidden = request.mode !== 'online' || plan.network_blocked;
+      $('pahInstallNetworkLabel').hidden = true;
       $('pahInstallStart').hidden = false;
-      $('pahInstallStatus').textContent = plan.network_blocked ? 'Host offline policy prohibits dependency downloads.' : 'Review selected sources and interpreter before installing.';
+      $('pahInstallStatus').textContent = plan.network_blocked ? `External communication blocked: ${(plan.network_policy?.blockers || []).join(' ')}` : 'Review selected sources and interpreter before installing.';
     } catch (error) { $('pahInstallStatus').textContent = `Installation review failed — ${error.message}`; }
     finally { installState.submitting = false; installState.busy = false; syncInstallControls(); }
   }
   async function startInstallationAction() {
     if (managerMutationBlocked() || !installState.review || $('pahInstallStart').disabled) return;
     const {request, plan} = installState.review;
-    const allow_network = request.mode === 'online' && $('pahInstallNetwork').checked;
+    const allow_network = request.mode === 'online';
     clearInstallReview(); installState.busy = true; installState.submitting = true; syncInstallControls();
     $('pahInstallStatus').textContent = 'Submitting reviewed installation…';
     try {
@@ -4376,7 +4375,7 @@
   async function fetchComponentRemoteStatus() {
     if ($('componentVersionsFetch').disabled) return;
     const keys = selectedComponentVersionKeys();
-    const allow_network = $('componentVersionsAllowNetwork').checked === true;
+    const allow_network = false; // legacy wire field; host policy is authoritative
     $('componentVersionsAllowNetwork').checked = false;
     await componentVersionAction('/api/components/fetch', {keys, allow_network}, data =>
       `Refreshed ${(data.fetched || []).map(row => row.key).join(', ')}. No checked-out branch was advanced. Review cached commits separately.`);
