@@ -19,6 +19,7 @@ from .core.workspace import WorkspaceError, WorkspaceManager
 from .workspace_artifacts import published_artifacts_for_workspace, inspect_project_handoff_scope
 from .workspace_activity import instance_activity_for_workspace, session_activity_from_observation
 from .workspace_launch import PROJECT_LAUNCH_MODULES, project_launch_context
+from .code_analysis_launch import launch_code_analyzer_step, code_analyzer_readiness
 from .workspace_home import workspace_home_inventory, scoped_instance, local_instance_url
 from .workspace_sessions import SessionLedgerError, WorkspaceSessionLedger
 from .component_versions import ComponentVersionError, ComponentVersionManager, repository_request
@@ -1103,6 +1104,18 @@ def create_app(
             return error_response(exc, 404)
         return jsonify({"ok": True, "instance": route})
 
+    @app.get("/api/orchestration/instances/<module_instance_id>/code-analyzer-readiness")
+    def orchestration_code_analyzer_readiness(module_instance_id: str):
+        try:
+            result = code_analyzer_readiness(runtime_registry, module_instance_id)
+        except ModuleInstanceNotFound as exc:
+            return error_response(exc, 404)
+        except (RuntimeRegistryError, ValueError, OSError) as exc:
+            return error_response(exc, 409)
+        response = jsonify({"ok": True, **result})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/api/orchestration/instances/<module_instance_id>/shutdown")
     def orchestration_module_instance_shutdown(module_instance_id: str):
         try:
@@ -1357,20 +1370,35 @@ def create_app(
 
     @app.post("/api/orchestration/code-analysis/steps/<step_id>/launch")
     def orchestration_code_analysis_step_launch(step_id: str):
-        payload = request.get_json(silent=True) or {}
+        raw_payload = request.get_json(silent=True)
+        if step_id == "repository_analysis":
+            payload = {} if raw_payload is None else raw_payload
+            if (not isinstance(payload, dict) or set(payload) - {"detached"}
+                    or type(payload.get("detached", False)) is not bool):
+                return error_response(ValueError("Repository analysis launch accepts only a detached boolean"), 400)
+        else:
+            payload = raw_payload or {}
         sync_code_analysis_lab_artifacts()
         try:
             with job_observer.trace(f"Launch analysis step {step_id}") as observed:
                 module_id, context = code_analysis_lab.execution_context(step_id, orchestration_context())
                 observed.note(f"Resolved provider: {module_id}")
                 observed.note(f"Selected inputs: {', '.join(sorted((context.runtime.get('input_artifacts') or {}).keys())) or 'none'}")
-                launch = runtime_registry.launch(
-                    module_id,
-                    context.for_module(module_id),
-                    detached=bool(payload.get("detached", False)),
-                )
+                if step_id == "repository_analysis" and module_id == "code_analyzer":
+                    require_enabled_module(module_id)
+                    launch = launch_code_analyzer_step(
+                        runtime_registry, context.for_module(module_id),
+                        workspaces.workspace_snapshot(context.workspace_id),
+                        detached=bool(payload.get("detached", False)),
+                    )
+                else:
+                    launch = runtime_registry.launch(
+                        module_id,
+                        context.for_module(module_id),
+                        detached=bool(payload.get("detached", False)),
+                    )
                 observed.launched(launch)
-        except (ValueError, RuntimeRegistryError) as exc:
+        except (ValueError, RuntimeRegistryError, OSError) as exc:
             return error_response(exc, 409)
         return jsonify({"ok": True, "step_id": step_id, **launch.to_dict()})
 

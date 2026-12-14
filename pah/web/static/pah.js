@@ -1442,29 +1442,65 @@
   }
 
   async function launchCodeAnalysisStep(stepId, {detached = false, fullWorkspace = false} = {}) {
-    const data = await api(`/api/orchestration/code-analysis/steps/${encodeURIComponent(stepId)}/launch`, {
-      method: 'POST',
-      body: JSON.stringify({detached: Boolean(detached)}),
-    });
-    if (data.presentation === 'host_surface' && data.surface) {
-      await openWindowSurface(data.surface, {detached: Boolean(detached)});
-      return data;
+    // Reserve the browser window in the initiating click, before awaiting the
+    // API. Otherwise popup blockers can hide a successfully launched child.
+    const managedAnalyzer = stepId === 'repository_analysis' && detached;
+    const popup = managedAnalyzer ? window.open('about:blank', '_blank') : null;
+    if (managedAnalyzer && !popup) throw new Error('Allow popups for PAH to open Code Analyzer. No instance was started.');
+    if (popup) {
+      popup.opener = null;
+      popup.document.title = 'Starting Code Analyzer';
+      popup.document.body.textContent = 'Starting Code Analyzer and loading the selected repository. Closing this window stops waiting, not the managed instance.';
     }
-    if (data.url) {
-      let targetUrl = data.url;
-      if (fullWorkspace) {
-        try {
-          const parsed = new URL(targetUrl, window.location.href);
-          parsed.searchParams.delete('view');
-          parsed.searchParams.delete('focused');
-          targetUrl = parsed.toString();
-        } catch (_) {}
+    try {
+      const data = await api(`/api/orchestration/code-analysis/steps/${encodeURIComponent(stepId)}/launch`, {
+        method: 'POST',
+        body: JSON.stringify({detached: Boolean(detached)}),
+      });
+      if (managedAnalyzer) {
+        if (!data.launched || data.presentation !== 'module_process' || !data.url || !data.metadata?.module_instance_id) {
+          throw new Error(data.message || 'Code Analyzer did not return a managed instance.');
+        }
+        const instanceId = data.metadata.module_instance_id;
+        // The module may be building a large repository catalog before its
+        // HTTP server binds. Do not impose a catalog-size or startup limit.
+        while (!popup.closed) {
+          const readiness = await api(`/api/orchestration/instances/${encodeURIComponent(instanceId)}/code-analyzer-readiness`, {cache: 'no-store'});
+          if (readiness.module_instance_id !== instanceId) throw new Error('Code Analyzer instance identity changed during startup.');
+          if (popup.closed) break;
+          if (readiness.ready) {
+            if (readiness.url !== data.url) throw new Error('Code Analyzer browser target changed during startup.');
+            popup.location.replace(readiness.url);
+            return data;
+          }
+          await new Promise(resolve => window.setTimeout(resolve, 750));
+        }
+        toast('Code Analyzer instance is registered. Reopen it from Instances.');
+        return data;
       }
-      window.open(targetUrl, '_blank', 'noopener');
+      if (data.presentation === 'host_surface' && data.surface) {
+        await openWindowSurface(data.surface, {detached: Boolean(detached)});
+        return data;
+      }
+      if (data.url) {
+        let targetUrl = data.url;
+        if (fullWorkspace) {
+          try {
+            const parsed = new URL(targetUrl, window.location.href);
+            parsed.searchParams.delete('view');
+            parsed.searchParams.delete('focused');
+            targetUrl = parsed.toString();
+          } catch (_) {}
+        }
+        window.open(targetUrl, '_blank', 'noopener');
+        return data;
+      }
+      if (data.message) toast(data.message);
       return data;
+    } catch (error) {
+      if (popup && !popup.closed) popup.close();
+      throw error;
     }
-    if (data.message) toast(data.message);
-    return data;
   }
 
   // ---------------------------------------------------------------------------
@@ -2303,14 +2339,21 @@
         const open = document.createElement('button');
         open.type = 'button';
         const focusedMi = step.step_id === 'mi_informed_analysis';
-        open.textContent = focusedMi ? 'Open MI Analysis' : 'Open Provider';
+        open.textContent = focusedMi ? 'Open MI Analysis' : step.step_id === 'repository_analysis' ? 'Open Unified Analyses' : 'Open Provider';
         open.addEventListener('click', () => launchCodeAnalysisStep(step.step_id, {detached: focusedMi}).catch(error => toast(error.message, true)));
         const detach = document.createElement('button');
         detach.type = 'button';
         detach.textContent = focusedMi ? 'Open full pyPIQUE' : 'Open Detached';
-        detach.addEventListener('click', () => launchCodeAnalysisStep(step.step_id, focusedMi
-          ? {detached: true, fullWorkspace: true}
-          : {detached: true}).catch(error => toast(error.message, true)));
+        detach.addEventListener('click', async () => {
+          if (detach.disabled) return;
+          detach.disabled = true;
+          try {
+            await launchCodeAnalysisStep(step.step_id, focusedMi
+              ? {detached: true, fullWorkspace: true}
+              : {detached: true});
+          } catch (error) { toast(error.message, true); }
+          finally { detach.disabled = false; }
+        });
         actions.append(open, detach);
         providerSection.appendChild(actions);
       }
