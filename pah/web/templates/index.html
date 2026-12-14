@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='source-evidence.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='job-monitor.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-environment.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-external-policy.css') }}">
 </head>
 <body>
 <div id="app">
@@ -581,6 +582,7 @@
           <select id="recentWorkspaces" title="Recent repository roots"><option value="">Recent…</option></select>
           <button id="workspaceResourcesButton" type="button" title="Manage workspace resources and shared roots">Workspace Resources &amp; Modules…</button>
         </div>
+        {% include "external_policy_panel.html" %}
       </section>
       <section id="pahEnvApplicationsPanel" role="tabpanel" aria-labelledby="pahEnvApplicationsTab" data-env-panel="applications" hidden>
         <h3 id="pahEnvAppsTitle">Application Manager</h3>
@@ -1043,6 +1045,7 @@ python -m pah.source_locations import-portable sources.json --base ~/cluster --a
   </section>
 </aside>
 <script src="{{ url_for('static', filename='pah.js') }}"></script>
+<script src="{{ url_for('static', filename='pah-external-policy.js') }}"></script>
 <script src="{{ url_for('static', filename='module-instances.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='uca-layout.mjs') }}"></script>
 <script type="module" src="{{ url_for('static', filename='uca-pypique-findings.mjs') }}"></script>

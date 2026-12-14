@@ -38,6 +38,10 @@ class ExternalPolicyError(ValueError):
     """Policy cannot be read, changed, or used to authorize an operation."""
 
 
+class ExternalPolicyConflict(ExternalPolicyError):
+    """The reviewed policy revision has been superseded."""
+
+
 def policy_path(root: Path) -> Path:
     # Deliberately independent of workspace and session state directories.
     return Path(root).resolve() / '.pah' / 'external_communication.json'
@@ -178,14 +182,14 @@ def configure_policy(root: Path, *, allow_external: bool, expected_revision: str
     try:
         current = _read(root)
         if current['revision'] != expected_revision:
-            raise ExternalPolicyError('Policy changed; refresh restrictions before retrying.')
+            raise ExternalPolicyConflict('Policy changed; refresh restrictions before retrying.')
         _check_directory(path.parent)
         _regular_or_missing(lock)
         with interprocess_lock(lock):
             _check_directory(path.parent)
             current = _read(root)
             if current['revision'] != expected_revision:
-                raise ExternalPolicyError('Policy changed; refresh restrictions before retrying.')
+                raise ExternalPolicyConflict('Policy changed; refresh restrictions before retrying.')
             # Preserve the revision for a true no-op; toggling back to a prior
             # value always gets a fresh revision, preventing stale ABA writes.
             if current['allow_external'] != allow_external or current['revision'] == DEFAULT_REVISION:

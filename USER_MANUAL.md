@@ -1,8 +1,8 @@
 # PAH — User Manual
 
-## External communication policy (INT-01-03A foundation)
+## External communication policy (INT-01-03C)
 
-The host-wide policy foundation is available through `python -m pah.external_policy status`. It defaults to local-only in the new decision service and stores its setting in ignored host metadata. **This milestone does not yet enforce the policy in existing network executors.** Existing offline flags and operation-specific permissions remain necessary until integration. See [policy contract and limitations](docs/architecture/rel-lc/INT-01-03A_EXTERNAL_COMMUNICATION_POLICY.md).
+Open **Tools → Environment → Workspaces & projects → External Source Management**. The host-wide setting defaults to local-only. Select **Allow external services communication** and accept the explicit warning to save permission; clear it to revoke permission. **Apply & Refresh Restrictions** re-reads the effective policy and its diagnostics without starting any external operation. Hard offline and Git transport restrictions remain in force. Managed repository acquisition/refresh, dependency and browser/system-tool downloads consult the saved policy before execution. Existing operations are not cancelled, and research/application service enforcement and runtime propagation remain pending (03D). This is not a firewall. The CLI remains available before graphical startup; see INSTALL.md. See [graphical policy controls](docs/architecture/rel-lc/INT-01-03C_EXTERNAL_POLICY_UI.md).
 
 **PREPARED & AUTHORED BY BRYAN PORTILLO**
 
@@ -40,7 +40,7 @@ When starting PAH without a selected project, the local launcher can help choose
 
 ### Installation setup and profiles
 
-On the Welcome screen, select **First-time setup / manage installation** to configure an installation before creating a workspace. The same page is available under **Tools → Environment → Applications → Installation setup / profiles**. Select and save a profile or individual applications, resolve any missing standalone sources, then review the selected installation. Required PAH_Shared is included in every profile. External Git cloning and dependency downloads consult the persistent host-wide external communication policy; offline mode remains available. See INSTALL.md for the interim CLI setting. Existing sources are reused and no workspace is created or changed by setup.
+On the Welcome screen, select **First-time setup / manage installation** to configure an installation before creating a workspace. The same page is available under **Tools → Environment → Applications → Installation setup / profiles**. Select and save a profile or individual applications, resolve any missing standalone sources, then review the selected installation. Required PAH_Shared is included in every profile. External Git cloning and dependency downloads consult the persistent host-wide external communication policy; offline mode remains available. Use External Source Management in the host Environment panel, or see INSTALL.md for the CLI setting before graphical startup. Existing sources are reused and no workspace is created or changed by setup.
 
 Installation modifies the existing host environment: stop other sessions and application instances first, inspect the job/log, then restart the host. The selected profile is retained; reopening the wizard re-observes current source and package state instead of rerunning previously reviewed operations. Package metadata and registration are not proof of a successful scientific launch. Return to Welcome to create/load a workspace and explicitly enable the applications. See [installation instructions](INSTALL.md) for acquisition methods and limitations.
 

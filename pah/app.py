@@ -28,6 +28,8 @@ from .acquisition_settings import acquisition_configuration, configure_remote, d
 from .acquisition_actions import review_acquisition, execute_acquisition
 from .installation_actions import InstallationJobs, InstallationActionError, review_installation
 from .setup_wizard import setup_snapshot, save_selection
+from .external_policy import (ExternalPolicyError, ExternalPolicyConflict,
+                              configure_policy, policy_snapshot)
 from .installation_profiles import ProfileError
 from .source_locations import SourceLocationError
 from .runtime_activation import verify_for_launch, staged_project_modules
@@ -786,6 +788,34 @@ def create_app(
     @app.get("/setup")
     def setup_home():
         return render_template("setup.html")
+
+    @app.route("/api/external-policy", methods=["GET", "POST"])
+    def host_external_policy():
+        # Host installation scope, never a user-selected workspace or path.
+        # JSON-only same-origin writes; no cross-origin browser mutation.
+        def reply(payload, status=200):
+            response = jsonify(payload)
+            response.headers["Cache-Control"] = "no-store"
+            return response, status
+
+        root = component_versions.root
+        if request.method in {"GET", "HEAD"}:
+            return reply({"ok": True, **policy_snapshot(root)})
+        origin = request.headers.get("Origin")
+        if ((origin is not None and origin != request.host_url.rstrip("/"))
+                or request.headers.get("Sec-Fetch-Site") == "cross-site"):
+            return reply({"ok": False, "error": "Cross-origin policy changes are not allowed."}, 403)
+        payload = request.get_json(silent=True) if request.is_json else None
+        if (not isinstance(payload, dict)
+                or set(payload) != {"allow_external", "expected_revision", "acknowledge_risk"}):
+            return reply({"ok": False, "error": "Provide a policy choice, expected revision and risk acknowledgement."}, 400)
+        try:
+            snapshot = configure_policy(root, **payload)
+        except ExternalPolicyConflict as exc:
+            return reply({"ok": False, "error": str(exc)}, 409)
+        except ExternalPolicyError as exc:
+            return reply({"ok": False, "error": str(exc)}, 400)
+        return reply({"ok": True, **snapshot})
 
     @app.get("/api/setup/status")
     def setup_status():

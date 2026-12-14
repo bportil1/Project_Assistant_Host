@@ -3532,6 +3532,7 @@
     }
     if (focus) selected.focus();
     if (!refresh) return;
+    if (key === 'workspace') document.dispatchEvent(new Event('pah:external-policy-open'));
     if (key === 'applications') refreshEnvironmentModules();
     if (key === 'infrastructure') refreshSharedInfrastructure();
     if (key === 'runtime') refreshEnvironment().catch(() => {});

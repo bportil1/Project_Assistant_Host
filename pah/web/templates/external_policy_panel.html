@@ -1,0 +1,21 @@
+<section class="pah-external-policy" data-external-policy aria-labelledby="externalPolicyTitle">
+  <h3 id="externalPolicyTitle">External Source Management</h3>
+  <p class="small-muted">Host-wide settings</p>
+  <label class="pah-policy-choice"><input type="checkbox" data-policy-choice disabled aria-describedby="externalPolicyHelp"> Allow external services communication</label>
+  <p id="externalPolicyHelp" class="small-muted">Permit supported managed external operations. Changes are saved immediately after confirmation.</p>
+  <div class="pah-policy-effective">
+    <strong>Effective policy</strong>
+    <span data-policy-status role="status" aria-live="polite">Checking restrictions…</span>
+  </div>
+  <p data-policy-message role="status" aria-live="polite"></p>
+  <div class="pah-environment-actions">
+    <button type="button" data-policy-apply>Apply &amp; Refresh Restrictions</button>
+  </div>
+  <details>
+    <summary>Effective restriction diagnostics</summary>
+    <p data-policy-overrides>Process overrides not yet observed.</p>
+    <ul data-policy-decisions></ul>
+    <p>Permission does not initiate external operations. Existing operation reviews and hard restrictions still apply.</p>
+    <p>Research/application services and runtime propagation remain pending (03D). Existing operations are not stopped. This is not a firewall.</p>
+  </details>
+</section>

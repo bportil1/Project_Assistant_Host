@@ -1,0 +1,11 @@
+/* Host-wide policy settings; use the surrounding Environment theme. */
+.pah-external-policy { border-top: 1px solid currentColor; padding-top: 14px; margin-top: 16px; font-size: 13px; overflow-wrap: anywhere; }
+.pah-external-policy h3 { margin: 0 0 6px; color: inherit; }
+.pah-external-policy p { margin: 6px 0; }
+.pah-external-policy .pah-policy-choice { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-top: 12px; }
+.pah-external-policy input[type=checkbox] { width: 17px; height: 17px; flex: 0 0 auto; }
+.pah-policy-effective { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 14px 0 8px; }
+.pah-external-policy input:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.pah-external-policy details { margin: 12px 0; }
+.pah-external-policy summary { cursor: pointer; font-weight: 600; }
+.pah-external-policy ul { padding-inline-start: 22px; }

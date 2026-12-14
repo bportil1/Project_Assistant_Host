@@ -1,8 +1,8 @@
 # PAH — Installation Guide
 
-## External communication policy (INT-01-03A foundation)
+## External communication policy (INT-01-03C)
 
-The host-wide external communication policy now gates managed Git acquisition and refresh, Python dependency downloads, and browser/system asset provisioning. Its default is local-only. For a clean installation requiring network access, explicitly enable the policy before setup, using the CLI until the graphical settings panel is delivered:
+The host-wide external communication policy now gates managed Git acquisition and refresh, Python dependency downloads, and browser/system asset provisioning. Its default is local-only. In a running host, open **Tools → Environment → Workspaces & projects → External Source Management**. Select the host-wide checkbox and accept the risk warning to save the permission, or clear it to revoke permission. **Apply & Refresh Restrictions** re-reads the effective restrictions. For initial command-line setup before PAH can run, explicitly enable the policy using:
 
 ```bash
 python -m pah.external_policy status
