@@ -11,6 +11,7 @@ from typing import Any, Iterable, Mapping
 
 from pah.contracts import ModuleContext, RuntimeLaunch, RuntimeStatus, coerce_runtime_launch, coerce_runtime_status
 from pah.module_processes import ModuleProcessLauncher
+from pah.runtime_policy import HOST_ROOT, bind_runtime_policy
 
 
 _LOG = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ class RuntimeRegistry:
         self._instance_runtime = instance_runtime
         # Trusted host code only; the application factory supplies the production verifier.
         self._installation_verifier = installation_verifier
+        self._policy_root = Path(policy_root or HOST_ROOT).resolve()
         self.process_launcher = ModuleProcessLauncher(instance_runtime, policy_root=policy_root) if instance_runtime is not None else None
         # Captured at process launch: never replaced by the mutable host selection.
         self._bound_process_contexts: dict[str, ModuleContext] = {}
@@ -134,7 +136,16 @@ class RuntimeRegistry:
         adapter = self.get(module_id)
         if adapter is None:
             raise RuntimeRegistryError(f"No runtime adapter is registered for {module_id!r}")
-        result = _adapter_method(adapter, "launch")(context=context, detached=bool(detached))
+        # Legacy type-level adapters can opt into the same canonical binding
+        # as supervised processes. Only trusted adapter code sees this callback;
+        # no browser-supplied paths or environment values can configure it.
+        policy_launch = adapter.get("launch_with_policy") if isinstance(adapter, Mapping) else getattr(adapter, "launch_with_policy", None)
+        if callable(policy_launch):
+            def bind_child(environment):
+                return bind_runtime_policy(self._policy_root, environment, isolated=False)
+            result = policy_launch(context=context, detached=bool(detached), bind_child_environment=bind_child)
+        else:
+            result = _adapter_method(adapter, "launch")(context=context, detached=bool(detached))
         launch = coerce_runtime_launch(result, module_id=module_id)
         if self._instance_runtime is not None and launch.launched:
             raw_pid = dict(launch.metadata or {}).get("pid")
