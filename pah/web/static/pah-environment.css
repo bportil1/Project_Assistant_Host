@@ -48,7 +48,33 @@
 .pah-environment-card > .dialog-heading {
   margin: 0; padding: 16px 20px;
   background: #eaf2f8;
+  color: #172e42;
   border-bottom: 1px solid #c8d7e2;
+  gap: 12px;
+}
+/* INT-01-01: the shared white-on-navy close style is not suitable
+   for this light dialog heading. Keep the correction local. */
+.pah-environment-card > .dialog-heading #pahEnvironmentClose {
+  flex: 0 0 auto;
+  min-width: 36px; min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid #53697d;
+  border-radius: 5px;
+  background: #fff;
+  color: #172e42;
+  font-size: 24px;
+  line-height: 1;
+}
+.pah-environment-card > .dialog-heading #pahEnvironmentClose:hover {
+  background: #dcecf6;
+  color: #172e42;
+}
+.pah-environment-card > .dialog-heading #pahEnvironmentClose:active {
+  background: #c8dfed;
+}
+.pah-environment-card > .dialog-heading #pahEnvironmentClose:focus-visible {
+  outline: 2px solid #164e77;
+  outline-offset: 2px;
 }
 .pah-environment-card h2 { margin: 0 0 4px; font-size: 20px; }
 .pah-environment-card h3 { margin: 0 0 6px; font-size: 15px; color: #163b5a; }
