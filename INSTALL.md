@@ -1,5 +1,9 @@
 # PAH — Installation Guide
 
+## External communication policy (INT-01-03A foundation)
+
+The host-wide policy foundation is available through `python -m pah.external_policy status`. It defaults to local-only in the new decision service and stores its setting in ignored host metadata. **This milestone does not yet enforce the policy in existing network executors.** Existing offline flags and operation-specific permissions remain necessary until integration. See [policy contract and limitations](docs/architecture/rel-lc/INT-01-03A_EXTERNAL_COMMUNICATION_POLICY.md).
+
 ### Profile-scoped setup (REL-LC-03B)
 
 Preview a profile with `python3 -m pah.lifecycle plan --profile core`. To
