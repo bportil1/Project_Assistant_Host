@@ -6,6 +6,7 @@
   <title>PAH — Research Workspaces</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='pah.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-launcher.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-host-navigation.css') }}">
 </head>
 <body class="launcher-page">
   <main class="launcher-shell">
@@ -16,9 +17,9 @@
         <p>Choose a workspace to view its projects, artifacts, and activity. Host-process tools are available within each workspace card.</p>
       </div>
       <div class="launcher-header-actions">
-        <a class="launcher-secondary-link" href="/">Welcome / Startup</a>
+        {% set navigation_surface = "launcher" %}
+        {% include "host_navigation.html" %}
         <button id="launcherRefresh" type="button">Refresh</button>
-        <a class="launcher-secondary-link" href="/host">PAH Host Tools</a>
       </div>
     </header>
 
@@ -36,5 +37,6 @@
     </section>
   </main>
   <script src="{{ url_for('static', filename='pah-launcher.js') }}"></script>
+  <script src="{{ url_for('static', filename='pah-host-navigation.js') }}"></script>
 </body>
 </html>

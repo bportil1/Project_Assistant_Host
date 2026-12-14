@@ -71,7 +71,7 @@ def test_main_header_is_not_an_editable_workspace_form():
     html = _read("pah/web/templates/index.html")
     parser = ElementIds(); parser.feed(html)
     assert len(parser.ids) == len(set(parser.ids)), "Duplicate element ID in PAH host page"
-    toolbar = html.split('<header class="topbar">', 1)[1].split('</header>', 1)[0]
+    toolbar = html.split('<header class="topbar" data-pah-host-navigation>', 1)[1].split('</header>', 1)[0]
     environment = html.split('<dialog id="pahEnvironmentDialog"', 1)[1].split('</dialog>', 1)[0]
     tools = html.split('id="toolsMenu"', 1)[1].split('</nav>', 1)[0]
     assert '<input' not in toolbar and '<select' not in toolbar
@@ -95,8 +95,10 @@ def test_job_session_artifact_and_module_boundaries_remain_distinct():
     js = _read("pah/web/static/pah-workspace-overview.js")
     job_js = _read("pah/web/static/job-monitor.js")
     for item in ("workspaceSessionHistoryPanel", "workspaceCloseDialog", "workspaceInstancesPanel",
-                 "workspaceArtifactsPanel", "workspaceBackToLauncher"):
+                 "workspaceArtifactsPanel"):
         assert f'id="{item}"' in html
+    assert 'id="workspaceBackToLauncher"' in _read("pah/web/templates/host_navigation.html")
+    assert '{% include "host_navigation.html" %}' in html
     assert "body:JSON.stringify({policy:'keep_background'})" in js
     assert "interactiveSessionId = null" in js
     assert "pagehide" not in js and "beforeunload" not in js
@@ -375,7 +377,7 @@ def test_browser_ui14_configured_creation_and_handoff_plan(browser):
 
 def test_browser_ui15_home_scoped_disclosure_and_project_update(browser):
     """Render the actual Jinja template and run the real script with fixture responses."""
-    from jinja2 import Environment, select_autoescape
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
     from pah.contracts import ModuleManifest
     from pah.workspace_home import workspace_home_inventory
     workspace = {"id": "w1", "name": "Fixture Home", "enabled_modules": ["pypique", "missing"],
@@ -384,7 +386,7 @@ def test_browser_ui15_home_scoped_disclosure_and_project_update(browser):
     routes = [{"workspace_id": "w1", "owner_instance_id": "h1", "module_id": "pypique", "module_instance_id": "i1",
                "lifecycle": "running", "managed_process": True, "port": 8123, "url": "http://localhost:8123/ui"}]
     home = workspace_home_inventory(workspace, manifests, routes, host_id="h1", adapter_ids=["pypique"])
-    env = Environment(autoescape=select_autoescape(default_for_string=True))
+    env = Environment(loader=FileSystemLoader(str(TEMPLATES)), autoescape=select_autoescape(default_for_string=True))
     def url_for(endpoint, **kwargs):
         return '' if endpoint == 'static' else f'/workspaces/{kwargs["workspace_id"]}/instances/{kwargs["instance_id"]}/open'
     html = env.from_string(_static_html('workspace_overview.html')).render(
@@ -417,6 +419,15 @@ def test_browser_ui15_home_scoped_disclosure_and_project_update(browser):
     assert page.locator('#workspaceLegacyPanel').count() == 0
     assert page.locator('#workspaceProjectsPanel').evaluate('e=>e.open')
     assert not page.locator('#workspaceArtifactsPanel').evaluate('e=>e.open')
+    page.locator('#workspaceProjectsPanel > summary').click()
+    assert not page.locator('#workspaceProjectsPanel').evaluate('e=>e.open')
+    page.locator('.pah-host-tools > summary').click()
+    page.locator('[data-pah-projects-link]').click()
+    assert page.locator('#workspaceProjectsPanel').evaluate('e=>e.open')
+    page.locator('#workspaceBackToLauncher').click()
+    assert page.locator('#workspaceCloseDialog').is_visible()
+    page.locator('#workspaceStayOpen').click()
+    assert not page.locator('#workspaceCloseDialog').is_visible()
     page.locator('#addProjectForm input[name="name"]').fill('New Project')
     page.locator('#addProjectForm select').select_option('r1')
     page.locator('#addProjectForm button').click()
@@ -436,13 +447,13 @@ def test_browser_ui15_home_scoped_disclosure_and_project_update(browser):
 
 
 def test_browser_ui17b_session_bound_launch_and_activity_scope(browser):
-    from jinja2 import Environment, select_autoescape
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
     from pah.contracts import ModuleManifest
     from pah.workspace_home import workspace_home_inventory
     workspace = {'id':'w1','name':'Test','enabled_modules':['ml_lab'], 'resources':{},
                  'projects':[{'id':'p1','name':'One','available':True,'path':'/fixture'}]}
     home = workspace_home_inventory(workspace, {'ml_lab':ModuleManifest('ml_lab','ML Lab')}, [], host_id='h1', adapter_ids=['ml_lab'])
-    html = Environment(autoescape=select_autoescape(default_for_string=True)).from_string(_static_html('workspace_overview.html')).render(
+    html = Environment(loader=FileSystemLoader(str(TEMPLATES)), autoescape=select_autoescape(default_for_string=True)).from_string(_static_html('workspace_overview.html')).render(
         workspace=workspace,home=home,host_id='h1',artifact_count=0,launch_modules=['ml_lab'],url_for=lambda *a,**kw:'')
     page = browser.new_page()
     page.set_content(html)

@@ -85,7 +85,7 @@
 }
 
 /* Standalone panes are same-origin PAH documents, not adopted live Ace DOM. */
-html[data-uca-standalone] .mode-nav,
+html[data-uca-standalone] .mode-nav > :not(.tools-launcher),
 html[data-uca-standalone] #ucaMode .uca-observations { display:none !important; }
 html[data-uca-standalone] #ucaMode .uca-body { flex:1 1 auto; min-height:0; }
 html[data-uca-standalone] #ucaMode .uca-grid { flex:1 1 auto; min-height:0; }

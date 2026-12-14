@@ -37,8 +37,16 @@ if (root) {
   let watchWindows = null;
   const key = () => layoutKey(selector?.value || '', path?.value || '');
 
+  function availablePane(name) {
+    if (name === 'editor') return true;
+    return document.documentElement.dataset[name === 'pypique' ? 'pahUcaPypique' : 'pahUcaAnalyzer'] === 'true';
+  }
   function shownPanes() {
-    return (standalone ? [standalone] : current.visible.filter(name => !windows.has(name)));
+    if (standalone) return availablePane(standalone) ? [standalone] : [];
+    const available = current.visible.filter(availablePane);
+    // A saved layout may contain only now-disabled modules. Keep the editor
+    // accessible without rewriting that workspace's layout preferences.
+    return (available.length ? available : ['editor']).filter(name => !windows.has(name));
   }
   function save() {
     if (!scope || standalone) return;
@@ -118,8 +126,12 @@ if (root) {
       const pane = root.querySelector(`[data-uca-pane="${name}"]`);
       pane.hidden = !visible.includes(name);
       const toggle = root.querySelector(`[data-uca-toggle="${name}"]`);
-      if (toggle) toggle.checked = current.visible.includes(name);
+      if (toggle) {
+        toggle.checked = visible.includes(name) || windows.has(name);
+        toggle.closest('label').hidden = !availablePane(name);
+      }
       for (const button of root.querySelectorAll(`[data-uca-detach="${name}"]`)) {
+        button.hidden = !availablePane(name);
         button.textContent = windows.has(name) ? `↙ Reattach ${name}` : `↗ ${name === 'analyzer' ? 'Analyzer' : name === 'editor' ? 'Editor' : 'pyPIQUE'}`;
       }
     }
@@ -152,7 +164,7 @@ if (root) {
   }
   for (const input of root.querySelectorAll('[data-uca-toggle]')) {
     input.addEventListener('change', () => {
-      if (standalone) return;
+      if (standalone || !availablePane(input.dataset.ucaToggle)) return;
       const next = withPane(current, input.dataset.ucaToggle, input.checked);
       if (next.visible.length === current.visible.length && !input.checked && current.visible.length === 1) {
         notice.textContent = 'At least one pane must remain selected.';
@@ -175,6 +187,7 @@ if (root) {
     for (const button of root.querySelectorAll('[data-uca-detach]')) {
       button.addEventListener('click', () => {
         const name = button.dataset.ucaDetach;
+        if (!availablePane(name)) return;
         if (windows.has(name)) {
           windows.get(name).close(); windows.delete(name); render(); return;
         }
@@ -197,6 +210,7 @@ if (root) {
   selector?.addEventListener('change', updateScope);
   path?.addEventListener('change', updateScope);
   document.querySelector('[data-mode="uca"]')?.addEventListener('click', () => queueMicrotask(updateScope));
+  window.addEventListener('pah:workspace-navigation', render);
   window.addEventListener('pah:uca-mode', event => {ucaActive=event.detail?.active===true;syncDocks();});
   window.addEventListener('beforeunload', () => {
     editorDock.restore(); treeDock.restore();

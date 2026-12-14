@@ -89,7 +89,7 @@ def test_http_association_contract(tmp_path):
 
 
 def test_browser_legacy_recovery_and_explicit_selection(tmp_path):
-    from jinja2 import Environment, select_autoescape
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
     from pah.contracts import ModuleManifest
     from pah.workspace_home import workspace_home_inventory
     playwright = pytest.importorskip('playwright.sync_api')
@@ -99,7 +99,7 @@ def test_browser_legacy_recovery_and_explicit_selection(tmp_path):
     manager, source, identity = legacy_workspace(tmp_path)
     workspace = manager.workspace_snapshot(identity)
     home = workspace_home_inventory(workspace, {'ml_lab':ModuleManifest('ml_lab','ML Lab')}, [], host_id='h1', adapter_ids=['ml_lab'])
-    html = Environment(autoescape=select_autoescape(default_for_string=True)).from_string((ROOT/'pah/web/templates/workspace_overview.html').read_text()).render(workspace=workspace,home=home,host_id='h1',artifact_count=0,launch_modules=['ml_lab'],staged_launch_modules=['ml_lab'],url_for=lambda *a,**kw:'')
+    html = Environment(loader=FileSystemLoader(str(ROOT / "pah/web/templates")), autoescape=select_autoescape(default_for_string=True)).from_string((ROOT/'pah/web/templates/workspace_overview.html').read_text()).render(workspace=workspace,home=home,host_id='h1',artifact_count=0,launch_modules=['ml_lab'],staged_launch_modules=['ml_lab'],url_for=lambda *a,**kw:'')
     with playwright.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=chromium, args=['--no-sandbox'])
         try:

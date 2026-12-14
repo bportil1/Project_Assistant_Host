@@ -6,12 +6,13 @@
   <title>Installation setup · Project Assistant Host</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-welcome.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-setup.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-host-navigation.css') }}">
 </head>
 <body>
 <main class="setup-page" aria-labelledby="setupTitle">
   <header><p class="welcome-kicker">Project Assistant Host</p><h1 id="setupTitle">Installation setup</h1>
     <p>Choose a profile, acquire missing standalone sources, then review installation. Existing projects and workspace selections are unchanged.</p>
-    <nav class="welcome-actions"><a href="/">Welcome / Startup</a><button id="setupRefresh" type="button">Refresh observations</button></nav>
+    <div class="welcome-actions">{% set navigation_surface = "setup" %}{% include "host_navigation.html" %}<button id="setupRefresh" type="button">Refresh observations</button></div>
   </header>
   <p id="setupStatus" role="status" aria-live="polite">Checking local installation…</p>
   <section class="setup-section" aria-labelledby="setupProfileTitle">
@@ -56,5 +57,6 @@
   </section>
 </main>
 <script src="{{ url_for('static', filename='pah-setup.js') }}"></script>
+  <script src="{{ url_for('static', filename='pah-host-navigation.js') }}"></script>
 </body>
 </html>

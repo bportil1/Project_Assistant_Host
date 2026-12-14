@@ -384,7 +384,7 @@
     const detachedPane = new URLSearchParams(window.location.search).get('uca_pane');
     const mode = ['editor','pypique','analyzer'].includes(detachedPane) ? 'uca'
       : (state.layout.lastMode === 'workspace' ? 'uca' : state.layout.lastMode);
-    if (!state.workspace && !state.researchWorkspace.catalog?.active_workspace_id && mode !== 'uca') {
+    if (!workspaceModeSelected(mode)) {
       await setMode('uca');
       return;
     }
@@ -837,6 +837,10 @@
     }
     const config = surfaceConfig(name);
     if (!config) return;
+    if (surfaceModuleIds[name] && !navigationModuleSelected(surfaceModuleIds[name])) {
+      toast('This application is not selected and installed in the current workspace.', true);
+      return;
+    }
     if (detached || config.kind === 'companion') {
       await detachSurface(name);
       return;
@@ -1372,6 +1376,10 @@
   async function setMode(mode) {
     if (!['workspace', 'uca', 'analysis', 'documents', 'references', 'code_analysis_lab', 'ml_lab'].includes(mode)) return;
     closeServiceMenus();
+    if (!workspaceModeSelected(mode)) {
+      toast('This application is not selected and installed in the current workspace.', true);
+      return;
+    }
     if (surfaceModuleIds[mode]) requireWorkspaceModule(surfaceModuleIds[mode]);
     if (mode !== 'workspace' && isSurfaceDetached(mode)) {
       surfaceWindow(mode).focus();
@@ -1381,8 +1389,10 @@
     if (previousMode !== 'workspace' && previousMode !== mode) {
       await syncReturnedTool(previousMode);
     }
+    if (!workspaceModeSelected(mode)) return;
     if (['analysis', 'documents', 'references'].includes(mode)) {
       await refreshFullTools();
+      if (!workspaceModeSelected(mode)) return;
       const info = state.fullTools[mode];
       if (!info?.available) {
         toast(info?.error || `${mode} module is unavailable.`, true);
@@ -2469,6 +2479,7 @@
   }
 
   async function openCodeAnalysisLab() {
+    if (!workspaceModeSelected('code_analysis_lab')) return;
     closeServiceMenus();
     await setMode('code_analysis_lab');
     await refreshCodeAnalysisLab();
@@ -2519,6 +2530,7 @@
   }
 
   async function openMlLab() {
+    if (!workspaceModeSelected('ml_lab')) return;
     closeServiceMenus();
     requireWorkspaceModule('ml_lab');
     const status = await refreshMlLabStatus();
@@ -2540,8 +2552,32 @@
   // ---------------------------------------------------------------------------
   // Research workspaces / shared resources
   // ---------------------------------------------------------------------------
+  // Navigation must fail closed until BOTH observations identify the same workspace.
+  // The legacy runtime helpers deliberately retain their separate compatibility semantics.
+  function navigationModuleSelected(moduleId) {
+    const workspace = activeResearchWorkspace();
+    const item = workspaceModule(moduleId);
+    return Boolean(workspace?.id && state.moduleProfile.workspace_id === workspace.id &&
+      Array.isArray(workspace.enabled_modules) && workspace.enabled_modules.includes(moduleId) &&
+      item?.installed === true && item.enabled === true);
+  }
+
+  function workspaceModeSelected(mode) {
+    // UCA also owns the host editor; it remains reachable through Tools even
+    // when its optional application navigation entry is hidden.
+    if (mode === 'workspace' || mode === 'uca') return true;
+    if (mode === 'code_analysis_lab') return (state.moduleProfile.modules || []).some(item =>
+      navigationModuleSelected(item.module_id) && (item.collections || []).includes('code_analysis_lab'));
+    return Boolean(surfaceModuleIds[mode] && navigationModuleSelected(surfaceModuleIds[mode]));
+  }
+
   function renderModuleNavigation() {
-    const installedEnabled = moduleId => workspaceModuleEnabled(moduleId);
+    const installedEnabled = navigationModuleSelected;
+    const uca = document.querySelector('.mode-button[data-mode="uca"]');
+    if (uca) uca.hidden = !(installedEnabled('code_analyzer') || installedEnabled('pypique'));
+    document.documentElement.dataset.pahUcaPypique = String(installedEnabled('pypique'));
+    document.documentElement.dataset.pahUcaAnalyzer = String(installedEnabled('code_analyzer'));
+    window.dispatchEvent(new Event('pah:workspace-navigation'));
     const documentsLauncher = document.querySelector('[data-tool-launcher="documents"]');
     const referencesLauncher = document.querySelector('[data-tool-launcher="references"]');
     if (documentsLauncher) documentsLauncher.hidden = !installedEnabled('tech_documents');
@@ -2553,15 +2589,21 @@
     if (fullAnalysis) fullAnalysis.hidden = !installedEnabled('code_analyzer');
 
     const codeLabModules = (state.moduleProfile.modules || []).filter(item =>
-      item.installed && item.enabled && (item.collections || []).includes('code_analysis_lab')
+      installedEnabled(item.module_id) && (item.collections || []).includes('code_analysis_lab')
     );
-    const mlLab = workspaceModule('ml_lab');
     const codeButton = $('openCodeAnalysisLab');
     const mlButton = $('openMlLab');
     if (codeButton) codeButton.hidden = codeLabModules.length === 0;
-    if (mlButton) mlButton.hidden = !(mlLab?.installed && mlLab?.enabled);
+    if (mlButton) mlButton.hidden = !installedEnabled('ml_lab');
     const labsLauncher = document.querySelector('.labs-launcher');
     if (labsLauncher) labsLauncher.hidden = Boolean(codeButton?.hidden && mlButton?.hidden);
+
+    // Close any now-hidden menu and return to the host editor if a selected
+    // application was removed. Do not stop independent scientific instances.
+    for (const launcher of document.querySelectorAll('.mode-nav .mode-launcher[hidden]')) {
+      for (const menu of launcher.querySelectorAll('.service-menu')) setServiceMenuOpen(menu.id, false);
+    }
+    if (!workspaceModeSelected(state.mode)) setMode('uca').catch(error => toast(error.message, true));
 
     const analyzerButton = $('analyzeButton');
     if (analyzerButton && !installedEnabled('code_analyzer')) {
@@ -2861,6 +2903,9 @@
     $('workspaceCreateName').value = '';
     state.researchWorkspace.catalog = data;
     if (data.workspace?.active) {
+      moduleNavigationRequest++;
+      state.moduleProfile = {workspace_id: null, modules: [], categories: {}};
+      renderModuleNavigation();
       state.tabs = [];
       state.active = null;
       state.selectedTree = null;
@@ -2940,8 +2985,19 @@
     }
   }
 
+  let moduleNavigationRequest = 0;
   async function loadModuleProfile() {
-    const data = await api('/api/orchestration/modules');
+    const request = ++moduleNavigationRequest;
+    let data;
+    try { data = await api('/api/orchestration/modules'); }
+    catch (error) {
+      if (request === moduleNavigationRequest) {
+        state.moduleProfile = {workspace_id: null, modules: [], categories: {}};
+        renderModuleNavigation();
+      }
+      throw error;
+    }
+    if (request !== moduleNavigationRequest) return data;
     state.moduleProfile = {
       workspace_id: data.workspace_id || null,
       context_token: data.context_token || null,
@@ -2965,6 +3021,7 @@
     });
     state.researchWorkspace.catalog = data;
     if (data.module_profile) {
+      moduleNavigationRequest++;
       state.moduleProfile = data.module_profile;
     } else {
       await loadModuleProfile();
@@ -3539,13 +3596,13 @@
     if (key === 'sources') refreshEnvironmentSources();
   }
 
-  function openHostEnvironmentDialog() {
+  function openHostEnvironmentDialog(panel = null) {
     closeServiceMenus();
     refreshHostContextSummary();
     renderEnvironmentModuleSummary();
-    $('pahEnvironmentDialog').showModal();
+    if (!$('pahEnvironmentDialog').open) $('pahEnvironmentDialog').showModal();
     const selected = document.querySelector('[data-env-tab][aria-selected="true"]');
-    selectEnvironmentPanel(selected?.dataset.envTab || 'workspace', {focus: true});
+    selectEnvironmentPanel(panel || selected?.dataset.envTab || 'workspace', {focus: true});
   }
 
   function renderResearchWorkspaceSelectors() {
@@ -3721,6 +3778,7 @@
     renderSharedRoots();
     renderWorkspaceResourceRows();
     renderWorkspaceModuleRows();
+    renderModuleNavigation();
   }
 
   async function loadResearchWorkspaceCatalog() {
@@ -3736,7 +3794,11 @@
       renderResearchWorkspaceSelectors();
       return;
     }
-    await api(`/api/research-workspaces/${encodeURIComponent(workspaceId)}/activate`, {method: 'POST', body: '{}'});
+    moduleNavigationRequest++;
+    state.moduleProfile = {workspace_id: null, modules: [], categories: {}};
+    renderModuleNavigation();
+    try { await api(`/api/research-workspaces/${encodeURIComponent(workspaceId)}/activate`, {method: 'POST', body: '{}'}); }
+    catch (error) { await loadResearchWorkspaceCatalog().catch(() => {}); await loadModuleProfile().catch(() => {}); throw error; }
     state.tabs = [];
     state.active = null;
     state.selectedTree = null;
@@ -3821,6 +3883,7 @@
     if (state.researchWorkspace.catalog) {
       state.researchWorkspace.catalog.active_workspace_id = data.workspace_id || null;
       renderResearchWorkspaceSelectors();
+      renderModuleNavigation();
     }
     if ($('overleafSyncMenuStatus')) $('overleafSyncMenuStatus').textContent = 'Manual';
     $('workspacePath').value = data.root || '';
@@ -3856,7 +3919,12 @@
 
   async function openWorkspace(path) {
     if (state.tabs.some(tab => tab.dirty) && !confirm('Open another workspace and discard unsaved editor changes?')) return;
-    const data = await api('/api/workspace/open', {method: 'POST', body: JSON.stringify({path})});
+    moduleNavigationRequest++;
+    state.moduleProfile = {workspace_id: null, modules: [], categories: {}};
+    renderModuleNavigation();
+    let data;
+    try { data = await api('/api/workspace/open', {method: 'POST', body: JSON.stringify({path})}); }
+    catch (error) { await loadResearchWorkspaceCatalog().catch(() => {}); await loadModuleProfile().catch(() => {}); throw error; }
     state.workspace = data.root;
     if (data.git) state.git = data.git;
     state.tabs = [];
@@ -6417,6 +6485,22 @@
   $('overleafSyncOpenGit').onclick = () => openWindowSurface('git').catch(error => toast(error.message, true));
 
   $('toolsEnvironment').onclick = () => openHostEnvironmentDialog();
+  $('toolsAllWorkspaces')?.addEventListener('click', () => { closeServiceMenus(); window.open('/launcher', '_blank', 'noopener'); });
+  $('toolsWorkspaceEditor')?.addEventListener('click', () => focusWorkspaceEditor().catch(error => toast(error.message, true)));
+  function openHostNavigationPanel(panel) {
+    openHostEnvironmentDialog('workspace');
+    const heading = $(panel === 'policy' ? 'externalPolicyTitle' : 'pahEnvWorkspacesTitle');
+    heading?.focus({preventScroll: true});
+    heading?.scrollIntoView({block: 'nearest'});
+  }
+  for (const button of document.querySelectorAll('[data-pah-host-panel]')) {
+    button.addEventListener('click', () => openHostNavigationPanel(button.dataset.pahHostPanel));
+  }
+  function followHostNavigationHash() {
+    if (location.hash === '#external-source-management') openHostNavigationPanel('policy');
+    else if (location.hash === '#workspaces-projects') openHostNavigationPanel('workspace');
+  }
+  window.addEventListener('hashchange', followHostNavigationHash);
   $('pahEnvironmentClose').onclick = () => $('pahEnvironmentDialog').close();
   $('pahEnvironmentSharedRefresh').onclick = () => refreshSharedInfrastructure().catch(() => {});
   $('pahEnvironmentModulesRefresh').onclick = refreshEnvironmentModules;
@@ -6593,6 +6677,7 @@
   renderOverleafConnectivity();
   applyLayoutSizes();
   window.addEventListener('resize', applyLayoutSizes);
+  followHostNavigationHash();
   (async () => {
     try {
       await Promise.all([loadWorkspaceInfo(), loadResearchWorkspaceCatalog(), loadModuleProfile(), refreshComponentVersions({preserveSelection: false}).catch(() => null)]);

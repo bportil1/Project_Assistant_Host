@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{{ workspace.name }} · PAH Workspace</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-workspace-overview.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-host-navigation.css') }}">
 </head>
 <body>
   <header class="workspace-heading">
-    <a href="/launcher" id="workspaceBackToLauncher">All Workspaces</a>
+    {% set navigation_surface = "workspace" %}
+    {% include "host_navigation.html" %}
     <span>PAH · Host {{ host_id }}</span>
   </header>
   <main id="workspaceHome" data-workspace-id="{{ workspace.id }}" data-host-id="{{ host_id }}">
@@ -169,5 +171,6 @@
     <p class="note">Workspace Home supports project-bound launches for audited adapters. Verified artifact transfer remains in existing owner workflows.</p>
   </main>
   <script src="{{ url_for('static', filename='pah-workspace-overview.js') }}"></script>
+  <script src="{{ url_for('static', filename='pah-host-navigation.js') }}"></script>
 </body>
 </html>

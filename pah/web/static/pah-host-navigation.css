@@ -1,0 +1,28 @@
+/* INT-01-04: Tools is the only unconditional navigation control. */
+.mode-nav [hidden], .uca-tools [hidden], .uca-pane[hidden] { display: none !important; }
+#app { grid-template-rows: minmax(48px, auto) minmax(0,1fr) var(--terminal-pane-height); }
+#app.terminal-collapsed { grid-template-rows: minmax(48px, auto) minmax(0,1fr) 32px; }
+#app.full-mode { grid-template-rows: minmax(48px, auto) minmax(0,1fr) 0; }
+.topbar { flex-wrap: wrap; }
+.mode-nav { flex-wrap: wrap; }
+.mode-nav .tools-menu { left: 0; right: auto; }
+.pah-host-policy-indicator { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; font: 600 11px/1.35 system-ui, sans-serif; }
+.pah-host-policy-label { font-weight: 500; }
+[data-pah-policy-summary] { border: 1px solid #8195a6; border-radius: 4px; padding: 2px 6px; background: #fff; color: #344b60; }
+[data-policy-state="denied"] [data-pah-policy-summary] { color: #164d40; border-color: #679688; }
+[data-policy-state="allowed"] [data-pah-policy-summary],
+[data-policy-state="override"] [data-pah-policy-summary],
+[data-policy-state="invalid"] [data-pah-policy-summary] { color: #77450b; border-color: #b88e55; }
+.pah-host-navigation { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font:600 12px/1.4 system-ui,sans-serif; }
+.pah-host-tools { position:relative; }
+.pah-host-tools > summary { list-style:none; cursor:pointer; color:#163049; background:#f5f9fc; padding:5px 9px; border:1px solid #9eb2c3; border-radius:4px; }
+.pah-host-tools > summary::-webkit-details-marker { display:none; }
+.pah-host-tools-menu { position:absolute; left:0; top:100%; z-index:120; min-width:220px; background:#f5f9fc; color:#163049; padding:4px; box-shadow:0 5px 18px #172e4233; border:1px solid #9eb2c3; }
+.pah-host-tools-menu a { display:block; padding:7px 9px; color:#164e77; text-decoration:none; white-space:nowrap; }
+.pah-host-tools-menu a:hover, .pah-host-tools-menu a:focus-visible { background:#daeaf5; text-decoration:underline; }
+
+.git-service-shell { grid-template-rows: minmax(40px,auto) minmax(0,1fr); }
+.git-service-header { flex-wrap: wrap; }
+.launcher-header-actions { flex-wrap:wrap; }
+.launcher-header-actions .pah-host-tools-menu, .welcome-actions .pah-host-tools-menu { left:auto; right:0; }
+.pah-host-tools-menu a { background:transparent; border:0; border-radius:0; }

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-workspace.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-tools.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-git.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-host-navigation.css') }}">
 </head>
 <body class="git-service-page">
   <main class="git-service-shell">
@@ -17,6 +18,8 @@
         <strong>GIT</strong>
         <span id="gitRepoLabel">No workspace</span>
       </div>
+      {% set navigation_surface = "git" %}
+      {% include "host_navigation.html" %}
       <div class="git-header-status">
         <span id="gitConnectivityBadge" class="git-connectivity-badge local">LOCAL ONLY</span>
         <button id="gitRefresh" type="button">Refresh</button>
@@ -167,5 +170,6 @@
   </main>
   <div id="gitToast" class="toast hidden"></div>
   <script src="{{ url_for('static', filename='git.js') }}"></script>
+  <script src="{{ url_for('static', filename='pah-host-navigation.js') }}"></script>
 </body>
 </html>

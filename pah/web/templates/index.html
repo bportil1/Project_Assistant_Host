@@ -17,51 +17,21 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='job-monitor.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-environment.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-external-policy.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pah-host-navigation.css') }}">
 </head>
 <body>
 <div id="app">
-  <header class="topbar">
+  <header class="topbar" data-pah-host-navigation>
     <div class="brand">PAH <span>Project Assistant Host</span></div>
     <nav class="mode-nav" aria-label="PAH work modes and services">
-      <button class="mode-button active" data-mode="uca">Unified Analysis</button>
-
-      <div class="mode-launcher labs-launcher">
-        <button id="labsMenuToggle" class="mode-button labs-menu-button" type="button" data-menu-toggle="labsMenu" aria-controls="labsMenu" aria-expanded="false" aria-haspopup="menu">Labs ▾</button>
-        <div id="labsMenu" class="service-menu labs-menu hidden" role="menu">
-          <button id="openCodeAnalysisLab" type="button"><span>Code Analysis Lab</span><span class="service-menu-meta">Workflow</span></button>
-          <button id="openMlLab" type="button" disabled title="Checking ML Lab availability…"><span>ML Lab</span><span id="mlLabMenuStatus" class="service-menu-meta">Checking…</span></button>
-        </div>
-      </div>
-
-      <div class="mode-launcher" data-tool-launcher="documents">
-        <button class="mode-button" data-mode="documents">Documents</button>
-        <button class="mode-menu-toggle" type="button" data-menu-toggle="documentsMenu" aria-controls="documentsMenu" aria-expanded="false" aria-haspopup="menu" title="Document options">▾</button>
-        <div id="documentsMenu" class="service-menu hidden" role="menu">
-          <button type="button" data-service-tool="documents" data-service-action="open">Open Documents</button>
-          <button type="button" data-tool-detach="documents">Open in New Window</button>
-          <button type="button" data-tool-reload="documents">Reload</button>
-          <div class="service-menu-separator" role="separator"></div>
-          <button id="documentsOverleafImport" type="button"><span>Import Overleaf Project…</span><span class="service-menu-meta">ZIP / Git</span></button>
-          <button id="documentsOverleafSync" type="button"><span>Overleaf Sync…</span><span id="overleafSyncMenuStatus" class="service-menu-meta">Manual</span></button>
-        </div>
-      </div>
-
-      <div class="mode-launcher" data-tool-launcher="references">
-        <button class="mode-button" data-mode="references">References</button>
-        <button class="mode-menu-toggle" type="button" data-menu-toggle="referencesMenu" aria-controls="referencesMenu" aria-expanded="false" aria-haspopup="menu" title="Reference options">▾</button>
-        <div id="referencesMenu" class="service-menu hidden" role="menu">
-          <button type="button" data-service-tool="references" data-service-action="open">Open References</button>
-          <button type="button" data-tool-detach="references">Open in New Window</button>
-          <button type="button" data-tool-reload="references">Reload</button>
-          <div class="service-menu-separator" role="separator"></div>
-          <button id="referencesResearchSearch" type="button" data-service-tool="research_search" data-service-action="open"><span>Research Search</span><span id="researchSearchMenuStatus" class="service-menu-meta">Ready</span></button>
-        </div>
-      </div>
-
-
       <div class="mode-launcher tools-launcher">
         <button id="toolsMenuToggle" class="mode-button tools-menu-button" type="button" data-menu-toggle="toolsMenu" aria-controls="toolsMenu" aria-expanded="false" aria-haspopup="menu">Tools ▾</button>
         <div id="toolsMenu" class="service-menu tools-menu hidden" role="menu">
+          <button id="toolsAllWorkspaces" type="button">All Workspaces</button>
+          <button id="toolsWorkspaceProjects" type="button" data-pah-host-panel="workspace">Workspaces &amp; Projects</button>
+          <button id="toolsExternalPolicy" type="button" data-pah-host-panel="policy">External Source Management</button>
+          <button id="toolsWorkspaceEditor" type="button">Workspace editor</button>
+          <div class="service-menu-separator" role="separator"></div>
           <button type="button" data-pane-target="project" title="Toggle project tree (Ctrl+Alt+P)"><span>Project Tree</span><span class="service-menu-meta" data-pane-indicator="project">Shown</span></button>
           <button type="button" data-pane-target="context" title="Toggle project tools (Ctrl+Alt+O)"><span>Project Tools</span><span class="service-menu-meta" data-pane-indicator="context">Shown</span></button>
           <button type="button" data-pane-target="terminal" title="Toggle terminal (Ctrl+Alt+K)"><span>Terminal</span><span class="service-menu-meta" data-pane-indicator="terminal">Shown</span></button>
@@ -84,7 +54,45 @@
           </details>
         </div>
       </div>
+
+      <button class="mode-button active" data-mode="uca" hidden>Unified Analysis</button>
+
+      <div class="mode-launcher labs-launcher" hidden>
+        <button id="labsMenuToggle" class="mode-button labs-menu-button" type="button" data-menu-toggle="labsMenu" aria-controls="labsMenu" aria-expanded="false" aria-haspopup="menu">Labs ▾</button>
+        <div id="labsMenu" class="service-menu labs-menu hidden" role="menu">
+          <button id="openCodeAnalysisLab" type="button" hidden><span>Code Analysis Lab</span><span class="service-menu-meta">Workflow</span></button>
+          <button id="openMlLab" type="button" hidden disabled title="Checking ML Lab availability…"><span>ML Lab</span><span id="mlLabMenuStatus" class="service-menu-meta">Checking…</span></button>
+        </div>
+      </div>
+
+      <div class="mode-launcher" data-tool-launcher="documents" hidden>
+        <button class="mode-button" data-mode="documents">Documents</button>
+        <button class="mode-menu-toggle" type="button" data-menu-toggle="documentsMenu" aria-controls="documentsMenu" aria-expanded="false" aria-haspopup="menu" title="Document options">▾</button>
+        <div id="documentsMenu" class="service-menu hidden" role="menu">
+          <button type="button" data-service-tool="documents" data-service-action="open">Open Documents</button>
+          <button type="button" data-tool-detach="documents">Open in New Window</button>
+          <button type="button" data-tool-reload="documents">Reload</button>
+          <div class="service-menu-separator" role="separator"></div>
+          <button id="documentsOverleafImport" type="button"><span>Import Overleaf Project…</span><span class="service-menu-meta">ZIP / Git</span></button>
+          <button id="documentsOverleafSync" type="button"><span>Overleaf Sync…</span><span id="overleafSyncMenuStatus" class="service-menu-meta">Manual</span></button>
+        </div>
+      </div>
+
+      <div class="mode-launcher" data-tool-launcher="references" hidden>
+        <button class="mode-button" data-mode="references">References</button>
+        <button class="mode-menu-toggle" type="button" data-menu-toggle="referencesMenu" aria-controls="referencesMenu" aria-expanded="false" aria-haspopup="menu" title="Reference options">▾</button>
+        <div id="referencesMenu" class="service-menu hidden" role="menu">
+          <button type="button" data-service-tool="references" data-service-action="open">Open References</button>
+          <button type="button" data-tool-detach="references">Open in New Window</button>
+          <button type="button" data-tool-reload="references">Reload</button>
+          <div class="service-menu-separator" role="separator"></div>
+          <button id="referencesResearchSearch" type="button" hidden data-service-tool="research_search" data-service-action="open"><span>Research Search</span><span id="researchSearchMenuStatus" class="service-menu-meta">Ready</span></button>
+        </div>
+      </div>
+
+
     </nav>
+    {% include "host_policy_indicator.html" %}
     <div class="pah-active-context" role="status" aria-label="Current host editor context" aria-live="polite">
       <span class="pah-active-context-label">Host context</span>
       <strong id="pahActiveWorkspaceName">No research workspace selected</strong>
@@ -345,12 +353,12 @@
       <div><h1>Unified Code Analysis</h1><p id="ucaScope" aria-live="polite">No active repository selected</p></div>
       <div class="uca-tools" role="group" aria-label="Visible analysis panes">
         <label><input type="checkbox" data-uca-toggle="editor" checked> Editor</label>
-        <label><input type="checkbox" data-uca-toggle="pypique" checked> pyPIQUE</label>
-        <label><input type="checkbox" data-uca-toggle="analyzer" checked> Code Analyzer</label>
+        <label hidden><input type="checkbox" data-uca-toggle="pypique" checked> pyPIQUE</label>
+        <label hidden><input type="checkbox" data-uca-toggle="analyzer" checked> Code Analyzer</label>
         <button id="ucaExplorerToggle" type="button" aria-pressed="true" aria-controls="ucaExplorerDock">File Explorer</button>
         <button data-uca-detach="editor" type="button" title="Open editor in a separate local PAH window">↗ Editor</button>
-        <button data-uca-detach="pypique" type="button" title="Open pyPIQUE in a separate local PAH window">↗ pyPIQUE</button>
-        <button data-uca-detach="analyzer" type="button" title="Open Code Analyzer in a separate local PAH window">↗ Analyzer</button>
+        <button hidden data-uca-detach="pypique" type="button" title="Open pyPIQUE in a separate local PAH window">↗ pyPIQUE</button>
+        <button hidden data-uca-detach="analyzer" type="button" title="Open Code Analyzer in a separate local PAH window">↗ Analyzer</button>
         <button id="ucaReset" type="button">Reset layout</button>
         <button id="ucaCloseWindow" type="button" hidden>Close pane window</button>
       </div>
@@ -365,7 +373,7 @@
         <div id="ucaEditorMount" class="uca-editor-mount" aria-label="Docked PAH source editor"></div>
         <p class="uca-editor-hint">Uses the existing editor, open files, and unsaved buffers. Save and Run remain in the main toolbar.</p>
       </section>
-      <section class="uca-pane" data-uca-pane="pypique" aria-label="pyPIQUE pane">
+      <section class="uca-pane" hidden data-uca-pane="pypique" aria-label="pyPIQUE pane">
         <header><strong>pyPIQUE</strong><label hidden>Width <input type="range" data-uca-width="pypique" min="15" max="70" value="33" aria-label="pyPIQUE width"></label></header>
         <div class="uca-findings">
           <div class="uca-findings-controls">
@@ -382,7 +390,7 @@
           <p class="uca-finding-note">Read-only source verification; explicit verified selections can navigate to the editor.</p>
         </div>
       </section>
-      <section class="uca-pane" data-uca-pane="analyzer" aria-label="Code Analyzer pane">
+      <section class="uca-pane" hidden data-uca-pane="analyzer" aria-label="Code Analyzer pane">
         <header><strong>Code Analyzer</strong><label hidden>Width <input type="range" data-uca-width="analyzer" min="15" max="70" value="33" aria-label="Code Analyzer width"></label></header>
         <div class="uca-analyzer-browser">
           <div class="uca-analyzer-actions">
@@ -560,7 +568,7 @@
       </div>
       <div class="pah-environment-sections">
       <section id="pahEnvWorkspacePanel" role="tabpanel" aria-labelledby="pahEnvWorkspaceTab" data-env-panel="workspace">
-        <h3 id="pahEnvWorkspacesTitle">Workspaces &amp; projects</h3>
+        <h3 id="pahEnvWorkspacesTitle" tabindex="-1">Workspaces &amp; projects</h3>
         <p class="pah-environment-scope">Scope: host editor selection; dedicated workspace pages retain their own context.</p>
         <p class="small-muted">Select a saved host editor workspace or open its dedicated PAH page. Switching the host editor context is an explicit action.</p>
         <div class="pah-environment-actions">
@@ -1057,5 +1065,6 @@ python -m pah.source_locations import-portable sources.json --base ~/cluster --a
 <script type="module" src="{{ url_for('static', filename='uca-handoff.mjs') }}"></script>
 <script src="{{ url_for('static', filename='job-monitor.js') }}"></script>
 <script src="{{ url_for('static', filename='source-evidence.js') }}"></script>
+  <script src="{{ url_for('static', filename='pah-host-navigation.js') }}"></script>
 </body>
 </html>

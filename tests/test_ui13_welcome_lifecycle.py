@@ -25,11 +25,14 @@ def test_startup_controls_fail_closed_and_return_path_is_explicit():
     assert welcome.count('class="welcome-choice" disabled data-choice=') == 3
     assert 'id="welcomeStartupStatus" role="status"' in welcome
     assert 'id="welcomeCreateStatus" role="status"' in welcome
-    for name in ('launcher.html', 'index.html'):
+    for name in ('host_navigation.html', 'index.html'):
         assert 'href="/"' in (TEMPLATES / name).read_text()
         assert 'Welcome / Startup' in (TEMPLATES / name).read_text()
     workspace = (TEMPLATES / 'workspace_overview.html').read_text()
-    assert 'href="/launcher" id="workspaceBackToLauncher"' in workspace
+    navigation = (TEMPLATES / 'host_navigation.html').read_text()
+    assert '{% include "host_navigation.html" %}' in workspace
+    assert 'href="/launcher"' in navigation and 'id="workspaceBackToLauncher"' in navigation
+    assert "navigation_surface in ('launcher','setup')" in navigation
     assert 'href="/"' not in workspace  # keep the session-close path intact
 
 

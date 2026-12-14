@@ -236,7 +236,8 @@ def test_labs_navigation_replaces_analysis_launcher_in_same_position():
     root = Path(__file__).resolve().parents[1]
     template = (root / "pah" / "web" / "templates" / "index.html").read_text(encoding="utf-8")
     js = (root / "pah" / "web" / "static" / "pah.js").read_text(encoding="utf-8")
-    workspace_pos = template.index('data-mode="workspace"')
+    workspace_pos = template.index('data-mode="uca"')
+    assert template.index('id="toolsMenuToggle"') < workspace_pos
     labs_pos = template.index('id="labsMenuToggle"')
     documents_pos = template.index('data-tool-launcher="documents"')
     assert workspace_pos < labs_pos < documents_pos

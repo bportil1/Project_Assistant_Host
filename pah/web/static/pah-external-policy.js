@@ -29,6 +29,7 @@
   }
   function render(data) {
     observed = data;
+    document.dispatchEvent(new CustomEvent('pah:external-policy-observed', {detail: data}));
     choice.checked = data.valid && data.configured_allow_external === true;
     if (!data.valid) status.textContent = 'Local only — invalid policy';
     else if (data.base_external_permitted) status.textContent = 'External enabled — subject to restrictions';
@@ -61,6 +62,7 @@
     if (busy) return;
     busy = true;
     sync();
+    if (payload) document.dispatchEvent(new CustomEvent('pah:external-policy-observed', {detail: null}));
     message.textContent = payload ? 'Saving host policy…' : 'Reading local restrictions…';
     try {
       const data = await request(payload);
@@ -69,6 +71,7 @@
     } catch (error) {
       // A failed or conflicting write is not proof of the current policy.
       observed = null;
+      document.dispatchEvent(new CustomEvent('pah:external-policy-observed', {detail: null}));
       choice.checked = false;
       status.textContent = 'Current restrictions not confirmed';
       overrides.textContent = 'Current overrides not confirmed.';

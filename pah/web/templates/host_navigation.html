@@ -1,0 +1,15 @@
+{# Secondary PAH surfaces have one unconditional Tools dropdown. No application launchers here. #}
+<nav class="pah-host-navigation" aria-label="PAH host tools" data-pah-host-navigation>
+  <details class="pah-host-tools">
+    <summary>Tools ▾</summary>
+    <div class="pah-host-tools-menu">
+      {% if navigation_surface != 'launcher' %}<a href="/launcher"{% if navigation_surface == 'workspace' %} id="workspaceBackToLauncher"{% else %} target="_blank" rel="noopener"{% endif %}>All Workspaces</a>{% endif %}
+      {% if navigation_surface == 'workspace' %}<a href="#workspaceProjectsPanel" data-pah-projects-link>Projects in this workspace</a>{% endif %}
+      {% if navigation_surface in ('launcher','setup') %}<a href="/">Welcome / Startup</a>{% endif %}
+      <a href="/host" target="_blank" rel="noopener">PAH Host Tools</a>
+      <a href="/host#workspaces-projects" target="_blank" rel="noopener">Workspaces &amp; Projects</a>
+      <a href="/host#external-source-management" target="_blank" rel="noopener">External Source Management</a>
+    </div>
+  </details>
+  {% include "host_policy_indicator.html" %}
+</nav>

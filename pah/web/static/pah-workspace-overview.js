@@ -414,4 +414,14 @@
   createInteractiveSession();
   loadRoots();
   restoreDisclosure();
+  function openProjectDisclosure() {
+    const panel = document.getElementById('workspaceProjectsPanel');
+    if (panel) panel.open = true;
+  }
+  document.querySelector('[data-pah-projects-link]')?.addEventListener('click', openProjectDisclosure);
+  function followProjectHash() {
+    if (location.hash === '#workspaceProjectsPanel') openProjectDisclosure();
+  }
+  window.addEventListener('hashchange', followProjectHash);
+  followProjectHash();
 })();
