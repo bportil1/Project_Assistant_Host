@@ -128,6 +128,25 @@ BROWSER_ASSETS = (
             "../Research_Document_Workbench/tech_documents/web/static/vendor/reveal/dist/reveal.js",
         ),
     ),
+    BrowserAsset(
+        key="workbench_preview",
+        required=False,
+        label="Local Markdown, mathematics and diagram preview libraries",
+        owner="Document Workbench",
+        script="../Research_Document_Workbench/scripts/vendor_preview.py",
+        markers=(
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/VERSIONS",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/marked/lib/marked.umd.js",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/dompurify/dist/purify.min.js",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/highlight/highlight.min.js",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/highlight/styles/github-dark.min.css",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/katex/dist/katex.min.css",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/katex/dist/katex.min.js",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/katex/dist/contrib/auto-render.min.js",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/mermaid/dist/mermaid.min.js",
+            "../Research_Document_Workbench/tech_documents/web/static/vendor/preview/jspdf/dist/jspdf.umd.min.js",
+        ),
+    ),
 )
 
 

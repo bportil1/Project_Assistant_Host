@@ -29,6 +29,7 @@ from .source_classification import SourceObservation
 from .installation_profiles import ProfileError, plan_installation
 from .source_clone import clone_missing_sources, CloneError
 from .external_policy import external_decision, require_external, ExternalPolicyError
+from .runtime_policy import bind_runtime_policy
 
 from .components import (
     BROWSER_ASSETS,
@@ -494,7 +495,19 @@ def provision_assets(root: Path, python: Path, *, force: bool = False, selection
             print(f"✗ {message}")
             continue
         print(f"Provisioning {asset.owner}: {asset.label}")
-        result = _run([python, script], cwd=root, check=False)
+        if asset.key.startswith("workbench_"):
+            # Owner-side scripts re-read the live canonical policy per request.
+            # Do not replace this binding with a standalone consent switch.
+            child_env = os.environ.copy()
+            binding = bind_runtime_policy(root, child_env, isolated=False)
+            if not binding["launch_external_permitted"]:
+                message = f"{asset.owner}: {asset.label}: external policy no longer permits provisioning."
+                failures.append(message)
+                print(f"✗ {message}")
+                continue
+            result = _run([python, script], cwd=root, check=False, env=child_env)
+        else:
+            result = _run([python, script], cwd=root, check=False)
         try:
             present_after = _asset_present(root, asset, selection=selection)
         except (SourceLocationError, LifecycleError, OSError, RuntimeError):
