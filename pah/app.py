@@ -137,18 +137,19 @@ def create_app(
 
     environments = EnvironmentManager(workspaces)
     terminals = TerminalManager()
-    git_service = LocalGitService(workspaces.root)
     overleaf = OverleafImportService()
     analyzer = AnalyzerIntegration()
     documents = DocumentIntegration(state_dir=instance_runtime.runtime_dir / "document-engine")
     references = ReferenceIntegration(state_dir=workspaces.state_dir / "references")
     component_versions = ComponentVersionManager(Path(__file__).resolve().parents[1])
+    git_service = LocalGitService(workspaces.root, policy_root=component_versions.root)
     installation_jobs = InstallationJobs()
     full_tools = FullToolManager(
         state_dir=instance_runtime.runtime_dir / "full-tools",
         analyzer_port=instance_runtime.port("analysis"),
         documents_port=instance_runtime.port("documents"),
         references_port=instance_runtime.port("references"),
+        policy_root=component_versions.root,
     )
     module_registry = default_module_registry(discover=True, source_root=component_versions.root)
     workspaces.configure_available_modules(item.module_id for item in module_registry.all())
@@ -157,7 +158,8 @@ def create_app(
         module_registry=module_registry,
         current_instance_id=instance_runtime.instance_id,
     )
-    runtime_registry = RuntimeRegistry(instance_runtime=instance_runtime, installation_verifier=verify_for_launch)
+    runtime_registry = RuntimeRegistry(instance_runtime=instance_runtime, installation_verifier=verify_for_launch,
+                                       policy_root=component_versions.root)
     runtime_registry.discover_entry_points(source_root=component_versions.root)
     # Keep independently installed module runtimes authoritative. The old
     # in-host iframe surfaces are compatibility fallbacks only, not overrides.
@@ -799,8 +801,14 @@ def create_app(
             return response, status
 
         root = component_versions.root
+
+        def with_runtime_diagnostics(snapshot):
+            launcher = runtime_registry.process_launcher
+            return {**snapshot, "managed_runtimes": launcher.external_policy_status(snapshot) if launcher else [],
+                    "runtime_diagnostics_scope": "this_host_process_only"}
+
         if request.method in {"GET", "HEAD"}:
-            return reply({"ok": True, **policy_snapshot(root)})
+            return reply({"ok": True, **with_runtime_diagnostics(policy_snapshot(root))})
         origin = request.headers.get("Origin")
         if ((origin is not None and origin != request.host_url.rstrip("/"))
                 or request.headers.get("Sec-Fetch-Site") == "cross-site"):
@@ -815,7 +823,7 @@ def create_app(
             return reply({"ok": False, "error": str(exc)}, 409)
         except ExternalPolicyError as exc:
             return reply({"ok": False, "error": str(exc)}, 400)
-        return reply({"ok": True, **snapshot})
+        return reply({"ok": True, **with_runtime_diagnostics(snapshot)})
 
     @app.get("/api/setup/status")
     def setup_status():

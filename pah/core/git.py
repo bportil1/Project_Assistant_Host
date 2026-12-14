@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from ..external_policy import policy_snapshot
+from ..runtime_policy import HOST_ROOT
+
 
 class GitError(RuntimeError):
     pass
@@ -34,7 +37,8 @@ class LocalGitService:
     CONNECTIVITY_REMOTE = "manual_remote"
     _REMOTE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
-    def __init__(self, workspace_root: str | Path | None = None):
+    def __init__(self, workspace_root: str | Path | None = None, *, policy_root: Path | None = None):
+        self.policy_root = Path(policy_root or HOST_ROOT).resolve()
         self.workspace_root = Path(workspace_root).resolve() if workspace_root else None
         self._connectivity_mode = self.CONNECTIVITY_LOCAL
 
@@ -89,6 +93,20 @@ class LocalGitService:
         # used, but an unavailable credential must fail instead of spawning an
         # interactive password prompt behind the web UI.
         env["GIT_TERMINAL_PROMPT"] = "0"
+        # Local Git reads must not trigger implicit partial-clone lazy fetches.
+        # For explicit transfers use Git's own transport allowlist, including
+        # recursive submodule commands and URL rewrites. A pre-existing hard
+        # allowlist always wins; custom external transport helpers stay blocked.
+        argv = list(args)
+        permitted = {"file"}
+        if argv and (argv[0] in {"fetch", "pull", "push", "clone"} or argv[:2] == ["submodule", "update"]):
+            snapshot = policy_snapshot(self.policy_root)
+            permitted.update(row["transport"] for row in snapshot["decisions"]
+                             if row["operation"] == "workspace_git" and row["permitted"])
+        if "GIT_ALLOW_PROTOCOL" in env:
+            permitted &= set(env["GIT_ALLOW_PROTOCOL"].split(":"))
+        env["GIT_ALLOW_PROTOCOL"] = ":".join(sorted(permitted))
+        env["GIT_NO_LAZY_FETCH"] = "1"
         try:
             proc = subprocess.run(
                 [
@@ -96,7 +114,7 @@ class LocalGitService:
                     "-c", "core.hooksPath=/dev/null",
                     "-c", "core.fsmonitor=false",
                     "-c", "commit.gpgSign=false",
-                    *list(args),
+                    *argv,
                 ],
                 cwd=str(root),
                 env=env,
@@ -110,6 +128,8 @@ class LocalGitService:
         result = GitCommandResult(proc.stdout, proc.stderr, proc.returncode)
         if check and proc.returncode != 0:
             message = (proc.stderr or proc.stdout or "Git command failed.").strip()
+            if "transport" in message.lower() and "not allowed" in message.lower():
+                raise GitError("Git transport blocked by host external communication policy or hard Git restrictions. " + message)
             raise GitError(message)
         return result
 

@@ -21,6 +21,9 @@ from threading import RLock
 from typing import Any, Mapping, Sequence
 from uuid import uuid4
 
+from .external_policy import policy_snapshot
+from .runtime_policy import HOST_ROOT, bind_runtime_policy, runtime_policy_diagnostic
+
 from .instance_runtime import (
     InstanceRuntime,
     InstanceRuntimeError,
@@ -42,6 +45,7 @@ class _OwnedProcess:
     runtime_dir: Path
     port: int | None
     monitor_dir: Path | None = None
+    external_policy: dict | None = None
 
 
 class ModuleProcessLauncher:
@@ -52,8 +56,9 @@ class ModuleProcessLauncher:
     different PAH process, unrelated module, or a recycled PID.
     """
 
-    def __init__(self, runtime: InstanceRuntime, *, process_factory=None) -> None:
+    def __init__(self, runtime: InstanceRuntime, *, process_factory=None, policy_root: Path | None = None) -> None:
         self.runtime = runtime
+        self.policy_root = Path(policy_root or HOST_ROOT).resolve()
         self.process_factory = process_factory or subprocess.Popen
         self._lock = RLock()
         self._owned: dict[str, _OwnedProcess] = {}
@@ -194,8 +199,7 @@ class ModuleProcessLauncher:
                 environment.update(env)
             if isolated_prefix is not None:
                 environment.update(VIRTUAL_ENV=isolated_prefix,
-                                   PATH=str(Path(argv[0]).parent) + os.pathsep + os.defpath,
-                                   PAH_LOCAL_ONLY="1", PIP_NO_INDEX="1", GIT_ALLOW_PROTOCOL="file")
+                                   PATH=str(Path(argv[0]).parent) + os.pathsep + os.defpath)
                 environment.pop("PAH_JOB_MONITOR_DIR", None)
                 if monitor_dir is not None:
                     environment["PAH_JOB_MONITOR_DIR"] = str(monitor_dir)
@@ -230,6 +234,7 @@ class ModuleProcessLauncher:
                 environment["PAH_WORKSPACE_ID"] = str(workspace_id)
             if host_project_id is not None:
                 environment["PAH_HOST_PROJECT_ID"] = str(host_project_id)
+            launch_policy = bind_runtime_policy(self.policy_root, environment, isolated=isolated_prefix is not None)
             # Do not log argv or environment: either may contain credentials.
             try:
                 with log_path.open("ab", buffering=0) as output:
@@ -270,6 +275,7 @@ class ModuleProcessLauncher:
                         "workspace_project_id": workspace_project_id,
                         "launch_session_id": launch_session_id,
                         "lifecycle": "spawned",
+                        "external_policy": launch_policy,
                         **({"runtime_mode": "isolated", "interpreter": argv[0],
                             "environment_prefix": isolated_prefix,
                             "job_monitor_dir": str(monitor_dir) if monitor_dir else None}
@@ -287,8 +293,17 @@ class ModuleProcessLauncher:
                         proc.wait(timeout=3)
                 finally:
                     raise
-            self._owned[identity] = _OwnedProcess(module, proc, run_dir, port, monitor_dir)
+            self._owned[identity] = _OwnedProcess(module, proc, run_dir, port, monitor_dir, launch_policy)
             return record
+
+    def external_policy_status(self, current: dict | None = None) -> list[dict]:
+        """Observe owned live processes only; never stop jobs on a policy refresh."""
+        current = policy_snapshot(self.policy_root) if current is None else current
+        with self._lock:
+            return [{"module_id": owned.module_id, "module_instance_id": identity,
+                     **runtime_policy_diagnostic(owned.external_policy, current)}
+                    for identity, owned in self._owned.items()
+                    if owned.process.poll() is None and owned.external_policy is not None]
 
     def instance_job_readers(self):
         """Only directories allocated by this supervisor to its live children.

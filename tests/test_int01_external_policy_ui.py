@@ -83,7 +83,11 @@ def test_browser_policy_lifecycle(root, monkeypatch):
         calls.append((method, payload))
         try:
             data = policy.policy_snapshot(root) if method == 'GET' else policy.configure_policy(root, **payload)
-            return {'ok': True, **data}
+            return {'ok': True, **data, 'managed_runtimes': [{
+                'module_id': 'fixture', 'module_instance_id': 'fixture:1',
+                'launch_external_permitted': False, 'isolated_offline': True,
+                'restart_required_to_refresh_launch_environment': data['revision'] != 'unconfigured',
+            }]}
         except policy.ExternalPolicyError as exc:
             return {'ok': False, 'error': str(exc)}
     with playwright.sync_playwright() as p:
@@ -123,7 +127,9 @@ def test_browser_policy_lifecycle(root, monkeypatch):
             assert choice.is_checked()
             page.get_by_text('Effective restriction diagnostics').click()
             assert 'PAH_LOCAL_ONLY' in page.locator('[data-policy-overrides]').inner_text()
-            assert 'Research services: Not yet enforced' in page.locator('[data-policy-decisions]').inner_text()
+            assert 'Research services: Partial coverage' in page.locator('[data-policy-decisions]').inner_text()
+            assert '1 requires a restart' in page.locator('[data-policy-runtimes]').inner_text()
+            assert 'fixture (fixture:1): Local-only at launch — isolated offline recipe' in page.locator('[data-policy-decisions]').inner_text()
             # A stale tab cannot overwrite a policy changed in another session.
             current = policy.policy_snapshot(root)
             policy.configure_policy(root, allow_external=False, expected_revision=current['revision'])

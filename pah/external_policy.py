@@ -2,7 +2,8 @@
 
 This module makes policy decisions, not network requests. Callers must consult
 it immediately before an external operation. Managed lifecycle executors now
-consult it; research and application runtime enforcement remain separate. It is not a process sandbox or a system firewall.
+consult it; runtime propagation and the PAH research dispatch gate are
+separate from owner-side network enforcement. It is not a process sandbox or a system firewall.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ DEFAULT_REVISION = 'unconfigured'
 OPERATIONS = {
     'git_acquisition': ('ssh', 'https'),
     'git_refresh': ('ssh', 'https'),
+    'workspace_git': ('ssh', 'https'),
     'dependency_download': (None,),
     'browser_asset_download': (None,),
     'system_tool_download': (None,),
@@ -121,7 +123,7 @@ def _decision(observed: dict, overrides: list[str], git_protocols: str | None,
     elif observed['configured_allow_external'] is not True:
         reasons.append('Host external communication is disabled.')
     reasons.extend(f'{key} enforces local-only mode.' for key in overrides)
-    if operation in ('git_acquisition', 'git_refresh') and git_protocols is not None:
+    if operation in ('git_acquisition', 'git_refresh', 'workspace_git') and git_protocols is not None:
         if transport not in git_protocols.split(':'):
             reasons.append('Git transport prohibited by GIT_ALLOW_PROTOCOL.')
     return {'operation': operation, 'transport': transport, 'permitted': not reasons,
@@ -158,9 +160,11 @@ def policy_snapshot(root: Path) -> dict:
             'git_transport_restriction_present': protocols is not None,
             'decisions': [_decision(observed, overrides, protocols, operation, transport)
                           for operation, transports in OPERATIONS.items() for transport in transports],
-            'enforcement_phase': 'managed_lifecycle',
+            'enforcement_phase': 'managed_lifecycle_and_runtime_boundary',
             'enforced_operations': ['git_acquisition', 'git_refresh', 'dependency_download',
-                                    'browser_asset_download', 'system_tool_download'],
+                                    'browser_asset_download', 'system_tool_download', 'workspace_git'],
+            'partial_operations': {'research_service': 'PAH Research Search launch dispatch is gated; owner requests are unverified.',
+                                   'application_service': 'Managed child policy propagation; owner requests are unverified.'},
             'pending_operations': ['research_service', 'application_service'],
             'execution_authorized': False}
 

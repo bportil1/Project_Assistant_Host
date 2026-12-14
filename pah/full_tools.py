@@ -9,6 +9,10 @@ from pathlib import Path
 from pah_jobs.exchange import monitor_directory
 from typing import Any, Callable
 
+from .external_policy import ExternalPolicyError, external_decision, require_external
+from .runtime_policy import HOST_ROOT
+from .research_policy import ResearchLaunchGate, open_research_launch
+
 from .hosted_compat import code_analyzer_app, document_workbench_app, reference_manager_app
 
 from werkzeug.serving import WSGIRequestHandler, make_server
@@ -107,7 +111,9 @@ class FullToolManager:
         analyzer_port: int = 8766,
         documents_port: int = 8767,
         references_port: int = 8768,
+        policy_root: Path | None = None,
     ):
+        self.policy_root = Path(policy_root or HOST_ROOT).resolve()
         self.state_dir = Path(state_dir).expanduser().resolve()
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.host = host
@@ -253,6 +259,8 @@ class FullToolManager:
             ),
             "owner": "references",
             "window_only": True,
+            "host_launch_policy": external_decision(self.policy_root, "research_service"),
+            "owner_enforcement_verified": False,
         }
 
     def launch_research_search(self) -> dict[str, Any]:
@@ -262,6 +270,10 @@ class FullToolManager:
         process. The Reference Manager remains the service owner; PAH only
         coordinates presentation and window lifecycle.
         """
+        try:
+            require_external(self.policy_root, "research_service")
+        except ExternalPolicyError as exc:
+            raise RuntimeError(f"Host external communication policy: {exc}") from exc
         status = self.research_search_status()
         if not status["available"]:
             raise RuntimeError(status["error"] or "Research Search is unavailable.")
@@ -278,7 +290,10 @@ class FullToolManager:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=6.0) as response:
+            # The request is local IPC, but may start an external-service owner.
+            # Recheck immediately before dispatch and never follow redirects or
+            # environment proxies from this loopback control endpoint.
+            with open_research_launch(self.policy_root, request) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             try:
@@ -356,7 +371,7 @@ class FullToolManager:
             if not self._reference_config_path().exists():
                 self._write_reference_config()
             app = reference_manager_app(self._reference_config_path())
-            server.start(_WorkspaceMonitorWSGI(app, self._workspace))
+            server.start(ResearchLaunchGate(_WorkspaceMonitorWSGI(app, self._workspace), self.policy_root))
             self._errors["references"] = None
         except Exception as exc:
             server.stop()

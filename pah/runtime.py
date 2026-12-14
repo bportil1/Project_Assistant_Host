@@ -50,13 +50,13 @@ class RuntimeRegistry:
     """Runtime adapters keyed by module identity, independent of scientific APIs."""
 
     def __init__(self, adapters: Iterable[Any] = (), *, instance_runtime: Any | None = None,
-                 installation_verifier=None):
+                 installation_verifier=None, policy_root=None):
         self._adapters: dict[str, Any] = {}
         self._discovery_errors: list[dict[str, str]] = []
         self._instance_runtime = instance_runtime
         # Trusted host code only; the application factory supplies the production verifier.
         self._installation_verifier = installation_verifier
-        self.process_launcher = ModuleProcessLauncher(instance_runtime) if instance_runtime is not None else None
+        self.process_launcher = ModuleProcessLauncher(instance_runtime, policy_root=policy_root) if instance_runtime is not None else None
         # Captured at process launch: never replaced by the mutable host selection.
         self._bound_process_contexts: dict[str, ModuleContext] = {}
         for adapter in adapters:
