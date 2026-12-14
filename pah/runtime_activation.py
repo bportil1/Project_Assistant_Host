@@ -18,18 +18,20 @@ from .installed_verification import RECEIPT, sha256, verify_installation
 from .offline_provisioning import _offline_env, _packaging
 from .source_locations import resolve_source
 from .shared_bootstrap import _GRAPH_ASSETS as GRAPH_ASSETS
+from .shared_policy_probe import PROBE, contract_expectation
 from .telemetry_preflight import TELEMETRY_OWNERS
 
 REPORT_DIRECTORY = Path('.pah/installation-build-reports')
 
-_SHARED_PROBE = r'''
+_SHARED_PROBE = PROBE + r'''
 import hashlib, importlib.metadata as md, json, sys
 from pathlib import Path
 import pah_shared
 from pah_shared import static_asset
 from pah_shared.job_telemetry import PRODUCER_PROTOCOL_VERSION
 from pah_shared.job_telemetry import exchange
-names = json.loads(sys.argv[1])
+names, expected_policy = json.loads(sys.argv[1])
+policy_file = Path(verify_runtime_policy(expected_policy)).resolve(strict=True)
 import re
 dists = [d for d in md.distributions() if re.sub(r'[-_.]+','-',d.metadata.get('Name','')).lower() == 'pah-shared']
 if len(dists) != 1:
@@ -47,12 +49,13 @@ if PRODUCER_PROTOCOL_VERSION != 1 or not callable(exchange.job_scope):
     raise ValueError('missing telemetry capability')
 print(json.dumps({'version':dist.version,'prefix':str(Path(sys.prefix).resolve()),
                   'assets':assets,'producer_protocol':PRODUCER_PROTOCOL_VERSION,
-                  'package_files':[str(Path(pah_shared.__file__).resolve()), str(Path(exchange.__file__).resolve())]}))
+                  'runtime_policy_contract':1, 'runtime_policy_file':str(policy_file),
+                  'package_files':[str(Path(pah_shared.__file__).resolve()), str(Path(exchange.__file__).resolve()), str(policy_file)]}))
 '''
 
 
 def shared_capabilities(root, interpreter, *, expected_prefix=None):
-    """Check actual public assets, current source bytes and producer capability.
+    """Check public assets, source bytes, producer and runtime policy capabilities.
 
     The host may be editable; the independent target must be confined to its
     verified prefix. The caller separately verifies its installed RECORD files.
@@ -60,15 +63,15 @@ def shared_capabilities(root, interpreter, *, expected_prefix=None):
     _, _, _, Version = _packaging()
     from packaging.specifiers import SpecifierSet
     with tempfile.TemporaryDirectory(prefix='pah-shared-capabilities-') as scratch:
-        proc = subprocess.run([str(interpreter), '-I', '-c', _SHARED_PROBE, json.dumps(GRAPH_ASSETS)],
+        proc = subprocess.run([str(interpreter), '-I', '-c', _SHARED_PROBE, json.dumps([GRAPH_ASSETS, contract_expectation()])],
                               cwd=scratch, env=_offline_env(), capture_output=True, text=True, timeout=30)
     if proc.returncode:
-        raise ValueError('Required PAH_Shared public graph assets or producer capability unavailable')
+        raise ValueError('Required PAH_Shared graph, producer or runtime policy capability unavailable')
     report = json.loads(proc.stdout)
     policy = [d.constraint for d in ECOSYSTEM.component('pah').dependencies if d.component == 'pah_shared']
     if not policy or not all(Version(report['version']) in SpecifierSet(spec) for spec in policy):
         raise ValueError('Installed PAH_Shared version is incompatible with current host policy')
-    if set(report['assets']) != set(GRAPH_ASSETS) or report['producer_protocol'] != 1:
+    if set(report['assets']) != set(GRAPH_ASSETS) or report['producer_protocol'] != 1 or report.get('runtime_policy_contract') != 1:
         raise ValueError('Invalid shared capability response')
     source = resolve_source(root, 'pah_shared')
     source_static = Path(source.resolved_path) / 'src/pah_shared/static' if source.standalone_eligible else None
@@ -81,7 +84,7 @@ def shared_capabilities(root, interpreter, *, expected_prefix=None):
         for raw in report['package_files']:
             path = Path(raw)
             if not path.is_relative_to(Path(expected_prefix)) or recorded.get(path.relative_to(expected_prefix).as_posix()) != sha256(path):
-                raise ValueError('Imported shared producer is not part of the verified installed distribution')
+                raise ValueError('Imported shared capability is not part of the verified installed distribution')
     for name, asset in report['assets'].items():
         path = Path(asset['path'])
         if expected_prefix is not None:
@@ -93,6 +96,10 @@ def shared_capabilities(root, interpreter, *, expected_prefix=None):
             current = source_static / name
             if not current.is_file() or sha256(current) != asset['sha256']:
                 raise ValueError(f'Installed PAH_Shared graph asset differs from current source: {name}')
+    if source_static is not None:
+        current = source_static.parent / 'runtime_policy.py'
+        if not current.is_file() or sha256(current) != sha256(Path(report['runtime_policy_file'])):
+            raise ValueError('Installed PAH_Shared runtime policy differs from current source')
     report['source_assets_matched'] = source_static is not None
     return report
 

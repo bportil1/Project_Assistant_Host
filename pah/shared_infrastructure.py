@@ -102,9 +102,9 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
                 public_missing = _unavailable_public_graph_assets(interpreter, root)
                 result["missing_assets"] = list(dict.fromkeys((*missing, *public_missing)))
             if result["missing_assets"]:
-                result.update(status="missing_assets", detail="Required graph assets are missing, stale or unavailable through the installed package public accessor")
+                result.update(status="missing_assets", detail="Required shared graph assets or runtime policy capability are missing, stale or unavailable")
             else:
-                result.update(status="ready", ready=True, detail="Compatible installed package and required assets detected")
+                result.update(status="ready", ready=True, detail="Compatible installed package, graph assets and runtime policy capability detected")
     except (shared_bootstrap.SharedBootstrapError, OSError, ValueError) as exc:
         result.update(status="check_failed", detail=str(exc))
     return result

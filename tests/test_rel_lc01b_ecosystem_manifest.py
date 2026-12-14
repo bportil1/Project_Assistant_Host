@@ -19,11 +19,13 @@ def test_identities_and_policy():
     assert len(m.components) == 9
     assert {c.key for c in m.components.values() if c.required_in_all_profiles} == {'pah', 'pah_shared'}
     dep, = m.component('pah').dependencies
-    assert (dep.component, dep.constraint, dep.when_extra, dep.basis) == ('pah_shared', '>=0.4,<0.5', None, 'required_infrastructure_policy')
+    assert (dep.component, dep.constraint, dep.when_extra, dep.basis) == ('pah_shared', '>=0.4.1,<0.5', None, 'required_infrastructure_policy')
     for key, extra in [('pypique', 'full'), ('hsqa_dbn', 'visual'), ('ml_lab', 'ui'), ('code_analyzer', 'web')]:
         edge, = m.component(key).dependencies
-        assert (edge.component, edge.constraint, edge.when_extra, edge.basis) == ('pah_shared', '>=0.4,<0.5', extra, 'archive_metadata')
+        assert (edge.component, edge.constraint, edge.when_extra, edge.basis) == ('pah_shared', '>=0.4.1,<0.5' if key == 'pypique' else '>=0.4,<0.5', extra, 'archive_metadata')
     for key in ('tech_documents', 'reference_manager'):
+        edge, = m.component(key).dependencies
+        assert (edge.component, edge.constraint, edge.when_extra, edge.basis) == ('pah_shared', '>=0.4.1,<0.5', None, 'required_infrastructure_policy')
         assert m.component(key).owner_contract == 'archive_metadata'
         assert m.component(key).package.entry_points == (('pah.runtimes', key),)
     companion = m.component('paper_searcher')

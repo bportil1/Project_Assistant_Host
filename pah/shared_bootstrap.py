@@ -211,7 +211,7 @@ def _source_missing_graph_assets(source: Path) -> tuple[str, ...]:
 
 
 def _installed_missing_graph_assets(python: Path, root: Path) -> tuple[str, ...]:
-    """Check public graph accessibility and compare bytes to selected source.
+    """Check graph assets and runtime policy capability against selected source.
 
     Works for legacy editable installs as well as wheels. Independent
     activation also checks installed RECORD fingerprints.
@@ -225,9 +225,12 @@ def _installed_missing_graph_assets(python: Path, root: Path) -> tuple[str, ...]
         for name in _GRAPH_ASSETS:
             path = static / name
             expected[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-    snippet = """import hashlib,json,sys
+    from .shared_policy_probe import CAPABILITY, PROBE, contract_expectation
+    snippet = PROBE + """import hashlib,json,sys
+from importlib.metadata import version
+from pathlib import Path
 from pah_shared import static_asset
-names, expected = json.loads(sys.argv[1])
+names, expected, policy_expected, policy_hash, capability = json.loads(sys.argv[1])
 missing = []
 for name in names:
     try:
@@ -236,17 +239,30 @@ for name in names:
             missing.append(name)
     except (OSError, ValueError):
         missing.append(name)
+# Legacy graph-only callers can still inspect old versions. Supported
+# host readiness separately rejects versions below 0.4.1.
+if tuple(int(part) for part in version('pah-shared').split('.')) >= (0, 4, 1):
+    try:
+        path = Path(verify_runtime_policy(policy_expected))
+        if policy_hash is not None and hashlib.sha256(path.read_bytes()).hexdigest() != policy_hash:
+            raise ValueError('Stale runtime policy reader')
+    except (ImportError, AttributeError, OSError, ValueError, TypeError, KeyError):
+        missing.append(capability)
 print(json.dumps(missing))
 """
-    result = subprocess.run([str(python), "-I", "-c", snippet, json.dumps([_GRAPH_ASSETS, expected])],
+    policy_hash = None
+    if source.standalone_eligible:
+        policy_file = Path(source.resolved_path) / 'src/pah_shared/runtime_policy.py'
+        policy_hash = hashlib.sha256(policy_file.read_bytes()).hexdigest() if policy_file.is_file() else 'missing'
+    result = subprocess.run([str(python), "-I", "-c", snippet, json.dumps([_GRAPH_ASSETS, expected, contract_expectation(), policy_hash, CAPABILITY])],
                             cwd=root, env=_offline_env(), capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise SharedBootstrapError(
-            "Cannot inspect PAH_Shared public graph assets in the PAH environment: " + result.stderr.strip()
+            "Cannot inspect PAH_Shared graph assets and runtime policy in the PAH environment: " + result.stderr.strip()
         )
     try:
         missing = json.loads(result.stdout)
-        if not isinstance(missing, list) or any(item not in _GRAPH_ASSETS for item in missing):
+        if not isinstance(missing, list) or any(item not in (*_GRAPH_ASSETS, CAPABILITY) for item in missing):
             raise ValueError("invalid static asset probe")
     except (ValueError, TypeError) as exc:
         raise SharedBootstrapError("Invalid PAH_Shared static asset probe output") from exc
@@ -308,7 +324,7 @@ def bootstrap_pah_shared(
             missing = _installed_missing_graph_assets(python, root)
             if missing:
                 raise SharedBootstrapError(
-                    f"PAH environment has missing, stale or inaccessible shared graph assets: {', '.join(missing)}. "
+                    f"PAH environment has missing, stale or inaccessible shared capabilities: {', '.join(missing)}. "
                     "Check the installed pah_shared import path and rebuild the local distribution."
                 )
         return installed

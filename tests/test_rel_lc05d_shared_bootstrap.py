@@ -41,7 +41,7 @@ def test_default_setup_acquires_configured_local_shared_only(host, monkeypatch):
     assert lifecycle.setup(host) == 0
     shared = host.parent / 'PAH_Shared'
     assert (shared / '.git').is_dir()
-    assert events == ['build', ('shared', shared, ('>=0.4,<0.5',)), '.']
+    assert events == ['build', ('shared', shared, ('>=0.4.1,<0.5',)), '.']
     assert not (host.parent / 'ML_Lab').exists()
     # Re-running does not touch an already selected dirty source.
     (shared / 'keep.txt').write_text('preserve')

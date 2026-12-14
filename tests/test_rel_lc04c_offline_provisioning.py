@@ -49,14 +49,14 @@ def local(tmp_path):
     wheel(house, 'ml-lab', extras=('ui', 'neural'), entry_points=ML_EP,
           requires=("ui-support; extra == 'ui'", "never-install; python_version < '2'", "torch>=2; extra == 'neural'"))
     wheel(house, 'ui-support')
-    wheel(house, 'pah-shared', '0.4.0')
+    wheel(house, 'pah-shared', '0.4.1')
     return root, house, dest
 
 
 def test_read_only_plan(local):
     root, house, dest = local
     result = op.plan(root, 'ml_lab', [house], dest, stage=True)
-    assert result['requirements'] == ['ml-lab[ui]', 'pah-shared>=0.4,<0.5']
+    assert result['requirements'] == ['ml-lab[ui]', 'pah-shared>=0.4,<0.5,>=0.4.1,<0.5']
     assert result['dependency_resolution_performed'] is False
     assert not dest.exists() and not ce.registry_path(root).exists()
 
@@ -107,10 +107,10 @@ def test_duplicate_filename_and_symlink(local, tmp_path):
     root, house, dest = local
     other = tmp_path / 'other'
     other.mkdir()
-    wheel(other, 'pah-shared', '0.4.0')
+    wheel(other, 'pah-shared', '0.4.1')
     with pytest.raises(op.ProvisioningError, match='Duplicate wheel filename'):
         op.plan(root, 'ml_lab', [house, other], dest)
-    (house / 'alias-1.0-py3-none-any.whl').symlink_to(other / 'pah_shared-0.4.0-py3-none-any.whl')
+    (house / 'alias-1.0-py3-none-any.whl').symlink_to(other / 'pah_shared-0.4.1-py3-none-any.whl')
     with pytest.raises(op.ProvisioningError, match='non-symlink'):
         op.plan(root, 'ml_lab', [house], dest)
 
@@ -118,9 +118,9 @@ def test_duplicate_filename_and_symlink(local, tmp_path):
 def test_workbench_shared_policy(local):
     root, house, dest = local
     wheel(house, 'research-document-workbench', extras=('web',))
-    assert 'pah-shared>=0.4,<0.5' in op.plan(root, 'tech_documents', [house], dest)['requirements']
+    assert 'pah-shared>=0.4.1,<0.5' in op.plan(root, 'tech_documents', [house], dest)['requirements']
     wheel(house, 'research-paper-repository-manager', extras=('web',))
-    assert op.plan(root, 'reference_manager', [house], dest)['requirements'] == ['research-paper-repository-manager[web]']
+    assert op.plan(root, 'reference_manager', [house], dest)['requirements'] == ['research-paper-repository-manager[web]', 'pah-shared>=0.4.1,<0.5']
 
 
 def test_pip_environment_scrub(monkeypatch):
@@ -181,3 +181,13 @@ def test_excludes_host_and_unselected_torch(local):
     neural = op.plan(root, 'ml_lab', [house], dest, extras=['neural'], torch_version='2.5.0+cpu')
     assert set(neural['excluded_wheel_files']) == {host.name, gpu.name}
     assert cpu.name in neural['wheel_files']
+
+
+def test_old_shared_wheel_cannot_prepare_managed_research_runtime(local):
+    root, house, dest = local
+    next(house.glob('pah_shared-0.4.1-*.whl')).unlink()
+    wheel(house, 'pah-shared', '0.4.0')
+    wheel(house, 'research-paper-repository-manager', extras=('web',))
+    with pytest.raises(op.ProvisioningError, match='No compatible PAH_Shared wheel'):
+        op.plan(root, 'reference_manager', [house], dest)
+    assert not dest.exists()

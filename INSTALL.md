@@ -1,6 +1,6 @@
 # PAH — Installation Guide
 
-## External communication policy (INT-01-03C)
+## External communication policy (INT-01-03A–D)
 
 The host-wide external communication policy now gates managed Git acquisition and refresh, Python dependency downloads, and browser/system asset provisioning. Its default is local-only. In a running host, open **Tools → Environment → Workspaces & projects → External Source Management**. Select the host-wide checkbox and accept the risk warning to save the permission, or clear it to revoke permission. **Apply & Refresh Restrictions** re-reads the effective restrictions. For initial command-line setup before PAH can run, explicitly enable the policy using:
 
@@ -10,6 +10,18 @@ python -m pah.external_policy allow --expected-revision unconfigured --acknowled
 ```
 
 Use `unconfigured` only for a new policy; otherwise copy the current revision from `status`. To revoke permission, run `python -m pah.external_policy deny --expected-revision CURRENT_REVISION` with the current revision. Enabling permission may permit transmission of local information during selected external operations. It does not initiate an operation or override `PAH_LOCAL_ONLY`, `PIP_NO_INDEX`, or Git transport restrictions. Existing in-flight operations are not cancelled. See [enforcement scope](docs/architecture/rel-lc/INT-01-03B_EXTERNAL_POLICY_ENFORCEMENT.md).
+
+### Managed runtime compatibility (INT-01-03D.8)
+
+The supported host installation now requires `pah-shared>=0.4.1,<0.5` and runtime policy contract 1. Reconcile the local PAH_Shared source and rerun setup for the existing profile before launching applications. The managed Reference Manager and Document Workbench environments also require Shared; their standalone local workflows retain their owner-defined optional dependency behavior. An older isolated environment without the required Shared wheel must be reprovisioned using the local wheelhouse/build-report workflow, not silently upgraded during a launch. Setup, Doctor and independent activation check actual policy functionality as well as installed package metadata. Activation also checks the policy module against installed evidence and selected source bytes.
+
+The policy covers audited managed operation boundaries, not arbitrary executable or notebook code, mounted network filesystems, third-party services, previously running transfers or browser navigation outside the application. Isolated launch recipes remain hard offline. The Literature Review Collector provider code remains unaudited; Reference Manager launch/reuse checks do not establish provider enforcement. Browser-dependent behavior and installed-owner parity require acceptance on the target machine. Policy refresh does not automatically restart processes or contact services.
+
+For local contract validation from the host source repository:
+
+```bash
+PYTHONPATH="$PWD:$HOME/cluster/PAH_Shared/src" PIP_NO_INDEX=1 PAH_LOCAL_ONLY=1 GIT_ALLOW_PROTOCOL=file python -m pytest -q tests/test_int01_policy_integration.py tests/test_int01_external_lifecycle.py tests/test_int01_legacy_owner_policy.py tests/test_int01_workbench_asset_policy.py
+```
 
 ### Profile-scoped setup (REL-LC-03B)
 

@@ -211,6 +211,9 @@ def verify_installation(root, key, *, interpreter=None, source_reports=()):
         component = ce._component(key)
         extra = component.package.default_extra
         requirements = [component.package.distribution + ('[' + extra + ']' if extra else '')]
+        current_shared_required = any(d.component == 'pah_shared' and d.when_extra in (None, extra) for d in component.dependencies)
+        if current_shared_required and not evidence['shared_required']:
+            raise VerificationError('Current managed runtime requires PAH_Shared; reprovision from local sources')
         if component.key in TELEMETRY_OWNERS or evidence['shared_required']:
             requirements.extend('pah-shared' + d.constraint for d in ECOSYSTEM.component('pah').dependencies if d.component == 'pah_shared')
         with tempfile.TemporaryDirectory(prefix='pah-dependency-probe-') as scratch:

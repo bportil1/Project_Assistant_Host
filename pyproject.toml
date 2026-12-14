@@ -13,7 +13,7 @@ dependencies = ["Flask>=3.0,<4", "packaging>=23", "tomli>=2; python_version < '3
 pah = "pah.cli:main"
 
 [project.optional-dependencies]
-graph = ["pah-shared>=0.4,<0.5"]
+graph = ["pah-shared>=0.4.1,<0.5"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]

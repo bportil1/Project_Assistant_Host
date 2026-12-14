@@ -94,7 +94,7 @@ def test_failed_enumeration_is_unknown(host):
     assert item['installation_status'] == 'unknown' and item['installed'] is None
 
 
-@pytest.mark.parametrize('version,ready', [(None,False),('0.3.0',False),('0.4.0',True)])
+@pytest.mark.parametrize('version,ready', [(None,False),('0.3.0',False),('0.4.0',False),('0.4.1',True)])
 def test_doctor_requires_manifest_shared_even_without_source(host, monkeypatch, version, ready, capsys):
     venv = host / '.venv/bin/python'; venv.parent.mkdir(parents=True); venv.touch()
     monkeypatch.setattr(lifecycle, '_installed_version', lambda *_: version)

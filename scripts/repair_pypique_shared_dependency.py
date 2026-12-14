@@ -31,11 +31,16 @@ def repaired_content(content: str, installed_version: str) -> str:
     major_minor = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:\.post\d+)?', installed_version)
     if major_minor is None:
         raise RepairError('Installed PAH_Shared version must be a stable X.Y.Z release')
-    major, minor = map(int, major_minor.group(1, 2))
-    required = f'pah-shared>={major}.{minor},<{major}.{minor+1}'
+    major, minor, patch = map(int, major_minor.group(1, 2, 3))
+    if (major, minor) != (0, 4) or patch < 1:
+        raise RepairError('Current PAH runtime policy requires PAH_Shared >=0.4.1,<0.5; update the shared installation instead')
+    required = 'pah-shared>=0.4.1,<0.5'
     old = dependencies[0]
     if old == required:
         return content
+    # Only migrate the known legacy pins. Never relax a newer owner constraint.
+    if old.lower().replace('_', '-') not in ('pah-shared>=0.3,<0.4', 'pah-shared>=0.4,<0.5'):
+        raise RepairError('Unrecognized owner constraint; review it without weakening the runtime policy floor')
     # Only rewrite the single exact quoted TOML dependency in the full extra.
     section = re.search(r'(?ms)^\[project\.optional-dependencies\]\s*$.*?(?=^\[|\Z)', content)
     if not section:

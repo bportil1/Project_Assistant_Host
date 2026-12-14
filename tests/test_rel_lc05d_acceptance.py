@@ -62,7 +62,7 @@ def test_core_only_to_ml_profile_failure_restart_retry(clean_host, tmp_path, mon
     assert lifecycle.setup(root, shared_remote=str(shared_remote)) == 0
     shared = root.parent / 'PAH_Shared'
     assert (shared / '.git').is_dir() and not (root.parent / 'ML_Lab').exists()
-    assert events == ['build', ('shared', shared, ('>=0.4,<0.5',)), '.']
+    assert events == ['build', ('shared', shared, ('>=0.4.1,<0.5',)), '.']
     monkeypatch.setattr(wizard, 'shared_infrastructure_snapshot', lambda *_: {'ready': True, 'status': 'ready'})
     installed = []
     monkeypatch.setattr(wizard, 'application_catalog', lambda root, **kw: application_catalog(root, distributions=installed, **kw))
@@ -97,7 +97,7 @@ def test_core_only_to_ml_profile_failure_restart_retry(clean_host, tmp_path, mon
     monkeypatch.setattr(install, '_install', retry)
     retry_jobs = install.InstallationJobs(); retry_jobs.start(root, submit(root, request)); done = terminal(retry_jobs)
     assert done['state'] == 'completed' and done['restart_required']
-    assert events == ['build', ('shared', shared, ('>=0.4,<0.5',)), '.', str(ml) + '[ui]']
+    assert events == ['build', ('shared', shared, ('>=0.4.1,<0.5',)), '.', str(ml) + '[ui]']
     assert Path(failed['log']).read_text() == 'controlled install failure\n'
     assert json.loads(Path(done['log']).with_name('result.json').read_text())['state'] == 'completed'
     installed.append(Distribution())

@@ -964,7 +964,7 @@ def print_doctor(report: dict) -> None:
     print(f"{_status_mark(python['ok'])} Python {python['version']} (requires >= {python['minimum']})")
     print(f"{_status_mark(report['venv']['ok'])} Virtual environment: {report['venv']['path']}")
     shared = report.get("shared", {})
-    detail = shared.get("error") or ("missing assets: " + ", ".join(shared.get("missing_assets", []))
+    detail = shared.get("error") or ("missing shared assets/capabilities: " + ", ".join(shared.get("missing_assets", []))
                                      if shared.get("missing_assets") else "")
     required = shared.get("required", False)
     print(f"{_status_mark(shared.get('ok', False), optional=not required)} "

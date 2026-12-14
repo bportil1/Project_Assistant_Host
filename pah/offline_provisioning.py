@@ -134,13 +134,17 @@ def _prepare(root, key, wheelhouses, destination, *, extras=(), torch_version=No
     shared = ECOSYSTEM.component('pah_shared').package.distribution
     constraints = {d.constraint for d in component.dependencies if d.component == 'pah_shared'
                    and (d.when_extra is None or canonical(d.when_extra) in selected)}
-    # Workbench's optional producer needs shared even though its web extra does
-    # not declare it. This is a host integration policy, not an owner dependency.
+    # Managed owner policy and telemetry may require Shared even when the
+    # standalone owner treats it as an optional dependency.
     if constraints or key in TELEMETRY_OWNERS:
         constraints.update(d.constraint for d in ECOSYSTEM.component('pah').dependencies if d.component == 'pah_shared')
         requirements.append(shared + ','.join(sorted(constraints)))
-        if not any(w['name'] == canonical(shared) for w in inventory.values()):
+        shared_wheels = [w for w in inventory.values() if w['name'] == canonical(shared)]
+        if not shared_wheels:
             raise ProvisioningError('Required PAH_Shared wheel missing')
+        from packaging.specifiers import SpecifierSet
+        if not any(all(Version(w['version']) in SpecifierSet(spec) for spec in constraints) for w in shared_wheels):
+            raise ProvisioningError('No compatible PAH_Shared wheel for current managed runtime policy')
     needs_torch = key == 'hsqa_dbn' or (key == 'ml_lab' and bool(set(selected) & {'neural', 'energy', 'experimental-neural'}))
     if needs_torch and not torch_version:
         raise ProvisioningError('Specify an exact --torch-version for the selected CPU/accelerator wheel build')

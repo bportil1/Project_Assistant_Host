@@ -10,7 +10,7 @@ HTML = ROOT / 'pah/web/templates/index.html'
 JS = ROOT / 'pah/web/static/pah.js'
 
 
-def _snapshot(tmp_path, monkeypatch, *, version='0.4.0', constraints=('>=0.4,<0.5',), missing=(), public_missing=()):
+def _snapshot(tmp_path, monkeypatch, *, version='0.4.1', constraints=('>=0.4,<0.5',), missing=(), public_missing=()):
     python = tmp_path / 'python'
     python.write_text('', encoding='utf-8')
     monkeypatch.setattr('pah.shared_infrastructure.shared_bootstrap.declared_constraints', lambda root: constraints)

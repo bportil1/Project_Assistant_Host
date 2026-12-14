@@ -33,7 +33,7 @@ requires=["setuptools>=68"]
 build-backend="setuptools.build_meta"
 [project]
 name="pah-shared"
-version="0.4.0"
+version="0.4.1"
 [tool.setuptools.packages.find]
 where=["src"]
 [tool.setuptools.package-data]
@@ -104,6 +104,8 @@ def test_real_managed_gate_and_production_supervisor(configured, tmp_path, monke
     m=configured
     report=ra.activation_report(m.root,'ml_lab',host_interpreter=m.host)
     assert report['ready_for_launch_preparation'], report
+    assert report['host_shared']['runtime_policy_contract'] == 1
+    assert report['application_shared']['runtime_policy_contract'] == 1
     assert report['host_shared']['source_assets_matched']
     assert report['application_shared']['source_assets_matched']
     assert report['application_shared']['assets']['interactive_graph_view.mjs']['sha256']==report['host_shared']['assets']['interactive_graph_view.mjs']['sha256']
@@ -196,3 +198,26 @@ def test_denied_production_gate_never_spawns(configured,tmp_path,monkeypatch):
         assert not registry.instances() and not registry.supervised_job_readers()
     finally:
         path.write_bytes(data); registry.shutdown_all(); runtime.stop()
+
+
+def test_stale_or_missing_policy_reader_blocks_even_at_correct_version(configured):
+    from pah.shared_policy_probe import CAPABILITY
+    m = configured
+    path = next(m.host.parent.parent.rglob('pah_shared/runtime_policy.py'))
+    data = path.read_bytes()
+    try:
+        path.write_bytes(data + b'\n# stale policy implementation\n')
+        assert CAPABILITY in sb._installed_missing_graph_assets(m.host, m.root)
+        report = ra.activation_report(m.root, 'ml_lab', host_interpreter=m.host)
+        assert not report['ready_for_launch_preparation']
+        assert 'runtime policy differs' in report['diagnostics'][0]
+        path.unlink()
+        # Shared's public __init__ imports the reader, so a missing file may
+        # prevent importing the package at all; readiness must still deny.
+        with pytest.raises(sb.SharedBootstrapError, match='Cannot inspect PAH_Shared'):
+            sb._installed_missing_graph_assets(m.host, m.root)
+        report = ra.activation_report(m.root, 'ml_lab', host_interpreter=m.host)
+        assert not report['ready_for_launch_preparation']
+        assert 'runtime policy capability unavailable' in report['diagnostics'][0]
+    finally:
+        path.write_bytes(data)

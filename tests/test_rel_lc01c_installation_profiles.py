@@ -36,7 +36,8 @@ def test_extras_and_evidence():
     assert by_id['hsqa_dbn']['default_extra'] == 'visual'
     assert by_id['pah_shared']['selection_reasons'] == ['required_in_all_profiles', 'declared_dependency']
     assert {e['when_extra'] for e in plan['declared_dependency_edges']} == {None, 'visual', 'full'}
-    assert all(e['constraint'] == '>=0.4,<0.5' for e in plan['declared_dependency_edges'])
+    assert {e['consumer']: e['constraint'] for e in plan['declared_dependency_edges']} == {
+        'pah': '>=0.4.1,<0.5', 'pypique': '>=0.4.1,<0.5', 'hsqa_dbn': '>=0.4,<0.5'}
 
 
 def test_custom_canonicalization_and_unresolved_companion():

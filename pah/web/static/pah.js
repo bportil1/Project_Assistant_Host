@@ -3408,7 +3408,7 @@
       const shared = data.shared || {};
       const labels = {
         ready: 'Ready', missing: 'Not installed', incompatible: 'Incompatible version',
-        missing_assets: 'Installed assets missing', interpreter_unavailable: 'PAH Python unavailable',
+        missing_assets: 'Installed assets or capabilities missing', interpreter_unavailable: 'PAH Python unavailable',
         check_failed: 'Readiness check failed', unavailable: 'Status unavailable',
       };
       const prefix = labels[shared.status] || 'Status unavailable';
@@ -3417,7 +3417,7 @@
       const sourceLabel = shared.source_available ? 'Source located' : 'Standalone source unavailable';
       source.textContent = `${sourceLabel}${shared.source_path ? ` — ${shared.source_path}` : ''}${shared.source_error ? ` — ${shared.source_error}` : ''}`;
       source.title = shared.source_path || '';
-      assets.textContent = (shared.missing_assets || []).length ? `Missing or inaccessible assets: ${shared.missing_assets.join(', ')}` : '';
+      assets.textContent = (shared.missing_assets || []).length ? `Missing or inaccessible shared assets/capabilities: ${shared.missing_assets.join(', ')}` : '';
     } catch (error) {
       if (request !== environmentSharedRequest) return;
       status.textContent = `Readiness unavailable — ${error.message}`;

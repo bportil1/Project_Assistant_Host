@@ -35,7 +35,7 @@ def fake_installer(monkeypatch, events, *, fail_key=None):
     monkeypatch.setattr(lifecycle, 'ensure_build_tools', lambda *_: events.append('build'))
     def bootstrap(root, python, *, run, source, constraints):
         events.append(('shared', source, constraints))
-        return '0.4.0'
+        return '0.4.1'
     monkeypatch.setattr(lifecycle, 'bootstrap_pah_shared', bootstrap)
     def run(args, **kw):
         spec = str(args[-1])
@@ -58,7 +58,7 @@ def test_explicit_profile_does_not_consult_or_install_unselected_source(host, mo
     events = []
     fake_installer(monkeypatch, events)
     outcome = lifecycle.install_python_components(host, Path('/fake/python'), selection=selection)
-    assert events == ['build', ('shared', shared, ('>=0.4,<0.5',)), '.', str(ml) + '[ui]']
+    assert events == ['build', ('shared', shared, ('>=0.4.1,<0.5',)), '.', str(ml) + '[ui]']
     assert outcome['pip_completed'] == ['pah_shared', 'pah', 'ml_lab']
     assert outcome['failures'] == [] and not outcome['installation_verified']
     assert not (host / '.pah').exists()
@@ -175,7 +175,7 @@ def test_setup_doctor_does_not_inspect_unselected_workbench_or_import_other_apps
     venv = host / '.venv/bin/python'
     venv.parent.mkdir(parents=True)
     venv.touch()
-    monkeypatch.setattr(lifecycle, '_installed_version', lambda *_: '0.4.0')
+    monkeypatch.setattr(lifecycle, '_installed_version', lambda *_: '0.4.1')
     monkeypatch.setattr(lifecycle, '_installed_missing_graph_assets', lambda *_: ())
     imports = []
     monkeypatch.setattr(lifecycle, '_import_status', lambda python, names, **kw: imports.append(names) or (True, []))

@@ -64,7 +64,7 @@ def test_registry_and_core_metadata_mark_scientific_modules_optional():
     text = (root / "pyproject.toml").read_text()
     assert '"Flask>=3.0,<4"' in text
     assert '"packaging>=23"' in text
-    assert 'graph = ["pah-shared>=0.4,<0.5"]' in text
+    assert 'graph = ["pah-shared>=0.4.1,<0.5"]' in text
 
 
 def test_default_setup_does_not_provision_assets_or_privileged_tools(tmp_path, monkeypatch):

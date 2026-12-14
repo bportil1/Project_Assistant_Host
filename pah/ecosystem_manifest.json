@@ -29,7 +29,7 @@
       "dependencies": [
         {
           "component": "pah_shared",
-          "constraint": ">=0.4,<0.5",
+          "constraint": ">=0.4.1,<0.5",
           "when_extra": null,
           "evidence": "host pyproject.toml graph extra",
           "basis": "required_infrastructure_policy"
@@ -154,7 +154,7 @@
       "dependencies": [
         {
           "component": "pah_shared",
-          "constraint": ">=0.4,<0.5",
+          "constraint": ">=0.4.1,<0.5",
           "when_extra": "full",
           "evidence": "owner pyproject.toml full extra",
           "basis": "archive_metadata"
@@ -304,7 +304,15 @@
           ]
         ]
       },
-      "dependencies": [],
+      "dependencies": [
+        {
+          "component": "pah_shared",
+          "constraint": ">=0.4.1,<0.5",
+          "when_extra": null,
+          "evidence": "INT-01-03D managed runtime policy; standalone owner dependency remains optional",
+          "basis": "required_infrastructure_policy"
+        }
+      ],
       "owner_contract": "archive_metadata"
     },
     "reference_manager": {
@@ -343,7 +351,15 @@
           ]
         ]
       },
-      "dependencies": [],
+      "dependencies": [
+        {
+          "component": "pah_shared",
+          "constraint": ">=0.4.1,<0.5",
+          "when_extra": null,
+          "evidence": "INT-01-03D managed runtime policy; standalone owner dependency remains optional",
+          "basis": "required_infrastructure_policy"
+        }
+      ],
       "owner_contract": "archive_metadata"
     },
     "research_search": {

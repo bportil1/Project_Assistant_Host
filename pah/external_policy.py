@@ -163,8 +163,8 @@ def policy_snapshot(root: Path) -> dict:
             'enforcement_phase': 'managed_lifecycle_and_runtime_boundary',
             'enforced_operations': ['git_acquisition', 'git_refresh', 'dependency_download',
                                     'browser_asset_download', 'system_tool_download', 'workspace_git'],
-            'partial_operations': {'research_service': 'PAH Research Search launch dispatch is gated; owner requests are unverified.',
-                                   'application_service': 'Managed child policy propagation; owner requests are unverified.'},
+            'partial_operations': {'research_service': 'Reference Manager launch/reuse is guarded in patched source; Literature Review Collector provider requests remain unaudited. Installed owner coverage is not verified.',
+                                   'application_service': 'Patched sources guard pyPIQUE managed requests, Workbench asset acquisition and local resource boundaries in Code Analyzer, ML_Lab and HSQA_DBN. Installed owner coverage and arbitrary executable behavior remain unverified.'},
             'pending_operations': ['research_service', 'application_service'],
             'execution_authorized': False}
 

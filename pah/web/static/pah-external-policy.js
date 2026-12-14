@@ -49,7 +49,7 @@
     if (Array.isArray(data.managed_runtimes)) {
       const items = data.managed_runtimes;
       const changed = items.filter(item => item.restart_required_to_refresh_launch_environment);
-      runtimes.textContent = `Managed children in this PAH process: ${items.length}. ${changed.length} ${changed.length === 1 ? 'requires' : 'require'} a restart to refresh launch settings. Owner enforcement is unverified.`;
+      runtimes.textContent = `Managed children in this PAH process: ${items.length}. ${changed.length} ${changed.length === 1 ? 'requires' : 'require'} a restart to refresh launch settings. Installed owner enforcement is unverified; source audit is not runtime proof.`;
       for (const runtime of items) {
         const item = document.createElement('li');
         item.textContent = `${runtime.module_id} (${runtime.module_instance_id}): ${runtime.launch_external_permitted ? 'External permission at launch' : 'Local-only at launch'}${runtime.isolated_offline ? ' — isolated offline recipe' : ''}${runtime.restart_required_to_refresh_launch_environment ? ' — policy changed; restart required to refresh launch settings' : ''}.`;
