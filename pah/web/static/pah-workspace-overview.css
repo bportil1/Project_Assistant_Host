@@ -79,3 +79,9 @@ main { max-width: 1100px; }
 .workspace-session-heading h2 { font-size:1.1rem; }
 
 #projectFormError[data-result="success"] { color:#267047; }
+
+/* INT-01-02: visible project recovery before the application cards. */
+#workspaceProjectRecovery button { margin:.35rem .4rem .35rem 0; padding:.55rem .8rem; border:1px solid #9eb2c3; border-radius:.35rem; background:white; color:#163049; font:inherit; cursor:pointer; }
+#workspaceProjectRecovery button:focus-visible { outline:2px solid #236a94; outline-offset:2px; }
+#workspaceProjectRecovery button:disabled { opacity:.6; cursor:wait; }
+#projectRecoveryStatus { color:#a52a1c; }

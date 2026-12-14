@@ -466,8 +466,8 @@ def test_browser_ui17b_session_bound_launch_and_activity_scope(browser):
         }''')
         assert page.locator('.workspace-project-launch button').is_disabled()
         page.add_script_tag(content=(STATIC/'pah-workspace-overview.js').read_text())
-        page.wait_for_function("!document.querySelector('.workspace-project-launch button').disabled")
         page.locator('.workspace-project-launch select').select_option('p1')
+        page.wait_for_function("!document.querySelector('.workspace-project-launch button').disabled")
         page.locator('.workspace-project-launch button').click()
         page.locator('.launch-status a').wait_for()
         assert page.evaluate("JSON.parse(window.calls.find(x=>x[0].endsWith('/modules/ml_lab/instances'))[2]).session_id") == 'abc'

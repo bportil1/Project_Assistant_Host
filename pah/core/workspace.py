@@ -585,6 +585,38 @@ class WorkspaceManager:
             self._save()
         return self.require_project(workspace_id, normalized_id)
 
+    def associate_legacy_repository(self, workspace_id: str, *, expected_path: str) -> dict[str, Any]:
+        """Explicitly associate the currently mapped legacy repository, without activation.
+
+        The reviewed path is checked inside the catalog transaction. Existing
+        first-class projects remain unchanged; no data is copied or scanned.
+        """
+        workspace_id = _clean_id(workspace_id, field_name="workspace id")
+        with self._transaction():
+            workspace = self._require_workspace(workspace_id)
+            resource = self._resolved_resource("repository", workspace_id)
+            if not resource or not resource["available"] or resource["path"] != expected_path:
+                raise WorkspaceError("Legacy repository is unavailable or changed; reload the workspace and review its directory.")
+            entries = workspace.setdefault("projects", [])
+            name = str(workspace.get("name") or workspace_id)
+            candidate = {"id": workspace_id, "name": name, "root_id": resource["root_id"],
+                         "relative_path": resource["relative_path"]}
+            snapshot = self._project_snapshot(candidate)
+            if not snapshot["available"] or snapshot["path"] != expected_path:
+                raise WorkspaceError("Legacy repository is not a valid project inside its registered root.")
+            for item in entries:
+                existing = self._project_snapshot(item)
+                if existing["path"] == expected_path:
+                    return existing
+            ids = {item["id"] for item in entries}
+            suffix = 2
+            while candidate["id"] in ids:
+                candidate["id"] = f"{workspace_id}-{suffix}"
+                suffix += 1
+            entries.append(candidate)
+            self._save()
+            return self._project_snapshot(candidate)
+
     def activate(self, workspace_id: str) -> dict[str, Any]:
         workspace_id = _clean_id(workspace_id, field_name="workspace id")
         with self._transaction():

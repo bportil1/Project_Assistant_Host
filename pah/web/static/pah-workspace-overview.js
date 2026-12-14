@@ -6,7 +6,7 @@
   let pendingLaunches = 0;
   const launchButtons = [...document.querySelectorAll('.workspace-project-launch button')];
   function updateLaunchButtons() {
-    for (const button of launchButtons) button.disabled = !interactiveSessionId || sessionClosing || button.dataset.pending === 'true';
+    for (const button of launchButtons) button.disabled = !interactiveSessionId || sessionClosing || button.dataset.pending === 'true' || !button.closest('form').elements.namedItem('project_id').value;
   }
   updateLaunchButtons();
   // Per-tab, per-workspace, per-host presentation preferences only. Storage
@@ -30,10 +30,16 @@
       const previous = select.value;
       select.replaceChildren(new Option('Select a project…', ''));
       for (const project of projects) if (project.available) select.add(new Option(project.name, project.id));
+      select.disabled = !projects.some(project => project.available);
       select.value = previous;
+      if (!select.value) select.selectedIndex = 0;
     }
+    const recovery = document.getElementById('workspaceProjectRecovery');
+    if (recovery) recovery.hidden = projects.some(project => project.available);
+    updateLaunchButtons();
   }
   for (const launch of document.querySelectorAll('.workspace-project-launch')) {
+    launch.elements.namedItem('project_id').addEventListener('change', updateLaunchButtons);
     launch.addEventListener('submit', async event => {
       event.preventDefault();
       const button = launch.querySelector('button');
@@ -80,6 +86,44 @@
       }
     } catch (error) { status.textContent = error.message; }
   }
+  function renderProjects(projects) {
+      const list = document.getElementById('workspaceProjectList');
+      const count = document.getElementById('workspaceProjectCount');
+      if (list) {
+        list.replaceChildren();
+        for (const project of projects) {
+          const row = document.createElement('article'); row.className = 'project';
+          const title = document.createElement('h3'); title.textContent = project.name;
+          const identity = document.createElement('p'); identity.textContent = `${project.id} · ${project.available ? 'Available' : project.status}`;
+          const path = document.createElement('p'); path.className = 'path'; path.textContent = project.path || 'Source path not mapped';
+          row.append(title, identity, path); list.append(row);
+        }
+      }
+      if (count) count.textContent = `${projects.length} associated`;
+      updateProjectLaunchChoices(projects);
+  }
+  const legacyButton = document.getElementById('associateLegacyRepository');
+  const recoveryStatus = document.getElementById('projectRecoveryStatus');
+  document.getElementById('showProjectAssociation')?.addEventListener('click', () => {
+    document.getElementById('workspaceProjectsPanel').open = true;
+    form.closest('details').open = true;
+    form.elements.namedItem('name').focus();
+  });
+  legacyButton?.addEventListener('click', async () => {
+    if (projectBusy || !window.confirm(`Associate the existing directory as a project?\n${legacyButton.dataset.path}\nNo files will be moved.`)) return;
+    projectBusy = true;
+    legacyButton.disabled = true;
+    try {
+      const response = await fetch(`/api/research-workspaces/${encodeURIComponent(home.dataset.workspaceId)}/projects/from-legacy`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_path:legacyButton.dataset.path})
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok || data.workspace?.id !== home.dataset.workspaceId || !Array.isArray(data.workspace.projects)) throw new Error(data.error || 'Association could not be confirmed; reload before retrying.');
+      renderProjects(data.workspace.projects);
+      document.getElementById('workspaceProjectsPanel').open = true;
+    } catch (error) { recoveryStatus.textContent = error.message; }
+    finally { projectBusy = false; legacyButton.disabled = false; }
+  });
   let projectBusy = false;
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -104,20 +148,7 @@
       if (data.workspace?.id !== form.dataset.workspaceId || !Array.isArray(data.workspace.projects)) {
         throw new Error('Project response could not be confirmed. Review the workspace before retrying.');
       }
-      const list = document.getElementById('workspaceProjectList');
-      const count = document.getElementById('workspaceProjectCount');
-      if (list) {
-        list.replaceChildren();
-        for (const project of data.workspace.projects) {
-          const row = document.createElement('article'); row.className = 'project';
-          const title = document.createElement('h3'); title.textContent = project.name;
-          const identity = document.createElement('p'); identity.textContent = `${project.id} · ${project.available ? 'Available' : project.status}`;
-          const path = document.createElement('p'); path.className = 'path'; path.textContent = project.path || 'Source path not mapped';
-          row.append(title, identity, path); list.append(row);
-        }
-      }
-      if (count) count.textContent = `${data.workspace.projects.length} associated`;
-      updateProjectLaunchChoices(data.workspace.projects);
+      renderProjects(data.workspace.projects);
       form.reset();
       status.dataset.result = 'success';
       status.textContent = 'Project associated. Current interactive session unchanged.';

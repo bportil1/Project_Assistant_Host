@@ -26,6 +26,19 @@
         {% if home.unavailable_resources %}<p>Unavailable resources: {{ home.unavailable_resources|join(', ') }}</p>{% endif %}
       </div>
       {% endif %}
+      {% set available_projects = workspace.projects|selectattr('available')|list %}
+      {% set legacy_repo = workspace.resources.get('repository') %}
+      <div id="workspaceProjectRecovery" class="workspace-warning" role="status"{% if available_projects %} hidden{% endif %}>
+        <strong>No available project associated</strong>
+        <p>Application launches require an explicit project directory, not a finalized model. Older directory-based workspaces may have only a legacy resource binding.</p>
+        {% if legacy_repo and legacy_repo.available %}
+        <p>Existing workspace directory: <span class="path">{{ legacy_repo.path }}</span></p>
+        <button type="button" id="associateLegacyRepository" data-path="{{ legacy_repo.path }}">Use existing workspace directory as project</button>
+        <p class="note">Adds a project reference only; existing files, legacy resource bindings and running applications are unchanged.</p>
+        {% endif %}
+        <button type="button" id="showProjectAssociation">Choose another registered directory</button>
+        <p id="projectRecoveryStatus" aria-live="polite"></p>
+      </div>
       <div class="workspace-app-grid">
         {% for module in home.applications %}
         <article class="workspace-app-card" data-module-id="{{ module.module_id }}">
@@ -47,7 +60,7 @@
           {% else %}<p class="note">No registered instances in this workspace and host.</p>{% endif %}
           {% if module.module_id in launch_modules %}
           <form class="workspace-project-launch" data-module-id="{{ module.module_id }}">
-            <label>Launch for project <select name="project_id" required><option value="">Select a project…</option>{% for project in workspace.projects if project.available %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
+            <label>Launch for project <select name="project_id" required{% if not available_projects %} disabled{% endif %}><option value="">Select a project…</option>{% for project in workspace.projects if project.available %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
             <button type="submit" disabled>Launch new instance</button>
             <p role="status" class="launch-status"></p>
           </form>
@@ -62,7 +75,7 @@
         <p class="note">Explicit launches verify installed files, current source-build reports and required shared infrastructure. No fallback to the legacy interpreter.</p>
         {% for module_id in staged_launch_modules %}
         <form class="workspace-project-launch" data-module-id="{{ module_id }}" data-runtime-mode="isolated">
-          <label>{{ module_id }} · Project <select name="project_id" required><option value="">Select a project…</option>{% for project in workspace.projects if project.available %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
+          <label>{{ module_id }} · Project <select name="project_id" required{% if not available_projects %} disabled{% endif %}><option value="">Select a project…</option>{% for project in workspace.projects if project.available %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
           <button type="submit" disabled>Verify and launch staged environment</button>
           <p role="status" class="launch-status"></p>
         </form>

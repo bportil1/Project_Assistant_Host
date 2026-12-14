@@ -1901,6 +1901,20 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/research-workspaces/<workspace_id>/projects/from-legacy")
+    def associate_workspace_legacy_repository(workspace_id: str):
+        payload, error = _workspace_session_request()
+        if error is not None:
+            return error
+        if set(payload) != {"expected_path"} or not isinstance(payload["expected_path"], str) or not payload["expected_path"]:
+            return error_response(WorkspaceError("Expected the explicitly reviewed legacy repository path"), 400)
+        try:
+            project = workspaces.associate_legacy_repository(workspace_id, expected_path=payload["expected_path"])
+        except (WorkspaceError, OSError, ValueError) as exc:
+            return error_response(exc, 409)
+        return jsonify({"ok": True, "project": project,
+                        "workspace": workspaces.workspace_snapshot(workspace_id)})
+
     @app.post("/api/research-workspaces/<workspace_id>/projects")
     def add_workspace_project(workspace_id: str):
         payload = request.get_json(silent=True) or {}
