@@ -269,3 +269,35 @@ time.sleep(30)
     finally:
         launcher.stop_all()
         runtime.stop()
+
+
+def test_hosted_research_binder_is_request_local_and_rechecks(root, monkeypatch):
+    set_policy(root, True)
+    before = os.environ.copy()
+    captured = {}
+    def app(environ, start_response):
+        captured.update(environ)
+        start_response('200 OK', [])
+        return [b'ok']
+    gate = ResearchLaunchGate(app, root)
+    original = {'PATH_INFO': '/api/research-search/launch',
+                'HTTP_PAH_RESEARCH_POLICY_BIND_CHILD': 'forged'}
+    assert b''.join(gate(original, lambda *_: None)) == b'ok'
+    key = 'pah.research_policy.bind_child'
+    assert key not in original
+    binder = captured[key]
+    env = binder()
+    assert env['PAH_EXTERNAL_POLICY_ALLOW'] == '1'
+    assert env['PAH_EXTERNAL_POLICY_FILE'] == str(policy.policy_path(root))
+    assert env['PAH_EXTERNAL_POLICY_REVISION'] == policy.policy_snapshot(root)['revision']
+    assert os.environ.copy() == before
+    monkeypatch.setenv('PAH_LOCAL_ONLY', '1')
+    with pytest.raises(PermissionError):
+        binder()
+    monkeypatch.delenv('PAH_LOCAL_ONLY')
+    set_policy(root, False)
+    with pytest.raises(PermissionError):
+        binder()
+    captured.clear()
+    assert b''.join(gate({'PATH_INFO': '/api/library'}, lambda *_: None)) == b'ok'
+    assert key not in captured

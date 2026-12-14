@@ -2,11 +2,26 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import urllib.request
 from urllib.parse import urlsplit
 
 from .external_policy import ExternalPolicyError, require_external
+from .runtime_policy import bind_runtime_policy
+
+
+def research_child_environment(root: Path) -> dict[str, str]:
+    """Bind a legacy hosted owner child without mutating the host environment."""
+    try:
+        require_external(root, "research_service")
+        env = os.environ.copy()
+        bind_runtime_policy(root, env, isolated=False)
+        if env["PAH_EXTERNAL_POLICY_ALLOW"] != "1":
+            raise PermissionError("Inherited or current restrictions block Research Search.")
+        return env
+    except ExternalPolicyError as exc:
+        raise PermissionError(str(exc)) from exc
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -29,6 +44,9 @@ class ResearchLaunchGate:
                 body = json.dumps({"ok": False, "error": f"Host external communication policy: {exc}"}).encode()
                 start_response("403 Forbidden", [("Content-Type", "application/json"), ("Content-Length", str(len(body)))])
                 return [body]
+            # A private WSGI extension, never a client-provided HTTP header.
+            environ = {**environ, "pah.research_policy.bind_child":
+                       lambda: research_child_environment(self.root)}
         return self.application(environ, start_response)
 
 
