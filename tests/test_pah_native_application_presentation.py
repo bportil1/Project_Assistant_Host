@@ -12,8 +12,10 @@ def test_unified_shell_is_preserved_but_not_loaded_or_reachable_from_navigation(
     assert "filename='uca-layout.mjs'" not in template
     assert "filename='uca-provider-navigation.mjs'" not in template
     assert "mode: 'workspace'" in script
-    assert "if (mode === 'uca' || mode === 'code_analysis_lab') return false;" in script
-    assert "if (codeButton) codeButton.hidden = true;" in script
+    assert "if (mode === 'uca') return false;" in script
+    assert "if (mode === 'code_analysis_lab') return (state.moduleProfile.modules || []).some" in script
+    assert 'data-mode="analysis"' not in template
+    assert "if (codeButton) codeButton.hidden = !workspaceModeSelected('code_analysis_lab');" in script
     assert "setMode('uca')" not in script
     assert "app_focus') === 'code_analyzer'" in script
     assert "await setMode('analysis')" in script

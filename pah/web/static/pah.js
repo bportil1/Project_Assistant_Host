@@ -1375,7 +1375,7 @@
   }
 
   async function setMode(mode) {
-    if (!['workspace', 'analysis', 'documents', 'references', 'ml_lab'].includes(mode)) return;
+    if (!['workspace', 'analysis', 'documents', 'references', 'code_analysis_lab', 'ml_lab'].includes(mode)) return;
     closeServiceMenus();
     if (!workspaceModeSelected(mode)) {
       toast('This application is not selected and installed in the current workspace.', true);
@@ -2350,7 +2350,7 @@
         const open = document.createElement('button');
         open.type = 'button';
         const focusedMi = step.step_id === 'mi_informed_analysis';
-        open.textContent = focusedMi ? 'Open MI Analysis' : step.step_id === 'repository_analysis' ? 'Open Unified Analyses' : 'Open Provider';
+        open.textContent = focusedMi ? 'Open MI Analysis' : step.step_id === 'repository_analysis' ? 'Open Code Analyzer' : 'Open Provider';
         open.addEventListener('click', () => launchCodeAnalysisStep(step.step_id, {detached: focusedMi}).catch(error => toast(error.message, true)));
         const detach = document.createElement('button');
         detach.type = 'button';
@@ -2618,14 +2618,14 @@
 
   function workspaceModeSelected(mode) {
     if (mode === 'workspace') return true;
-    if (mode === 'uca' || mode === 'code_analysis_lab') return false;
+    if (mode === 'uca') return false;
+    if (mode === 'code_analysis_lab') return (state.moduleProfile.modules || []).some(item =>
+      navigationModuleSelected(item.module_id) && (item.collections || []).includes('code_analysis_lab'));
     return Boolean(surfaceModuleIds[mode] && navigationModuleSelected(surfaceModuleIds[mode]));
   }
 
   function renderModuleNavigation() {
     const installedEnabled = navigationModuleSelected;
-    const analyzerMode = document.querySelector('.mode-button[data-mode="analysis"]');
-    if (analyzerMode) analyzerMode.hidden = !installedEnabled('code_analyzer');
     const documentsLauncher = document.querySelector('[data-tool-launcher="documents"]');
     const referencesLauncher = document.querySelector('[data-tool-launcher="references"]');
     if (documentsLauncher) documentsLauncher.hidden = !installedEnabled('tech_documents');
@@ -2638,7 +2638,7 @@
 
     const codeButton = $('openCodeAnalysisLab');
     const mlButton = $('openMlLab');
-    if (codeButton) codeButton.hidden = true;
+    if (codeButton) codeButton.hidden = !workspaceModeSelected('code_analysis_lab');
     if (mlButton) mlButton.hidden = !installedEnabled('ml_lab');
     const labsLauncher = document.querySelector('.labs-launcher');
     if (labsLauncher) labsLauncher.hidden = Boolean(codeButton?.hidden && mlButton?.hidden);

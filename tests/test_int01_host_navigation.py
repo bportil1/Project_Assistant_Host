@@ -98,8 +98,8 @@ def test_browser_only_tools_until_matching_selected_installed_modules(page):
     page.evaluate("project('b',['reference_manager','code_analyzer'])")
     assert visible_entries() == ['Tools ▾']
     page.evaluate("profile('b',[module('reference_manager'),module('code_analyzer',true,true,['code_analysis_lab']),module('research_search'),module('ml_lab')])")
-    assert visible_entries() == ['Tools ▾','Code Analyzer','References']
-    assert page.locator('#openCodeAnalysisLab').get_attribute('hidden') is not None
+    assert visible_entries() == ['Tools ▾','Labs ▾','References']
+    assert page.locator('#openCodeAnalysisLab').get_attribute('hidden') is None
     assert page.locator('#openMlLab').get_attribute('hidden') is not None
     assert page.locator('#referencesResearchSearch').get_attribute('hidden') is not None
     page.evaluate("project('b',['reference_manager','research_search']);profile('b',[module('reference_manager'),module('research_search')])")
