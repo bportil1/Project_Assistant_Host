@@ -878,8 +878,8 @@ def create_app(
             launch = endpoint in {"orchestration_launch_new_instance", "orchestration_module_launch",
                                   "workspace_launch_project_instance", "launcher_open_workspace", "research_search_launch"} or (
                     request.path.startswith("/api/orchestration/") and request.path.endswith("/launch"))
-            source_change = endpoint in {"component_acquisition_execute", "component_source_configuration_save",
-                                         "component_acquisition_configuration_save", "component_versions_source",
+            source_change = endpoint in {"component_acquisition_execute",
+                                         "component_acquisition_configuration_save",
                                          "component_versions_fetch", "component_versions_update", "component_versions_test"}
             if (installation_jobs.busy() and (launch or source_change)) or (launch and installation_jobs.restart_pending()):
                 return error_response(RuntimeError("Installation in progress or restart required; wait for completion and restart PAH."), 409)
@@ -1006,22 +1006,13 @@ def create_app(
         return jsonify({"ok": True, **component_versions.source_configuration()})
 
     @app.post("/api/components/source-configuration")
-    def component_source_configuration_save():
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or set(payload) != {"key", "path"} or not isinstance(payload["key"], str) or (payload["path"] is not None and not isinstance(payload["path"], str)):
-            raise ComponentVersionError("Provide a component key and an explicit path or null to clear the saved mapping.")
-        return jsonify({"ok": True, **component_versions.configure_source_only(payload["key"], payload["path"])})
+    @app.post("/api/components/source")
+    def retired_component_source_pointer():
+        return jsonify({"ok": False, "error": "Source pointers are retired. Use managed module acquisition and installation."}), 410
 
     @app.get("/api/components/status")
     def component_versions_status():
         return jsonify({"ok": True, **component_versions.snapshot()})
-
-    @app.post("/api/components/source")
-    def component_versions_source():
-        payload = request.get_json(silent=True) or {}
-        return jsonify({"ok": True, **component_versions.set_source_location(
-            str(payload.get("key") or ""), payload.get("path"),
-        )})
 
     @app.post("/api/components/fetch")
     def component_versions_fetch():

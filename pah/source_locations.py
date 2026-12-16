@@ -7,9 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
-import tempfile
 
 from .components import ECOSYSTEM, GitComponent, PythonComponent
 from .source_classification import SourceObservation, inspect_source, managed_source_path
@@ -32,37 +30,6 @@ def config_file(root: Path) -> Path:
     return root.resolve() / ".pah" / "source_locations.json"
 
 
-def _settings(root: Path) -> dict[str, str]:
-    path = config_file(root)
-    if not path.exists() and not path.is_symlink():
-        return {}
-    if not path.is_file():
-        raise SourceLocationError(f"Source-location config is not a readable file: {path}")
-    def unique_pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"Duplicate configuration key: {key}")
-            result[key] = value
-        return result
-
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs)
-    except (OSError, ValueError) as exc:
-        raise SourceLocationError(f"Invalid PAH source-location config at {path}: {exc}") from exc
-    if not isinstance(raw, dict) or raw.get("version") != 1 or not isinstance(raw.get("sources"), dict):
-        raise SourceLocationError(f"Invalid source-location config format: {path}")
-    items = raw["sources"]
-    if any(key not in KNOWN_KEYS or not isinstance(value, str) or not value.strip() for key, value in items.items()):
-        raise SourceLocationError(f"Invalid source-location mapping in {path}")
-    return items
-
-
-def _env_override(key: str) -> str | None:
-    # Legacy configuration API: external source pointers no longer select runtime sources.
-    return None
-
-
 def _source_candidate(root: Path, key: str, fallback: str | Path | None = None) -> tuple[Path, str]:
     if key not in KNOWN_KEYS:
         return (root / fallback if fallback is not None else root).expanduser(), "host_or_fallback"
@@ -70,11 +37,7 @@ def _source_candidate(root: Path, key: str, fallback: str | Path | None = None) 
 
 
 def source_path(root: Path, key: str, fallback: str | Path | None = None) -> Path:
-    """Legacy location projection ONLY; not a validation or execution gate.
-
-    Existing consumers migrate in 03B/03C/05. New consumers must use
-    resolve_source and require_source rather than checking Path.exists().
-    """
+    """Managed path projection; use require_source for execution gates."""
     candidate, _ = _source_candidate(root.resolve(), key, fallback)
     if key in KNOWN_KEYS:
         observation = resolve_source(root, key)
@@ -202,23 +165,6 @@ def configure_source(root: Path, key: str, path: str | None) -> Path | None:
     return validate_source_path(root, key, path)
 
 
-def _write_settings(root: Path, settings: dict[str, str]) -> None:
-    """Publish the existing version-one registry without rewriting source trees."""
-    output = config_file(root)
-    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output.parent, prefix=".source-locations-", delete=False) as stream:
-            temporary = Path(stream.name)
-            os.chmod(temporary, 0o600)
-            json.dump({"version": 1, "sources": settings}, stream, indent=2, sort_keys=True)
-            stream.write("\n")
-        os.replace(temporary, output)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
 def source_configuration(root: Path) -> dict:
     """Read-only configuration view; source validity is not runtime readiness."""
     records = []
@@ -233,81 +179,17 @@ def source_configuration(root: Path) -> dict:
             "execution_authorized": False}
 
 
-def _portable_base(base: Path) -> Path:
-    base = base.expanduser()
-    if not base.is_absolute() or not base.is_dir():
-        raise SourceLocationError("Provide an existing absolute portable base directory.")
-    return base.resolve()
-
-
-def _portable_relative(key: str, raw: str) -> str:
-    if (key not in KNOWN_KEYS or not isinstance(raw, str) or not raw
-            or any(part in {"", ".", ".."} for part in raw.split("/"))
-            or "\\" in raw or ":" in raw or any(ord(char) < 32 for char in raw)):
-        raise SourceLocationError(f"Invalid portable relative mapping for {key!r}.")
-    return raw
+# Compatibility entry points for callers of the retired pointer registry. They
+# fail before reading a document or old settings file; never rewrite migration data.
+_POINTER_RETIRED = "Source pointers are retired; use managed modules/ acquisition and installation."
 
 
 def export_portable_sources(root: Path, base: Path) -> dict:
-    """Export saved mappings only; never capture environment or inferred paths."""
-    base = _portable_base(base)
-    mappings = {}
-    for key, raw in sorted(_settings(root).items()):
-        path = validate_source_path(root, key, raw)
-        if path == base or not path.is_relative_to(base):
-            raise SourceLocationError(f"{key}: saved source must be a strict descendant of the portable base.")
-        mappings[key] = _portable_relative(key, path.relative_to(base).as_posix())
-    return {"schema": "pah-portable-sources@1", "sources": mappings}
-
-
-def _read_portable(path: Path) -> dict:
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise SourceLocationError(f"Duplicate portable key: {key}")
-            result[key] = value
-        return result
-    try:
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
-    except (OSError, ValueError) as exc:
-        raise SourceLocationError(f"Invalid portable source document: {exc}") from exc
+    raise SourceLocationError(_POINTER_RETIRED)
 
 
 def import_portable_sources(root: Path, document: dict, base: Path, *, apply: bool = False) -> dict:
-    """Preview or merge validated relative mappings into the existing registry.
-
-    No source directories are created or moved. Unlisted mappings are preserved.
-    """
-    base = _portable_base(base)
-    if (not isinstance(document, dict) or set(document) != {"schema", "sources"}
-            or document["schema"] != "pah-portable-sources@1"
-            or not isinstance(document["sources"], dict)):
-        raise SourceLocationError("Invalid portable source schema.")
-    settings = dict(_settings(root))
-    changes = []
-    for key, raw in sorted(document["sources"].items()):
-        _portable_relative(key, raw)
-        if _env_override(key):
-            raise SourceLocationError(f"Environment override for {key} is active; remove it before importing.")
-        candidate = base / raw
-        try:
-            resolved = candidate.resolve()
-        except (OSError, RuntimeError, ValueError) as exc:
-            raise SourceLocationError(f"{key}: portable mapping cannot be resolved: {exc}") from exc
-        if resolved == base or not resolved.is_relative_to(base):
-            raise SourceLocationError(f"{key}: portable mapping escapes the selected base.")
-        if candidate != managed_source_path(root, key):
-            raise SourceLocationError("Portable source pointers are retired; use managed modules/ acquisition.")
-        selected = validate_source_path(root, key, str(candidate))
-        if selected != resolved or not selected.is_relative_to(base):
-            raise SourceLocationError(f"{key}: source changed during portable mapping validation.")
-        changes.append({"component_id": key, "previous_path": settings.get(key), "selected_path": str(selected)})
-        settings[key] = str(selected)
-    if apply and changes:
-        _write_settings(root, settings)
-    return {"schema": "pah-portable-source-import@1", "base": str(base),
-            "applied": bool(apply), "changes": changes, "installation_verified": False}
+    raise SourceLocationError(_POINTER_RETIRED)
 
 
 def resolved_python_component(root: Path, component: PythonComponent) -> PythonComponent:
@@ -330,7 +212,7 @@ def resolved_git_component(root: Path, component: GitComponent) -> GitComponent:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Offline CLI for configuring source locations before the PAH UI is usable."""
+    """Offline CLI for observing and acquiring managed sources."""
     import argparse
     import sys
     parser = argparse.ArgumentParser(description="PAH standalone source locations and explicit acquisition")
@@ -338,13 +220,13 @@ def main(argv: list[str] | None = None) -> int:
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="Show resolved source directories")
     actions.add_parser("snapshot", help="Observe all declared component sources (JSON)")
-    actions.add_parser("configuration", help="Show saved and effective source locations (JSON)")
-    export_parser = actions.add_parser("export-portable", help="Export saved mappings relative to an explicit base")
+    actions.add_parser("configuration", help="Show managed source observations (JSON)")
+    export_parser = actions.add_parser("export-portable", help="Retired pointer operation (rejected)")
     export_parser.add_argument("--base", type=Path, required=True)
-    import_parser = actions.add_parser("import-portable", help="Preview or merge portable mappings")
+    import_parser = actions.add_parser("import-portable", help="Retired pointer operation (rejected)")
     import_parser.add_argument("document", type=Path)
     import_parser.add_argument("--base", type=Path, required=True)
-    import_parser.add_argument("--apply", action="store_true", help="Save all validated mappings; default is preview")
+    import_parser.add_argument("--apply", action="store_true", help="Retired pointer operation")
     required_parser = actions.add_parser("require", help="Print a validated standalone source path, or fail")
     required_parser.add_argument("key", choices=sorted(set(ECOSYSTEM.components) | set(ECOSYSTEM.aliases)))
     required_parser.add_argument("--git-only", action="store_true", help="Require an independent Git checkout")
@@ -352,14 +234,14 @@ def main(argv: list[str] | None = None) -> int:
     inspect_parser.add_argument("key", choices=sorted(set(ECOSYSTEM.components) | set(ECOSYSTEM.aliases)))
     inspect_parser.add_argument("--path", type=Path, help="Inspect an explicit candidate instead of resolving it")
     inspect_parser.add_argument("--bundle-root", type=Path, help="Proposed bundle context; never grants install eligibility")
-    set_parser = actions.add_parser("set", help="Confirm the canonical managed source")
+    set_parser = actions.add_parser("set", help="Retired pointer operation (rejected)")
     set_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     set_parser.add_argument("path")
     archive_parser = actions.add_parser("acquire-zip", help="Validate and extract a local ZIP into a new standalone directory")
     archive_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     archive_parser.add_argument("archive", type=Path)
     archive_parser.add_argument("--destination", type=Path, help="Defaults to canonical managed module directory")
-    archive_parser.add_argument("--register", action="store_true", help="Also save the validated new source location")
+    archive_parser.add_argument("--register", action="store_true", help="Compatibility flag: confirm acquired managed source")
     for action in ("plan-clone", "acquire-git"):
         git_parser = actions.add_parser(action, help="Plan or explicitly acquire one Git source")
         git_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
@@ -369,16 +251,14 @@ def main(argv: list[str] | None = None) -> int:
         if action == "acquire-git":
             git_parser.add_argument("--allow-network", action="store_true", help="Deprecated; host external policy controls permission")
             git_parser.add_argument("--register", action="store_true")
-    reset_parser = actions.add_parser("reset", help="Legacy no-op; managed paths are fixed")
+    reset_parser = actions.add_parser("reset", help="Retired pointer operation (rejected)")
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     args = parser.parse_args(argv)
     try:
         if args.action == "configuration":
             print(json.dumps(source_configuration(args.root), indent=2, sort_keys=True))
-        elif args.action == "export-portable":
-            print(json.dumps(export_portable_sources(args.root, args.base), indent=2, sort_keys=True))
-        elif args.action == "import-portable":
-            print(json.dumps(import_portable_sources(args.root, _read_portable(args.document), args.base, apply=args.apply), indent=2, sort_keys=True))
+        elif args.action in {"export-portable", "import-portable", "set", "reset"}:
+            raise SourceLocationError(_POINTER_RETIRED)
         elif args.action == "snapshot":
             print(json.dumps(source_snapshot(args.root), indent=2, sort_keys=True))
         elif args.action == "require":
@@ -399,12 +279,6 @@ def main(argv: list[str] | None = None) -> int:
             from .source_acquisition import acquire_zip
             result = acquire_zip(args.root, args.key, args.archive, args.destination or managed_source_path(args.root, args.key), register=args.register)
             print(json.dumps(result, indent=2, sort_keys=True))
-        elif args.action == "set":
-            selected = configure_source(args.root, args.key, args.path)
-            print(f"{args.key}: {selected} (canonical managed source confirmed; source unchanged)")
-        elif args.action == "reset":
-            configure_source(args.root, args.key, None)
-            print(f"{args.key}: managed path unchanged; legacy mappings are ignored")
         else:
             for key in sorted(KNOWN_KEYS):
                 observation = inspect_resolved_source(args.root, key)

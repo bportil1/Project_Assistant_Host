@@ -3228,7 +3228,7 @@
         return;
       }
       acquireState.review = {request, plan};
-      const lines = [`Method: ${plan.method}`, `Previous source: ${plan.previous_source?.candidate || 'none'}`, `Destination / registered path: ${plan.destination}`];
+      const lines = [`Method: ${plan.method}`, `Previous source: ${plan.previous_source?.candidate || 'none'}`, `Managed destination: ${plan.destination}`];
       if (plan.clone) lines.push(`Remote: ${plan.clone.remote}`, `Branch/tag: ${plan.clone.requested_branch_or_tag || 'remote HEAD'}`);
       if (plan.archive) lines.push(`Archive: ${plan.archive}`, `SHA-256: ${plan.archive_sha256}`);
       lines.push(`Network: ${plan.network_required ? 'subject to host policy' : 'none'}`, 'Creates or reuses managed source. No package installation or launch.');
@@ -3244,12 +3244,12 @@
     const {request, plan} = acquireState.review;
     const allow_network = Boolean(plan.network_required);
     clearAcquisitionReview(); setAcquisitionBusy(true);
-    $('pahAcquireStatus').textContent = 'Acquiring or registering source… Do not repeat this operation.';
+    $('pahAcquireStatus').textContent = 'Acquiring managed source… Do not repeat this operation.';
     try {
       const result = await acquisitionPost('/api/components/acquisition-execute', {request, plan_token:plan.plan_token, allow_network});
       if (result.schema !== 'pah-acquisition-result@1' || result.component_id !== request.key || result.method !== request.method || result.destination !== plan.destination || result.registered !== true) throw new Error('Unconfirmed acquisition outcome.');
-      $('pahAcquireStatus').textContent = `Source registered: ${result.destination}. Package installation remains separate.`;
-      $('pahAcquireCurrent').textContent = `Registered source: ${result.destination}`;
+      $('pahAcquireStatus').textContent = `Managed source available: ${result.destination}. Package installation remains separate.`;
+      $('pahAcquireCurrent').textContent = `Managed source: ${result.destination}`;
     } catch (error) {
       $('pahAcquireStatus').textContent = `Acquisition failed or outcome uncertain — ${error.message}. Inspect current sources before retrying; a published source may have been retained.`;
     } finally {
@@ -3531,7 +3531,6 @@
   }
 
   let environmentSourceRequest = 0;
-  let environmentSourceBusy = false;
 
   function renderEnvironmentSources(data) {
     const list = $('pahEnvironmentSourcesList');
@@ -3556,41 +3555,12 @@
       line(`Candidate (${item.origin}): ${item.candidate || 'None'}`);
       if (item.resolved_path && item.resolved_path !== item.candidate) line(`Resolved: ${item.resolved_path}`);
       line(item.diagnostic || '');
-      if (item.editable) {
-        const actions = document.createElement('div');
-        actions.className = 'pah-environment-actions';
-        const locate = document.createElement('button');
-        locate.type = 'button'; locate.textContent = 'Locate source';
-        locate.setAttribute('aria-label', `Locate source for ${label.textContent}`);
-        locate.onclick = () => {
-          const path = window.prompt(`Absolute standalone source directory for ${label.textContent}:`, item.saved_path || item.resolved_path || '');
-          if (path === null || !path.trim()) return;
-          saveEnvironmentSource(item.component_id, path.trim());
-        };
-        actions.append(locate);
-        if (item.saved_path) {
-          const reset = document.createElement('button');
-          reset.type = 'button'; reset.textContent = 'Clear saved path';
-          reset.setAttribute('aria-label', `Clear saved path for ${label.textContent}`);
-          reset.onclick = () => {
-            if (window.confirm(`Clear the saved path for ${label.textContent} and resume normal discovery? No files will be moved.`)) saveEnvironmentSource(item.component_id, null);
-          };
-          actions.append(reset);
-        }
-        row.append(actions);
-      }
       list.append(row);
     }
   }
 
-  function setEnvironmentSourceBusy(busy) {
-    environmentSourceBusy = busy;
-    $('pahEnvironmentSourcesRefresh').disabled = busy;
-    for (const button of $('pahEnvironmentSourcesList').querySelectorAll('button')) button.disabled = busy;
-  }
-
   async function refreshEnvironmentSources() {
-    if (!$('pahEnvironmentSourcesList') || environmentSourceBusy) return;
+    if (!$('pahEnvironmentSourcesList')) return;
     const request = ++environmentSourceRequest;
     $('pahEnvironmentSourcesList').replaceChildren();
     $('pahEnvironmentSourcesStatus').textContent = 'Checking canonical source configuration…';
@@ -3601,22 +3571,6 @@
     } catch (error) {
       if (request !== environmentSourceRequest) return;
       $('pahEnvironmentSourcesStatus').textContent = `Source configuration unavailable — ${error.message}`;
-    }
-  }
-
-  async function saveEnvironmentSource(key, path) {
-    if (environmentSourceBusy) return;
-    ++environmentSourceRequest;
-    setEnvironmentSourceBusy(true);
-    try {
-      const data = await api('/api/components/source-configuration', {method: 'POST', body: JSON.stringify({key, path})});
-      renderEnvironmentSources(data);
-      $('pahEnvironmentSourcesStatus').textContent += ' · Saved; installation and running instances unchanged.';
-    } catch (error) {
-      $('pahEnvironmentSourcesList').replaceChildren();
-      $('pahEnvironmentSourcesStatus').textContent = `Save outcome not confirmed — ${error.message}. Refresh before retrying.`;
-    } finally {
-      setEnvironmentSourceBusy(false);
     }
   }
 
@@ -4274,7 +4228,6 @@
       const item = snapshot?.components?.find(row => row.key === input.dataset.componentKey);
       input.disabled = locked || stale || !item?.source_available;
     }
-    for (const button of document.querySelectorAll('#componentVersionsRows .component-source-locate')) button.disabled = locked;
     for (const button of document.querySelectorAll('#componentVersionsDialog [data-env-return]')) button.disabled = busy;
   }
 
@@ -4296,7 +4249,7 @@
     if (Number(item.behind || 0) > 0) details.push(`${item.behind} behind cached upstream`);
     if (Number(item.ahead || 0) > 0) details.push(`${item.ahead} ahead of cached upstream`);
     if (item.source_available && !item.git_available) details.push('Git update unavailable for source-only repositories; installation and compatibility checks are separate');
-    if (!item.source_available) details.push('set its standalone source directory to enable inspection');
+    if (!item.source_available) details.push('Acquire its managed repository through Installation setup');
     if (item.detached) details.push('detached');
     else if (item.branch) details.push(item.branch);
     if (item.upstream_ref) details.push(`Tracking: ${item.upstream_ref}`);
@@ -4390,27 +4343,6 @@
       rows.appendChild(row);
     }
     updateComponentVersionControls();
-  }
-
-  async function configureComponentSource(key, currentPath = '') {
-    if (state.componentVersions.busy || state.componentVersions.review) return;
-    const raw = window.prompt(`Absolute source path for ${key} (empty to reset to sibling default):`, currentPath || '');
-    if (raw === null) return;
-    setComponentVersionsBusy(true);
-    try {
-      const data = await api('/api/components/source', {
-        method: 'POST', body: JSON.stringify({key, path: raw.trim() || null}),
-      });
-      renderComponentVersions(data);
-      componentVersionResult(`Source location saved for ${key}. Rerun ./scripts/setup.sh to install or reconcile local packages. No repositories were updated.`, 'success');
-    } catch (error) {
-      state.componentVersions.stale = true;
-      componentVersionResult(`${error.message} Refresh Local to check the saved source.`, 'error');
-      toast(error.message, true);
-      throw error;
-    } finally {
-      setComponentVersionsBusy(false);
-    }
   }
 
   async function refreshComponentVersions({preserveSelection = true} = {}) {

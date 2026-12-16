@@ -181,7 +181,7 @@
     let message;
     try {
       const result=await post(action.kind==='source'?'/api/components/acquisition-execute':'/api/components/installation-start',{request:action.request,plan_token:action.plan.plan_token,allow_network});
-      if (action.kind==='source' && (result.schema!=='pah-acquisition-result@1'||result.component_id!==action.request.key||result.destination!==action.plan.destination||result.registered!==true)) throw new Error('Source registration not confirmed.');
+      if (action.kind==='source' && (result.schema!=='pah-acquisition-result@1'||result.component_id!==action.request.key||result.destination!==action.plan.destination||result.registered!==true)) throw new Error('Managed source acquisition not confirmed.');
       if (action.kind==='install' && (result.schema!=='pah-installation-job@1'||result.job?.key!==action.plan.key)) throw new Error('Installation submission not confirmed.');
       message=action.kind==='source'?'Managed source ready. Local state rechecked.':'Installation submitted. Observe job status below.';
     } catch(e) {message=`Action failed or uncertain — ${e.message}. Local state rechecked; inspect before retrying.`;}

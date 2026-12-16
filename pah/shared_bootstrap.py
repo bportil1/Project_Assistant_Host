@@ -368,6 +368,5 @@ def bootstrap_pah_shared(
         "PAH_Shared has no compatible local source satisfying PAH/pyPIQUE requirements. "
         f"Constraints: {', '.join(constraints)}. Available: {available}; "
         f"installed: {installed or 'none'}. "
-        "Update or acquire the managed modules/PAH_Shared checkout, then reinstall. "
-        "The vendored 0.3 snapshot cannot satisfy the 0.4 graph-view contract."
+        "Update or acquire the managed modules/PAH_Shared checkout, then reinstall."
     )

@@ -36,7 +36,7 @@ def _request(payload):
     if payload['method'] != 'git' and (payload['remote'] is not None or payload['branch'] is not None or payload['path'] is None):
         raise SourceLocationError('Local acquisition requires an explicit path and no remote or branch.')
     if payload['method'] == 'locate' and payload['destination'] is not None:
-        raise SourceLocationError('Registration does not create a destination.')
+        raise SourceLocationError('Local checkout import always uses the managed destination.')
     return payload
 
 
@@ -55,10 +55,9 @@ def _stream_digest(stream):
 def review_acquisition(root: Path, payload: object) -> dict:
     request = _request(payload)
     key, method = request['key'], request['method']
-    saved = None
     current = resolve_source(root, key)
     plan = {'schema': SCHEMA, 'component_id': key, 'method': method,
-            'previous_source': current.to_dict(), 'previous_saved_path': saved,
+            'previous_source': current.to_dict(),
             'network_required': False, 'execution_authorized': False,
             'installation_verified': False}
     if method == 'git':
@@ -80,7 +79,7 @@ def review_acquisition(root: Path, payload: object) -> dict:
             plan.update(destination=clone['destination'], located=observation.to_dict(), clone=clone, seed=details)
     else:
         if current.source_kind != 'missing' or current.standalone_eligible:
-            raise SourceLocationError('Selected source is present or invalid; reuse it or repair its mapping before importing.')
+            raise SourceLocationError('Selected source is present or invalid; reuse it or resolve the managed directory conflict before importing.')
         observation = inspect_source(root, key, Path(request['path']))
         if observation.source_kind != 'archive':
             raise SourceLocationError('Select an existing absolute local ZIP file.')
@@ -111,8 +110,7 @@ def execute_acquisition(root: Path, payload: object) -> dict:
             or not isinstance(payload['plan_token'], str) or type(payload['allow_network']) is not bool):
         raise SourceLocationError('Provide a reviewed request, plan token and boolean compatibility field allow_network. Host policy controls external communication.')
     request = _request(payload['request'])
-    # Serialize managed browser acquisitions across the host. Existing CLI and external
-    # source registry writers are not coordinated by this operation lock.
+    # Serialize managed browser acquisitions across the host. CLI acquisition uses its own publication checks.
     with interprocess_lock(root.resolve() / '.pah' / 'acquisition-execution.lock'):
         plan = review_acquisition(root, request)
         if plan['plan_token'] != payload['plan_token']:

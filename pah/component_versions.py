@@ -16,7 +16,7 @@ from typing import Iterable, Sequence
 
 from .components import ECOSYSTEM, GIT_COMPONENTS, PYTHON_COMPONENTS, GitComponent, PythonComponent
 from .source_locations import (
-    source_path, configure_source, resolved_git_component, resolved_python_component,
+    resolved_git_component, resolved_python_component,
     SourceLocationError, require_source, source_configuration,
 )
 from .lifecycle import (
@@ -417,16 +417,8 @@ class ComponentVersionManager:
         self._compatibility: dict = {"status": "unknown", "checked_at": None, "results": []}
 
     def configure_source_only(self, key: str, path: str | None) -> dict:
-        """Configure an explicit standalone source path without touching its contents."""
-        with self._lock:
-            if key == "pah" or (key not in self._by_key and key != "pah_shared"):
-                raise ComponentVersionError(f"Unknown managed component {key!r}.")
-            try:
-                configure_source(self.root, key, path)
-            except (SourceLocationError, OSError) as exc:
-                raise ComponentVersionError(str(exc)) from exc
-            self._compatibility = {"status": "unknown", "checked_at": None, "results": []}
-            return source_configuration(self.root)
+        """Reject the retired source-pointer mutation API."""
+        raise ComponentVersionError("Source pointers are retired; use managed modules/ acquisition and installation.")
 
     def source_configuration(self) -> dict:
         with self._lock:

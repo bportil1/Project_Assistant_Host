@@ -10,11 +10,9 @@ from pah.components import BROWSER_ASSETS
 def _setup(tmp_path, monkeypatch):
     root = tmp_path / "host"
     root.mkdir()
-    workbench = tmp_path / "workbench"
-    workbench.mkdir()
+    workbench = root / "modules/Research_Document_Workbench"
+    workbench.mkdir(parents=True)
     (workbench / "pyproject.toml").write_text('[project]\nname="research-document-workbench"\nversion="0.6.14"\n')
-    monkeypatch.setenv("PAH_SOURCE_TECH_DOCUMENTS", str(workbench))
-    monkeypatch.setattr("pah.source_locations._editable_install_path", lambda *_: None)
     asset = next(a for a in BROWSER_ASSETS if a.key == "workbench_preview")
     script = workbench / "scripts/vendor_preview.py"
     script.parent.mkdir()

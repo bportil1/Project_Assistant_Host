@@ -23,7 +23,7 @@ from .shared_bootstrap import (
     bootstrap_pah_shared, declared_constraints, satisfies_all, installed_source_error,
 )
 
-from .source_locations import (source_path, resolved_python_component, resolved_git_component,
+from .source_locations import (resolved_python_component, resolved_git_component,
                                resolve_source, require_source, SourceLocationError)
 from .source_classification import SourceObservation
 from .installation_profiles import ProfileError, plan_installation
@@ -112,7 +112,7 @@ def _component_present(root: Path, component: PythonComponent) -> bool:
 def _asset_path(root: Path, asset: BrowserAsset, relative: str, *, selection: SetupSelection | None = None) -> Path:
     """Resolve a browser asset against its actual standalone source location."""
     if asset.key.startswith("workbench_"):
-        prefix = "../Research_Document_Workbench/"
+        prefix = ECOSYSTEM.component("tech_documents").legacy_path + "/"
         if relative.startswith(prefix):
             owner = (_recheck_source(root, selection, "tech_documents") if selection is not None
                      else require_source(root, "tech_documents"))
@@ -128,31 +128,6 @@ def _asset_path(root: Path, asset: BrowserAsset, relative: str, *, selection: Se
 
 def _asset_present(root: Path, asset: BrowserAsset, *, selection: SetupSelection | None = None) -> bool:
     return all(_asset_path(root, asset, marker, selection=selection).is_file() for marker in asset.markers)
-
-
-def _submodule_state(root: Path) -> dict[str, str]:
-    if not (root / ".git").exists() or not (root / ".gitmodules").is_file() or shutil.which("git") is None:
-        return {}
-    result = _run(["git", "submodule", "status", "--recursive"], cwd=root, check=False, capture=True)
-    if result.returncode != 0:
-        return {}
-    states: dict[str, str] = {}
-    for raw in result.stdout.splitlines():
-        if not raw.strip():
-            continue
-        prefix = raw[0]
-        body = raw[1:].strip() if prefix in "-+ U" else raw.strip()
-        parts = body.split()
-        if len(parts) < 2:
-            continue
-        path = parts[1]
-        states[path] = {
-            "-": "uninitialized",
-            "+": "different_commit",
-            "U": "conflict",
-            " ": "recorded_commit",
-        }.get(prefix, "recorded_commit")
-    return states
 
 
 def ensure_submodules(root: Path) -> None:
@@ -257,7 +232,7 @@ def _editable_install_command(python: Path, spec: str) -> list[str | Path]:
     intentionally reuse its prepared venv, whether online or offline.
 
     This does NOT skip Python package dependencies, relax version constraints,
-    or install sources from PAH's embedded modules directory.
+    or use tracked legacy Git submodules as installation sources.
     """
     return [python, "-m", "pip", "install", "--no-build-isolation", "-e", spec]
 
@@ -1331,7 +1306,7 @@ def setup(
         except (ValueError, OSError, RuntimeError) as exc:
             raise LifecycleError(f"Managed update incomplete; installation not started: {exc}") from exc
         selection = preflight_standalone_sources(root, profile=profile, components=components)
-    print(f"Installation selection: {profile or 'available standalone sources (legacy)'}")
+    print(f"Installation selection: {profile or 'available managed sources'}")
     python = ensure_venv(root)
     outcome = install_python_components(root, python, selection=selection)
     if not skip_assets or force_assets:
@@ -1421,7 +1396,7 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
 
     setup_parser = sub.add_parser("setup", help="Install managed modules/, assets, and readiness")
-    setup_parser.add_argument("--profile", help="Installation profile; omit for legacy available-source setup")
+    setup_parser.add_argument("--profile", help="Installation profile; omit to reconcile available managed sources")
     setup_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
     setup_parser.add_argument("--import-local-repos", help="Explicit one-time clone of clean local repositories from this directory into modules/; never saves external pointers")
     setup_parser.add_argument("--update-modules", action="store_true", help="Fast-forward existing selected managed clones to their verified cached upstream, then install")

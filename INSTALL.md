@@ -101,7 +101,7 @@ This clones the committed source of each selected repository into `modules/`, re
 ./scripts/setup.sh --profile custom --component code_analyzer --component ml_lab --import-local-repos ..
 ```
 
-For a fresh installation, use the setup interface to clone an explicit remote or configure the selected repositories' remotes once and run `./scripts/setup.sh --profile PROFILE`. The host-wide external communication policy governs network acquisition. Existing `PAH_SOURCE_*` and `PAH_SHARED_SOURCE` location overrides and saved path mappings no longer select installations.
+For a fresh installation, use the setup interface to clone an explicit remote or configure the selected repositories' remotes once and run `./scripts/setup.sh --profile PROFILE`. The host-wide external communication policy governs network acquisition. Existing `PAH_SOURCE_*` and `PAH_SHARED_SOURCE` location overrides and saved path mappings no longer select installations. The old `.pah/source_locations.json` is retained untouched (even if malformed). Pointer set/reset and portable pointer import/export commands are retired; use explicit local Git/ZIP acquisition instead.
 
 ## 2. Install PAH Core alone
 
@@ -370,7 +370,7 @@ For the actual user workflow after installation, see the [PAH User Manual](USER_
 
 ### Updating repositories from the PAH panel
 
-Open **Tools → Environment → Sources, versions & compatibility → Component Versions & Sources**. The manager includes PAH Core, PAH_Shared and the six primary applications. **Locate source** imports a clean independent Git checkout into the canonical managed directory when needed. The host source is fixed to this PAH checkout; there is no persistent external source pointer.
+Open **Tools → Environment → Sources, versions & compatibility → Component Versions & Sources**. The manager includes PAH Core, PAH_Shared and the six primary applications. For acquisition or local checkout import, use **Installation setup / profiles** or the application’s **Manage source** action. The component versions panel is for repository inspection and reviewed updates, not path editing. The host source is fixed to this PAH checkout; there is no persistent external source pointer.
 
 1. **Refresh Local** inspects cached refs without network access. Check each selected repository's blockers.
 2. Select specific repositories. **Refresh Selected Upstreams** is optional; local remotes are permitted subject to transport restrictions; configured external remotes require the host-wide external communication policy. Hard offline restrictions override the saved setting.
