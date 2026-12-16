@@ -95,6 +95,7 @@ def setup_snapshot(root, *, registered=(), job=None, restart_required=False):
                      'installation_status': shared['status'] if key == 'pah_shared' else
                      app['installation_status'] if app else 'running_host',
                      'registered': app['registered'] if app else None,
+                     'source_version': shared.get('source_version') if key == 'pah_shared' else None,
                      'installation_diagnostic': app['installation_diagnostic'] if app else shared.get('detail') if key == 'pah_shared' else None})
     missing = [row['key'] for row in rows if not row['source']['standalone_eligible']]
     unregistered = [row['key'] for row in rows if row['role'] == 'application' and

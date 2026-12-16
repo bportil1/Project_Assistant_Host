@@ -121,7 +121,10 @@ def test_failed_install_retains_log_and_does_not_claim_readiness(host,monkeypatc
 def test_installer_invokes_only_selected_setup_and_pip_check(host,monkeypatch,tmp_path):
     plan=actions.review_installation(host,request()); calls=[]
     monkeypatch.setenv('PIP_TARGET','/bad'); monkeypatch.setenv('PIP_INDEX_URL','https://invalid.example/'); monkeypatch.setenv('PYTHONPATH','/bad')
+    original_run = actions.subprocess.run
     def run(cmd,**kw):
+        if str(cmd[0]) != plan['interpreter']:
+            return original_run(cmd, **kw)
         calls.append((cmd,kw)); return SimpleNamespace(returncode=0)
     monkeypatch.setattr(actions.subprocess,'run',run)
     checked=[]

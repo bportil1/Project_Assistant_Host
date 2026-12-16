@@ -1,4 +1,4 @@
-"""Reviewed selected legacy-host installation jobs. No source acquisition here.
+"""Reviewed selected managed installation jobs, using the CLI lifecycle owners.
 
 The running host must be restarted after a successful install. Progress is
 process state and a local diagnostic log, not a fabricated percentage.
@@ -29,14 +29,18 @@ class InstallationActionError(ValueError):
 def review_installation(root: Path, payload: object) -> dict:
     if not isinstance(payload, dict) or payload.get('mode') not in ('offline', 'online'):
         raise InstallationActionError('Select an installation scope and offline or online dependency mode.')
-    if set(payload) == {'key', 'mode'} and isinstance(payload['key'], str):
+    source_action = payload.get('source_action', 'reconcile')
+    if source_action not in ('reconcile', 'acquire', 'update_cached', 'update_refresh'):
+        raise InstallationActionError('Unknown managed source action.')
+    fields = set(payload) - {'source_action'}
+    if fields == {'key', 'mode'} and isinstance(payload['key'], str):
         key = payload['key']
         owner = ECOSYSTEM.components.get(key)
         if not owner or owner.owner_contract != 'archive_metadata' or owner.role not in ('application', 'infrastructure') or not owner.package:
             raise InstallationActionError('Component does not have a managed installation contract.')
         profile = 'core' if key == 'pah_shared' else 'custom'
         components = [] if profile == 'core' else [key]
-    elif set(payload) == {'profile', 'components', 'mode'}:
+    elif fields == {'profile', 'components', 'mode'}:
         try:
             selected = selection_plan({k: payload[k] for k in ('profile', 'components')})
         except ProfileError as exc:
@@ -56,22 +60,41 @@ def review_installation(root: Path, payload: object) -> dict:
     if settings.get('include-system-site-packages') != 'false':
         raise InstallationActionError('Managed installation requires a venv without system site-packages.')
     try:
-        selection = preflight_standalone_sources(root, profile=profile, components=components)
+        selection = preflight_standalone_sources(root, profile=profile, components=components,
+                                                 allow_missing=source_action != 'reconcile')
+        from .setup_bootstrap import review_selected_acquisitions, review_selected_updates
+        acquisitions = (review_selected_acquisitions(root, selection.order)
+                        if source_action != 'reconcile' else [])
+        pending = {req['key']: acq for req, acq in acquisitions}
         sources = []
         for component_id in selection.order:
+            owner = ECOSYSTEM.component(component_id)
+            if component_id in pending:
+                sources.append({'key': component_id, 'path': pending[component_id]['destination'],
+                                'distribution': owner.package.distribution, 'extra': owner.package.default_extra,
+                                'metadata_sha256': None, 'action': 'acquire'})
+                continue
             path = selection.paths[component_id]
             project, _ = project_metadata(path)
             sources.append({'key': component_id, 'path': str(path), 'distribution': project['name'],
-                            'extra': ECOSYSTEM.component(component_id).package.default_extra,
-                            'metadata_sha256': sha256(path / 'pyproject.toml')})
-    except (LifecycleError, ValueError, OSError, KeyError) as exc:
+                            'extra': owner.package.default_extra, 'metadata_sha256': sha256(path / 'pyproject.toml'),
+                            'source_version': project.get('version')})
+        updates = (review_selected_updates(root, [k for k in selection.order if k not in pending],
+                                           refresh=source_action == 'update_refresh')
+                   if source_action in ('update_cached', 'update_refresh') else [])
+    except (LifecycleError, ValueError, OSError, KeyError, RuntimeError) as exc:
         raise InstallationActionError(f'Installation preflight failed: {exc}') from exc
     from .external_policy import external_decision
     decision = external_decision(root, 'dependency_download') if payload['mode'] == 'online' else None
+    decisions = [d for d in [decision, *(acq['network_policy'] for _, acq in acquisitions),
+                             *(update['network_policy'] for update in updates)] if d is not None]
+    blockers = [reason for d in decisions if not d['permitted'] for reason in d['blockers']]
     plan = {'schema': 'pah-installation-review@1', 'key': key, 'mode': payload['mode'],
             'profile': profile, 'components': components, 'sources': sources,
+            'source_action': source_action, 'acquisitions': [{'request': req, 'plan': acq} for req, acq in acquisitions],
+            'updates': updates, 'network_required': bool(decisions),
             'interpreter': str(python), 'venv_config_sha256': sha256(config), 'interpreter_resolved': str(python.resolve()),
-            'network_blocked': bool(decision and not decision['permitted']), 'network_policy': decision,
+            'network_blocked': bool(blockers), 'network_policy': {'blockers': blockers, 'decisions': decisions} if decisions else None,
             'restart_required': True, 'execution_authorized': False}
     plan['plan_token'] = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
     return plan
@@ -98,6 +121,19 @@ def _install(root, plan, log):
         require_external(root, 'dependency_download')
     env = _environment(plan)
     with log.open('ab') as stream:
+        # Execute the reviewed managed-source actions using the same owners as
+        # CLI setup. Do not rediscover external checkouts or reread unreviewed remotes.
+        from .setup_bootstrap import execute_selected_acquisitions, execute_selected_updates
+        reviewed = [(a['request'], a['plan']) for a in plan['acquisitions']]
+        for result in execute_selected_acquisitions(root, reviewed):
+            stream.write(f"Acquired {result['component_id']}: {result['destination']}\n".encode()); stream.flush()
+        for result in execute_selected_updates(root, plan['updates'], refresh=plan['source_action'] == 'update_refresh'):
+            stream.write(f"Updated {result['key']}: {result['new']}\n".encode()); stream.flush()
+        # Newly acquired and advanced sources must satisfy the same static
+        # validation as already present sources before any pip invocation.
+        selection = preflight_standalone_sources(root, profile=plan['profile'], components=plan['components'])
+        for key in selection.order:
+            project_metadata(selection.paths[key])
         result = subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
                                 stdout=stream, stderr=subprocess.STDOUT, check=False)
         if result.returncode:

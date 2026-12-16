@@ -134,9 +134,9 @@ def import_local_repositories(root: Path, base: Path, keys, *, strict: bool) -> 
 
 
 
-def acquire_selected_sources(root: Path, keys, *, shared_remote=None,
-                             shared_zip=None, shared_source=None) -> None:
-    """Acquire only missing selected managed sources using reviewed acquisition.
+def review_selected_acquisitions(root: Path, keys, *, shared_remote=None,
+                             shared_zip=None, shared_source=None):
+    """Review only missing selected managed sources without mutation.
 
     Validate all acquisition requests before publishing any clone. A later Git
     failure can still leave earlier successful clones; no package installation
@@ -164,37 +164,73 @@ def acquire_selected_sources(root: Path, keys, *, shared_remote=None,
                 request.update(remote=shared_remote)
         try:
             plan = review_acquisition(root, request)
-            if plan['network_blocked']:
-                raise SourceLocationError('Host external communication policy: ' +
-                                          ' '.join(plan['network_policy']['blockers']))
             reviewed.append((request, plan))
         except (ValueError, OSError, RuntimeError) as exc:
             errors.append(f'{key}: {exc}')
     if errors:
         raise SourceLocationError('Selected managed source acquisition blocked:\n  - ' + '\n  - '.join(errors))
+    return reviewed
+
+
+def execute_selected_acquisitions(root, reviewed):
+    # Check the whole set before writing any managed source.
+    for request, plan in reviewed:
+        if plan['network_blocked']:
+            raise SourceLocationError('Host external communication policy: ' +
+                                      ' '.join(plan['network_policy']['blockers']))
+        if review_acquisition(root, request) != plan:
+            raise SourceLocationError(f"{request['key']}: source review changed; review again.")
     for request, plan in reviewed:
         result = execute_acquisition(root, {'request': request, 'plan_token': plan['plan_token'],
                                             'allow_network': plan['network_required']})
-        print(f"{request['key']}: acquired {result['destination']}")
+        yield result
+
+
+def acquire_selected_sources(root: Path, keys, *, shared_remote=None,
+                             shared_zip=None, shared_source=None) -> None:
+    reviewed = review_selected_acquisitions(root, keys, shared_remote=shared_remote,
+                                            shared_zip=shared_zip, shared_source=shared_source)
+    for result in execute_selected_acquisitions(root, reviewed):
+        print(f"{result['component_id']}: acquired {result['destination']}")
+
+
+def review_selected_updates(root: Path, keys, *, refresh: bool = False):
+    """Read-only complete update plan for both CLI and reviewed GUI jobs."""
+    from .repository_updates import plan_update, review_refresh
+    return [review_refresh(root, key) if refresh else
+            {'update': plan_update(root, key), 'network_policy': None}
+            for key in keys if key != 'pah']
+
+
+def execute_selected_updates(root: Path, reviewed, *, refresh: bool = False):
+    """Verify the entire set before any branch advance; refresh only on request."""
+    from .repository_updates import plan_update, refresh_upstream, apply_update
+    keys = [item['update']['key'] for item in reviewed]
+    if review_selected_updates(root, keys, refresh=refresh) != reviewed:
+        raise SourceLocationError('Repository update review changed; review again.')
+    for item in reviewed:
+        decision = item['network_policy']
+        if decision is not None and not decision['permitted']:
+            raise SourceLocationError('Host external communication policy: ' + ' '.join(decision['blockers']))
+    if refresh:
+        for item in reviewed:
+            update = item['update']
+            refresh_upstream(root, update['key'], plan_token=update['plan_token'])
+        reviewed = review_selected_updates(root, keys)
+    for item in reviewed:
+        update = item['update']
+        if plan_update(root, update['key']) != update:
+            raise SourceLocationError('Repository update review changed; review again.')
+    for item in reviewed:
+        update = item['update']
+        yield apply_update(root, update['key'], plan_token=update['plan_token'])
 
 
 def update_selected_sources(root: Path, keys, *, refresh: bool = False) -> None:
-    """Fast-forward existing selected managed clones, then let setup reinstall.
-
-    Plan the complete set before any branch advance. Refresh is an explicit
-    opt-in; repository_updates enforces the universal external policy and safe
-    Git transport. No reset, stash, checkout switching or host update here.
-    """
-    from .repository_updates import plan_update, refresh_upstream, apply_update
-    keys = tuple(key for key in keys if key != 'pah')
-    plans = [plan_update(root, key) for key in keys]
-    if refresh:
-        for key in keys:
-            refresh_upstream(root, key)
-        plans = [plan_update(root, key) for key in keys]
-    for plan in plans:
-        result = apply_update(root, plan['key'], plan_token=plan['plan_token'])
-        print(f"{plan['key']}: {'fast-forwarded' if result['changed'] else 'already current'} "
+    """Fast-forward managed sources, then let setup reconcile packages."""
+    reviewed = review_selected_updates(root, keys, refresh=refresh)
+    for result in execute_selected_updates(root, reviewed, refresh=refresh):
+        print(f"{result['key']}: {'fast-forwarded' if result['changed'] else 'already current'} "
               f"({result['new'][:10]}); installation reconciliation follows")
 
 

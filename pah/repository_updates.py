@@ -118,6 +118,28 @@ def plan_update(root: Path, key: str) -> dict:
             "execution_authorized": False, "package_installation": False}
 
 
+def review_refresh(root: Path, key: str) -> dict:
+    """Read-only transport/policy observation bound to a local update plan."""
+    from .external_policy import external_decision
+    plan = plan_update(root, key)
+    state = _inspect(root, key)
+    repo = Path(state['resolved_path'])
+    if _token(state, repo) != plan['plan_token']:
+        raise RepositoryUpdateError('Repository changed during refresh review.')
+    urls = _config(repo, f"remote.{state['remote']}.url")
+    if len(urls) != 1:
+        raise RepositoryUpdateError('Exactly one explicit configured remote URL is required.')
+    try:
+        transport, _ = _transport(urls[0])
+    except CloneError as exc:
+        raise RepositoryUpdateError('Configured remote is unsupported or contains credentials.') from exc
+    restriction = os.environ.get('GIT_ALLOW_PROTOCOL')
+    if transport == 'file' and restriction is not None and transport not in restriction.split(':'):
+        raise RepositoryUpdateError('Configured local transport prohibited by GIT_ALLOW_PROTOCOL.')
+    decision = external_decision(root, 'git_refresh', transport=transport) if transport != 'file' else None
+    return {'update': plan, 'transport': transport, 'network_policy': decision}
+
+
 @contextmanager
 def _operation_lock(repo: Path):
     common = Path(_value(repo, "rev-parse", "--git-common-dir"))
@@ -164,11 +186,13 @@ _FETCH_FLAGS = ("--no-tags", "--no-prune", "--no-prune-tags", "--no-recurse-subm
                 "--no-auto-maintenance", "--no-write-commit-graph", "--no-write-fetch-head", "--refmap=")
 
 
-def refresh_upstream(root: Path, key: str, *, allow_network: bool = False) -> dict:
+def refresh_upstream(root: Path, key: str, *, allow_network: bool = False, plan_token: str | None = None) -> dict:
     state = _inspect(root, key)
     repo = Path(state["resolved_path"])
     _safe_configuration(repo)
     token = _token(state, repo)
+    if plan_token is not None and plan_token != token:
+        raise RepositoryUpdateError("Reviewed refresh no longer matches; review again.")
     urls = _config(repo, f"remote.{state['remote']}.url")
     if len(urls) != 1:
         raise RepositoryUpdateError("Exactly one explicit configured remote URL is required.")

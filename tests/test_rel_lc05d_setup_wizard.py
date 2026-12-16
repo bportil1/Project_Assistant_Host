@@ -32,7 +32,7 @@ def root(tmp_path, monkeypatch):
 
 
 def write_source(path,key):
-    path.mkdir(exist_ok=True)
+    path.mkdir(parents=True, exist_ok=True)
     (path/'pyproject.toml').write_text('[build-system]\nrequires=["setuptools>=68"]\nbuild-backend="setuptools.build_meta"\n[project]\nname="'+ECOSYSTEM.component(key).package.distribution+'"\nversion="0.4.0"\n')
 
 
@@ -58,7 +58,7 @@ def test_persist_selection_and_resume_actual_local_acquisition(root):
     assert resumed['missing_sources']==['pah_shared','code_analyzer']
     assert json.loads((root/'.pah/setup_selection.json').read_text())=={'schema':wizard.SCHEMA,'selection':choice}
     for key in ('pah_shared','code_analyzer'):
-        write_source(root.parent/ECOSYSTEM.component(key).repository_name,key)
+        write_source(root/"modules"/ECOSYSTEM.component(key).repository_name,key)
     assert wizard.setup_snapshot(root)['step']=='review_installation'
 
 
@@ -82,17 +82,21 @@ def test_existing_metadata_is_not_runtime_acceptance(root,monkeypatch):
     monkeypatch.setattr(wizard,'application_catalog',lambda root,**kw: application_catalog(root, distributions=[Distribution()], **kw))
     wizard.save_selection(root,{'profile':'custom','components':['ml_lab']})
     data=wizard.setup_snapshot(root,registered=['ml_lab'])
-    assert data['host_state']=='applications_present' and data['step']=='observed_available'
-    assert data['selected_metadata_and_registration_observed'] and not data['installation_verified']
-    assert data['missing_sources'] # installed wheels can be usable without source
-    assert wizard.setup_snapshot(root)['step']=='acquire_sources'
+    assert data['host_state']=='applications_present' and data['step']=='acquire_sources'
+    assert not data['selected_metadata_and_registration_observed'] and not data['installation_verified']
+    assert data['missing_sources'] # managed sources are required even if wheels exist
+    for key in ('pah_shared','ml_lab'):
+        write_source(root/'modules'/ECOSYSTEM.component(key).repository_name,key)
+    observed=wizard.setup_snapshot(root,registered=['ml_lab'])
+    assert observed['step']=='observed_available' and not observed['installation_verified']
+    assert wizard.setup_snapshot(root)['step']=='review_installation'
     assert wizard.setup_snapshot(root,registered=['ml_lab'],restart_required=True)['step']=='restart_required'
     assert wizard.setup_snapshot(root,job={'state':'running'})['step']=='installing'
 
 
 def test_profile_installation_reuses_single_worker(root,monkeypatch):
     for key in ('pah_shared','code_analyzer','ml_lab'):
-        write_source(root.parent/ECOSYSTEM.component(key).repository_name,key)
+        write_source(root/"modules"/ECOSYSTEM.component(key).repository_name,key)
     req={'profile':'code_data_lab','components':[],'mode':'offline'}
     plan=install.review_installation(root,req)
     assert plan['profile']=='code_data_lab' and plan['key']=='profile:code_data_lab' and plan['components']==[]
@@ -114,9 +118,9 @@ def test_profile_review_blocks_missing_and_changed_sources(root):
     req={'profile':'code_data_lab','components':[],'mode':'offline'}
     with pytest.raises(install.InstallationActionError,match='pah_shared'): install.review_installation(root,req)
     for key in ('pah_shared','code_analyzer','ml_lab'):
-        write_source(root.parent/ECOSYSTEM.component(key).repository_name,key)
+        write_source(root/"modules"/ECOSYSTEM.component(key).repository_name,key)
     plan=install.review_installation(root,req)
-    with (root.parent/'ML_Lab/pyproject.toml').open('a') as stream: stream.write('\n# changed\n')
+    with (root/'modules/ML_Lab/pyproject.toml').open('a') as stream: stream.write('\n# changed\n')
     with pytest.raises(install.InstallationActionError,match='stale'):
         install.InstallationJobs().start(root,{'request':req,'plan_token':plan['plan_token'],'allow_network':False})
 
@@ -154,8 +158,9 @@ def test_native_browser_profile_review_resume(root,monkeypatch):
         elif path=='/api/components/installation-status': data={'schema':'pah-installation-job@1','job':state['job']}
         else: raise AssertionError(path)
         return data
-    shared=root.parent/'shared-source'; write_source(shared,'pah_shared')
-    ml=root.parent/'ml-source'; write_source(ml,'ml_lab')
+    from test_pah_reset_01 import seed
+    shared=seed(root.parent, 'pah_shared', name='shared-source')
+    ml=seed(root.parent, 'ml_lab', name='ml-source')
     with playwright.sync_playwright() as p:
         browser=p.chromium.launch(executable_path=chromium,headless=True,args=['--no-sandbox'])
         try:

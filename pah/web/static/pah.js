@@ -3280,7 +3280,7 @@
   function syncInstallControls() {
     const busy = installState.busy || installState.restartRequired || !installState.key;
     syncManagerActions();
-    for (const id of ['pahInstallMode','pahInstallReview','pahInstallNetwork']) $(id).disabled = busy;
+    for (const id of ['pahInstallMode','pahInstallSourceAction','pahInstallReview','pahInstallNetwork']) $(id).disabled = busy;
     $('pahInstallStart').disabled = busy || !installState.review || installState.review.plan.network_blocked;
   }
   async function checkInstallationStatus() {
@@ -3319,19 +3319,20 @@
     installState.key = key;
     $('pahInstallPanel').hidden = false;
     $('pahInstallTitle').textContent = `Install / reconcile — ${label}`;
-    $('pahInstallMode').value = 'offline'; clearInstallReview();
+    $('pahInstallMode').value = 'offline'; $('pahInstallSourceAction').value = 'reconcile'; clearInstallReview();
     installState.busy = true; syncInstallControls(); checkInstallationStatus();
   }
   async function reviewInstallationAction() {
     if (managerMutationBlocked() || !installState.key) return;
-    const request = {key:installState.key, mode:$('pahInstallMode').value};
+    const source_action = $('pahInstallSourceAction').value;
+    const request = {key:installState.key, mode:$('pahInstallMode').value, ...(source_action==='reconcile'?{}:{source_action})};
     clearInstallReview(); installState.busy = true; installState.submitting = true; syncInstallControls();
     try {
       const plan = await acquisitionPost('/api/components/installation-review', request);
-      if (plan.schema !== 'pah-installation-review@1' || plan.key !== request.key || plan.mode !== request.mode || typeof plan.plan_token !== 'string' || !Array.isArray(plan.sources)) throw new Error('Invalid installation review');
+      if (plan.schema !== 'pah-installation-review@1' || plan.key !== request.key || plan.mode !== request.mode || typeof plan.plan_token !== 'string' || !Array.isArray(plan.sources) || (plan.source_action || 'reconcile') !== source_action) throw new Error('Invalid installation review');
       if (!$('pahEnvironmentDialog').open || $('pahEnvApplicationsPanel').hidden || $('pahInstallPanel').hidden || installState.key !== request.key) return;
       installState.review = {request, plan};
-      $('pahInstallPlan').textContent = [`Interpreter: ${plan.interpreter}`, `Dependency mode: ${plan.mode}`, ...plan.sources.map(s => `${s.key}: ${s.path}${s.extra ? ` [${s.extra}]` : ''}`), 'Existing host environment will be modified. No repository acquisition or update. Restart required.'].join('\n');
+      $('pahInstallPlan').textContent = [`Interpreter: ${plan.interpreter}`, `Python dependency mode: ${plan.mode}`, `Source operation: ${plan.source_action || 'reconcile'}`, ...plan.sources.map(s => `${s.key}: ${s.path}${s.source_version ? ` · v${s.source_version}` : ''}${s.extra ? ` [${s.extra}]` : ''}${s.action==='acquire'?' (acquire)':''}`), ...(plan.acquisitions || []).map(a=>`Acquire ${a.request.key}: ${a.plan.clone.remote} → ${a.plan.destination}`), ...(plan.updates || []).map(u=>`Update ${u.update.key}: ${u.update.old.slice(0,10)} → ${u.update.target.slice(0,10)}${plan.source_action==='update_refresh'?' (cached target; will refresh before applying)':''}`), 'Existing host environment will be modified. Restart required.'].join('\n');
       $('pahInstallPlan').hidden = false;
       $('pahInstallNetworkLabel').hidden = true;
       $('pahInstallStart').hidden = false;
@@ -3342,7 +3343,7 @@
   async function startInstallationAction() {
     if (managerMutationBlocked() || !installState.review || $('pahInstallStart').disabled) return;
     const {request, plan} = installState.review;
-    const allow_network = request.mode === 'online';
+    const allow_network = plan.network_required ?? (request.mode === 'online');
     clearInstallReview(); installState.busy = true; installState.submitting = true; syncInstallControls();
     $('pahInstallStatus').textContent = 'Submitting reviewed installation…';
     try {
@@ -3359,10 +3360,14 @@
     $('pahInstallStart').onclick = startInstallationAction;
     $('pahInstallCheck').onclick = () => { if (!installState.review && !installState.submitting) checkInstallationStatus(); };
     $('pahInstallMode').onchange = clearInstallReview;
+    $('pahInstallSourceAction').onchange = clearInstallReview;
     $('pahInstallNetwork').onchange = syncInstallControls;
     $('pahInstallClose').onclick = closeManagerInstallation;
     $('pahEnvironmentDialog').addEventListener('close', clearInstallReview);
-    $('pahEnvironmentSharedInstall').onclick = () => openInstallationPanel('pah_shared','PAH_Shared');
+    $('pahEnvironmentSharedInstall').onclick = () => {
+      openInstallationPanel('pah_shared','PAH_Shared');
+      if ($('pahEnvironmentSharedInstall').dataset.sourceAvailable === 'false') $('pahInstallSourceAction').value = 'acquire';
+    };
     $('pahManagerSharedOpen').onclick = () => selectEnvironmentPanel('infrastructure', {focus:true});
     $('pahManagerJobOpen').onclick = () => {
       if (acquireState.busy || installState.submitting || managerWorkspaceBusy) return;
@@ -3435,13 +3440,11 @@
       if (item.installation_status !== 'unresolved' && item.module_id !== 'research_search') {
         action(observation.standalone_eligible ? 'Manage source' : 'Acquire / locate source',
           `Manage source for ${label.textContent}`, () => openAcquisitionPanel(item.module_id, label.textContent));
-        if (observation.standalone_eligible && sharedSource?.standalone_eligible) {
-          action(item.installation_status === 'missing' ? 'Install' : 'Install / reconcile',
-            `Install ${label.textContent}`, () => openInstallationPanel(item.module_id, label.textContent));
-        } else if (observation.standalone_eligible) {
-          action('Resolve required infrastructure', `Resolve infrastructure for ${label.textContent}`,
-            () => selectEnvironmentPanel('infrastructure', {focus:true}), false);
-        }
+        action(item.installation_status === 'missing' ? 'Install' : 'Install / reconcile',
+          `Install ${label.textContent}`, () => {
+            openInstallationPanel(item.module_id, label.textContent);
+            if (!observation.standalone_eligible || !sharedSource?.standalone_eligible) $('pahInstallSourceAction').value = 'acquire';
+          });
         if (observation.standalone_eligible && observation.source_kind === 'git') {
           action('Repository updates', `Repository updates for ${label.textContent}`, async () => {
             closeManagerAcquisition(); closeManagerInstallation();
@@ -3506,6 +3509,7 @@
       const data = await api('/api/infrastructure/shared');
       if (request !== environmentSharedRequest) return;
       const shared = data.shared || {};
+      $('pahEnvironmentSharedInstall').dataset.sourceAvailable = String(!!shared.source_available);
       const labels = {
         ready: 'Ready', missing: 'Not installed', incompatible: 'Incompatible version',
         source_missing: 'Managed source missing', source_mismatch: 'Installation needs reconciliation', missing_assets: 'Installed assets or capabilities missing', interpreter_unavailable: 'PAH Python unavailable',
