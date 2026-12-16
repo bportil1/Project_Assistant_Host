@@ -384,7 +384,6 @@ def create_app(
         if installation_jobs.busy() or installation_jobs.restart_pending():
             return
         surface_modules = {
-            "analysis": "code_analyzer",
             "documents": "tech_documents",
             "references": "reference_manager",
         }
@@ -410,6 +409,17 @@ def create_app(
                 # of an already running module from a different workspace.
                 # Never kill or deregister a sibling solely on profile change.
                 continue
+
+    def open_native_analyzer(root) -> None:
+        # Explicit launch only. Never silently redirect a running Analyzer to
+        # another repository or stop independently managed instances.
+        if root is None or workspaces.root != root:
+            raise RuntimeRegistryError("Select the intended repository before opening Code Analyzer")
+        if installation_jobs.busy() or installation_jobs.restart_pending():
+            raise RuntimeRegistryError("Complete installation and restart PAH before opening Code Analyzer")
+        info = full_tools.start("analysis")
+        if not info.get("available") or not full_tools.analysis_bound_to(root):
+            raise RuntimeRegistryError(info.get("error") or "Hosted Code Analyzer is bound to another repository. Save its work and restart PAH, or open a separate instance.")
 
     def full_tools_status_with_profile() -> dict:
         status = full_tools.status()
@@ -1144,6 +1154,8 @@ def create_app(
                         workspaces.workspace_snapshot(context.workspace_id),
                         detached=bool(payload.get("detached", False)),
                     )
+                    if launch.presentation == "host_surface":
+                        open_native_analyzer(context.resource("repository", context.project_root))
                 else:
                     launch = runtime_registry.launch(
                         module_id, context,
@@ -1399,6 +1411,8 @@ def create_app(
                         workspaces.workspace_snapshot(context.workspace_id),
                         detached=bool(payload.get("detached", False)),
                     )
+                    if launch.presentation == "host_surface":
+                        open_native_analyzer(context.resource("repository", context.project_root))
                 else:
                     launch = runtime_registry.launch(
                         module_id,
@@ -1750,15 +1764,19 @@ def create_app(
                 if module_registry.get("code_analyzer") is None or runtime_registry.get("code_analyzer") is None:
                     raise WorkspaceError("Code Analyzer is not installed or registered")
                 context = project_launch_context(snapshot, project_id, "code_analyzer", runtime={})
+                if (full_tools.status()["tools"]["analysis"].get("available") and
+                        not full_tools.analysis_bound_to(context.project_root)):
+                    raise WorkspaceError("Hosted Code Analyzer is bound to another repository. Save its work and restart PAH, or open a separate instance.")
                 # No process launch: bind the existing host surface to the
                 # explicit project, leaving independent instances untouched.
                 workspaces.select_host_project(workspace_id, project_id, expected_root=context.project_root)
                 lab_artifacts.clear()
                 bind_workspace_services()
-        except (SessionLedgerError, WorkspaceError, OSError, ValueError) as exc:
+                open_native_analyzer(context.project_root)
+        except (SessionLedgerError, WorkspaceError, RuntimeRegistryError, OSError, ValueError) as exc:
             return error_response(exc, 409)
         return jsonify({"ok": True, "workspace_id": workspace_id, "project_id": project_id,
-                        "host_instance_id": instance_runtime.instance_id, "url": "/host?uca_focus=analyzer"})
+                        "host_instance_id": instance_runtime.instance_id, "url": "/host?app_focus=code_analyzer"})
 
     @app.post("/api/research-workspaces/<workspace_id>/projects/<project_id>/modules/<module_id>/instances")
     def workspace_launch_project_instance(workspace_id: str, project_id: str, module_id: str):

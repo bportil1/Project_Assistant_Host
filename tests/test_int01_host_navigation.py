@@ -43,7 +43,7 @@ def test_single_read_only_status_and_tools():
     assert '<input' not in header and '<select' not in header
     for control in ('toolsAllWorkspaces','toolsWorkspaceProjects','toolsExternalPolicy','toolsWorkspaceEditor'):
         assert f'id="{control}"' in header
-    assert 'data-mode="uca" hidden' in header
+    assert 'data-mode="analysis" hidden' in header
     assert 'class="mode-launcher labs-launcher" hidden' in header
     for name in ('documents','references'):
         assert f'data-tool-launcher="{name}" hidden' in header
@@ -76,7 +76,7 @@ def test_browser_only_tools_until_matching_selected_installed_modules(page):
     assert visible_entries() == ['Tools ▾']
     page.add_script_tag(content='''
       const $=id=>document.getElementById(id);
-      const state={researchWorkspace:{catalog:null},moduleProfile:{workspace_id:null,modules:[]},mode:'uca',layout:{lastMode:'uca'}};
+      const state={researchWorkspace:{catalog:null},moduleProfile:{workspace_id:null,modules:[]},mode:'workspace',layout:{lastMode:'workspace'}};
       const activeResearchWorkspace=()=>state.researchWorkspace.catalog?.workspaces.find(w=>w.id===state.researchWorkspace.catalog.active_workspace_id)||null;
       const workspaceModule=id=>state.moduleProfile.modules.find(m=>m.module_id===id)||null;
       const surfaceModuleIds={analysis:'code_analyzer',documents:'tech_documents',references:'reference_manager',ml_lab:'ml_lab',research_search:'research_search'};
@@ -92,14 +92,14 @@ def test_browser_only_tools_until_matching_selected_installed_modules(page):
     page.evaluate("project('blank',[]);profile('blank',[module('tech_documents'),module('ml_lab')])")
     assert visible_entries() == ['Tools ▾']
     page.evaluate("project('a',['tech_documents','ml_lab','pypique']);profile('a',[module('tech_documents'),module('ml_lab'),module('pypique'),module('reference_manager')])")
-    assert visible_entries() == ['Tools ▾','Unified Analysis','Labs ▾','Documents']
+    assert visible_entries() == ['Tools ▾','Labs ▾','Documents']
     assert page.locator('#openCodeAnalysisLab').get_attribute('hidden') is not None
     assert page.locator('#openMlLab').get_attribute('hidden') is None
     page.evaluate("project('b',['reference_manager','code_analyzer'])")
     assert visible_entries() == ['Tools ▾']
     page.evaluate("profile('b',[module('reference_manager'),module('code_analyzer',true,true,['code_analysis_lab']),module('research_search'),module('ml_lab')])")
-    assert visible_entries() == ['Tools ▾','Unified Analysis','Labs ▾','References']
-    assert page.locator('#openCodeAnalysisLab').get_attribute('hidden') is None
+    assert visible_entries() == ['Tools ▾','Code Analyzer','References']
+    assert page.locator('#openCodeAnalysisLab').get_attribute('hidden') is not None
     assert page.locator('#openMlLab').get_attribute('hidden') is not None
     assert page.locator('#referencesResearchSearch').get_attribute('hidden') is not None
     page.evaluate("project('b',['reference_manager','research_search']);profile('b',[module('reference_manager'),module('research_search')])")
@@ -109,9 +109,9 @@ def test_browser_only_tools_until_matching_selected_installed_modules(page):
     assert page.evaluate('modes.at(-1)') == 'references'
     page.evaluate("project('b',[])")
     assert visible_entries() == ['Tools ▾']
-    assert page.evaluate('modes.at(-1)') == 'uca'
+    assert page.evaluate('modes.at(-1)') == 'workspace'
     page.evaluate("restore('documents')")
-    assert page.evaluate('modes.at(-1)') == 'uca'
+    assert page.evaluate('modes.at(-1)') == 'workspace'
     page.evaluate("project('c',['tech_documents','ml_lab']);profile('c',[module('tech_documents',true,false),module('ml_lab',false,true)])")
     assert visible_entries() == ['Tools ▾']
     page.evaluate("profile('c',[])")

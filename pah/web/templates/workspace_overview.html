@@ -66,7 +66,7 @@
             {% if module.module_id == "code_analyzer" %}
             <button type="submit" disabled>Open in current PAH</button>
             {% if module.module_id in launch_modules %}<button type="submit" data-detached="true" disabled>Open separate instance</button>{% endif %}
-            <p class="note">Normal access opens Unified Analysis with the selected project in this host. Saved workspace mappings and independent instances are unchanged.</p>
+            <p class="note">Normal access opens the native Code Analyzer interface for the selected project in this host. Saved workspace mappings and independent instances are unchanged.</p>
             {% else %}<button type="submit" disabled>Launch new instance</button>{% endif %}
             <p role="status" class="launch-status"></p>
           </form>

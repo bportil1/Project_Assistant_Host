@@ -80,7 +80,7 @@ def test_embedded_and_legacy_repository_binding(tmp_path):
     context, workspace = scope(tmp_path)
     registry = Registry()
     embedded = launch_code_analyzer_step(registry, context, workspace, detached=False)
-    assert embedded.launched and embedded.surface == 'uca' and not registry.calls
+    assert embedded.launched and embedded.surface == 'analysis' and not registry.calls
     workspace['projects'] = []
     launch = launch_code_analyzer_step(registry, context, workspace, detached=True)
     assert launch.metadata['workspace_project_id'] is None

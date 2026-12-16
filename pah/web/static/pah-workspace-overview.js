@@ -54,14 +54,14 @@
       launch.dataset.pending = 'true';
       pendingLaunches++;
       updateLaunchButtons();
-      status.textContent = embedded ? 'Opening selected project in Unified Analysis…' : 'Requesting independent instance…';
+      status.textContent = embedded ? 'Opening Code Analyzer for selected project…' : 'Requesting independent instance…';
       try {
         const path = [home.dataset.workspaceId, project, launch.dataset.moduleId].map(encodeURIComponent);
         if (embedded) {
           const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/code-analyzer/open`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:launchSession})});
           const data = await response.json();
           if (!response.ok || !data.ok) throw new Error(data.error || 'Embedded launch failed');
-          if (data.workspace_id !== home.dataset.workspaceId || data.project_id !== project || data.host_instance_id !== home.dataset.hostId || data.url !== '/host?uca_focus=analyzer') throw new Error('Unconfirmed embedded project selection');
+          if (data.workspace_id !== home.dataset.workspaceId || data.project_id !== project || data.host_instance_id !== home.dataset.hostId || data.url !== '/host?app_focus=code_analyzer') throw new Error('Unconfirmed embedded project selection');
           const target = new URL(data.url, window.location.origin);
           target.searchParams.set("workspace", data.workspace_id);
           target.searchParams.set("project", data.project_id);

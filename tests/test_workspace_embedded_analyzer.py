@@ -43,12 +43,13 @@ def test_embedded_route_and_detached_route_are_distinct():
     route = server.split('def workspace_open_embedded_analyzer(',1)[1].split('@app.post(',1)[0]
     assert 'locked_session' in route and 'project_launch_context' in route and 'select_host_project' in route
     assert 'launch_instance(' not in route
-    assert '/host?uca_focus=analyzer' in route
+    assert '/host?app_focus=code_analyzer' in route
     script = (root/'web/static/pah-workspace-overview.js').read_text()
     assert '/code-analyzer/open' in script and '/instances`' in script
     assert 'data.host_instance_id !== home.dataset.hostId' in script
     host = (root/'web/static/pah.js').read_text()
-    assert "await openWindowSurface('uca', {pane: 'analyzer'})" in host
+    assert "await setMode('analysis')" in host
+    assert "open_native_analyzer(context.project_root)" in route
     assert "focus.get('project') !== state.selectedWorkspaceProject" in host
 
 
@@ -56,6 +57,14 @@ def test_http_workspace_embedded_selection(tmp_path, monkeypatch):
     pytest.importorskip('flask')
     from pah import create_app
     from pah.contracts import ModuleManifest
+    from pah.full_tools import FullToolManager
+    started = []
+    def start(self, surface):
+        assert surface == "analysis"
+        started.append(self._workspace)
+        return {"available": True}
+    monkeypatch.setattr(FullToolManager, "start", start)
+    monkeypatch.setattr(FullToolManager, "analysis_bound_to", lambda self, root: bool(started and started[-1] == root))
     app = create_app(state_dir=tmp_path/'state')
     app.config['TESTING'] = True
     app.extensions['pah_module_registry'].register(ModuleManifest('code_analyzer','Code Analyzer'), replace=True)
@@ -74,9 +83,10 @@ def test_http_workspace_embedded_selection(tmp_path, monkeypatch):
             assert client.post(url,json={'session_id':session,'path':'/tmp'}).status_code == 400
             response = client.post(url,json={'session_id':session})
             assert response.status_code == 200, response.get_json()
-            assert response.get_json()['url'] == '/host?uca_focus=analyzer'
+            assert response.get_json()['url'] == '/host?app_focus=code_analyzer'
+            assert started == [root]
             snapshot = client.get('/api/workspace').get_json()
             assert snapshot['root'] == str(root) and snapshot['workspace_project_id'] == 'project'
-            assert client.get('/host?uca_focus=analyzer').status_code == 200
+            assert client.get('/host?app_focus=code_analyzer').status_code == 200
     finally:
         app.extensions['pah_shutdown']()

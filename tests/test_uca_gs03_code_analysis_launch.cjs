@@ -59,20 +59,20 @@ test('different readiness target or identity is rejected', async () => {
   }
 });
 test('embedded route and other workflow launch behavior are preserved', async () => {
-  const embedded = harness([{presentation:'host_surface', surface:'uca'}]);
+  const embedded = harness([{presentation:'host_surface', surface:'analysis'}]);
   await embedded.run('repository_analysis');
-  assert.equal(embedded.opened.length, 0); assert.deepEqual(embedded.surfaces, [{surface:'uca', detached:false, pane:'analyzer'}]);
+  assert.equal(embedded.opened.length, 0); assert.deepEqual(embedded.surfaces, [{surface:'analysis', detached:false, pane:'analyzer'}]);
   const other = harness([{url:'http://127.0.0.1:5555/?view=mi&focused=true&keep=1'}]);
   await other.run('mi_informed_analysis', {detached:true, fullWorkspace:true});
   assert.deepEqual(other.opened, [['http://127.0.0.1:5555/?keep=1', '_blank', 'noopener']]);
 });
 
 test('ordinary registered Code Analyzer launch docks the analyzer, with no popup', async () => {
-  const h = harness([{launched:true,presentation:'host_surface',surface:'uca'}]);
+  const h = harness([{launched:true,presentation:'host_surface',surface:'analysis'}]);
   await h.registered('code_analyzer');
   assert.equal(h.calls[0].route, '/api/orchestration/modules/code_analyzer/launch');
   assert.deepEqual(h.opened, []);
-  assert.deepEqual(h.surfaces, [{surface:'uca',detached:false,pane:'analyzer'}]);
+  assert.deepEqual(h.surfaces, [{surface:'analysis',detached:false,pane:'analyzer'}]);
 });
 test('explicit registered detach uses supervised child readiness', async () => {
   const h = harness([launch,ready]);

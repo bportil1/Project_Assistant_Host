@@ -55,7 +55,7 @@
         </div>
       </div>
 
-      <button class="mode-button active" data-mode="uca" hidden>Unified Analysis</button>
+      <button class="mode-button" data-mode="analysis" hidden>Code Analyzer</button>
 
       <div class="mode-launcher labs-launcher" hidden>
         <button id="labsMenuToggle" class="mode-button labs-menu-button" type="button" data-menu-toggle="labsMenu" aria-controls="labsMenu" aria-expanded="false" aria-haspopup="menu">Labs ▾</button>
@@ -466,7 +466,7 @@
           <p id="codeAnalysisLabDescription">Software structure, security, quality modeling, and learned representation analysis.</p>
         </div>
         <div class="lab-header-actions">
-          <button id="codeAnalysisBackWorkspace" type="button">Back to Unified Analysis</button>
+          <button id="codeAnalysisBackWorkspace" type="button">Back to Workspace</button>
         </div>
       </header>
 
@@ -509,14 +509,14 @@
         <button id="mlLabRefreshArtifacts" type="button">Refresh Artifacts</button>
         <button id="mlLabReload" type="button">Reload</button>
         <button id="mlLabOpenWindow" type="button">Open in New Window</button>
-        <button id="mlLabBackWorkspace" type="button">Back to Unified Analysis</button>
+        <button id="mlLabBackWorkspace" type="button">Back to Workspace</button>
       </div>
     </div>
     <iframe id="mlLabToolFrame" title="ML Lab" referrerpolicy="no-referrer"></iframe>
   </section>
 
   <section id="analysisMode" class="full-tool-view mode-surface hidden" data-tool="analysis">
-    <div class="full-tool-status"><strong>Full Analysis</strong><span id="analysisToolStatus">Preparing analyzer…</span></div>
+    <div class="full-tool-status"><strong>Code Analyzer</strong><span id="analysisToolStatus">Preparing analyzer…</span></div>
     <iframe id="analysisToolFrame" title="Full Code Analysis" referrerpolicy="no-referrer"></iframe>
   </section>
 
@@ -1050,14 +1050,6 @@
 <script src="{{ url_for('static', filename='pah.js') }}"></script>
 <script src="{{ url_for('static', filename='pah-external-policy.js') }}"></script>
 <script src="{{ url_for('static', filename='module-instances.js') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-layout.mjs') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-pypique-findings.mjs') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-analyzer.mjs') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-provider-navigation.mjs') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-navigation.mjs') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-window-navigation.mjs') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-observations.mjs') }}"></script>
-<script type="module" src="{{ url_for('static', filename='uca-handoff.mjs') }}"></script>
 <script src="{{ url_for('static', filename='job-monitor.js') }}"></script>
 <script src="{{ url_for('static', filename='source-evidence.js') }}"></script>
   <script src="{{ url_for('static', filename='pah-host-navigation.js') }}"></script>

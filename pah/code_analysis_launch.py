@@ -34,7 +34,7 @@ def launch_code_analyzer_step(registry, context: ModuleContext, workspace: dict,
     if context.workspace_project_id is not None and context.workspace_project_id != project_id:
         raise RuntimeRegistryError("Repository and workspace project identities disagree")
     if not detached:
-        return RuntimeLaunch(module, launched=True, presentation="host_surface", surface="uca")
+        return RuntimeLaunch(module, launched=True, presentation="host_surface", surface="analysis")
     if not registry.can_launch_instance(module):
         raise RuntimeRegistryError("No installed independent Code Analyzer runtime; check Environment / Applications")
     bound = replace(context, project_root=root, working_root=root, host_project_id=str(root),

@@ -47,7 +47,7 @@
       topics: [],
       selected: null,
     },
-    mode: 'uca',
+    mode: 'workspace',
     codeAnalysisLab: {snapshot: null, selectedStep: null, railCollapsed: false},
     mlLab: {available: false, running: false, url: null, message: null, artifacts: []},
     git: {git_available: false, workspace: null, is_repository: false, repository_root: null, branch: null, detached: false, head: null, changes: [], staged_count: 0, unstaged_count: 0, untracked_count: 0, submodules: [], remotes: [], tracking: null, connectivity_mode: 'local_only', local_only: true, remote_enabled: false},
@@ -77,7 +77,7 @@
       projectWidth: 265,
       contextWidth: 360,
       terminalHeight: 250,
-      lastMode: 'uca',
+      lastMode: 'workspace',
     },
   };
 
@@ -242,7 +242,7 @@
     projectWidth: 265,
     contextWidth: 360,
     terminalHeight: 250,
-    lastMode: 'uca',
+    lastMode: 'workspace',
   });
   const layoutSizeConfig = Object.freeze({
     project: {stateKey: 'projectWidth', targetId: 'workspaceMode', cssVar: '--project-pane-expanded-width', min: 180, max: 480},
@@ -275,7 +275,7 @@
       }
     }
     if (['workspace', 'uca', 'analysis', 'documents', 'references'].includes(saved.lastMode)) {
-      state.layout.lastMode = saved.lastMode === 'workspace' ? 'uca' : saved.lastMode;
+      state.layout.lastMode = saved.lastMode === 'uca' ? 'workspace' : saved.lastMode;
     }
   }
 
@@ -372,31 +372,24 @@
   }
 
   async function focusWorkspaceEditor() {
-    if (state.mode !== 'uca') await setMode('uca');
+    if (state.mode !== 'workspace') await setMode('workspace');
     const tab = activeTab();
     if (tab && editor) editor.focus();
     else $('workspacePath')?.focus();
   }
 
   async function restoreLastMode() {
-    // The legacy Workspace surface remains mounted as an editor docking source,
-    // but is no longer a top-level navigation destination.
-    const detachedPane = new URLSearchParams(window.location.search).get('uca_pane');
     const focus = new URLSearchParams(window.location.search);
-    if (focus.get('uca_focus') === 'analyzer') {
+    if (focus.get('app_focus') === 'code_analyzer') {
       if (focus.get('workspace') !== state.selectedWorkspaceId || focus.get('project') !== state.selectedWorkspaceProject || !state.workspace) {
         throw new Error('The selected project changed. Reopen Code Analyzer from Workspace Applications.');
       }
-      await openWindowSurface('uca', {pane: 'analyzer'});
+      await setMode('analysis');
       return;
     }
-    const mode = ['editor','pypique','analyzer'].includes(detachedPane) ? 'uca'
-      : (state.layout.lastMode === 'workspace' ? 'uca' : state.layout.lastMode);
-    if (!workspaceModeSelected(mode)) {
-      await setMode('uca');
-      return;
-    }
-    await setMode(mode);
+    // Old unified pane URLs and saved workflow modes must not reopen them.
+    const mode = ['documents', 'references'].includes(state.layout.lastMode) ? state.layout.lastMode : 'workspace';
+    await setMode(workspaceModeSelected(mode) ? mode : 'workspace');
   }
 
   // ---------------------------------------------------------------------------
@@ -674,7 +667,7 @@
       frame.src = 'about:blank';
       delete frame.dataset.toolUrl;
     }
-    if (state.mode === name) await setMode('uca');
+    if (state.mode === name) await setMode('workspace');
     return true;
   }
 
@@ -840,13 +833,7 @@
     // Route it directly through setMode so the Workspace button always returns
     // from Analysis/Documents/References to the editor workspace.
     if (name === 'workspace' || name === 'uca') {
-      if (pane === 'analyzer' && !navigationModuleSelected('code_analyzer')) {
-        throw new Error('Code Analyzer is not selected and installed in the current workspace.');
-      }
-      await setMode('uca');
-      if (pane === 'analyzer' && state.mode === 'uca' && navigationModuleSelected('code_analyzer')) {
-        window.dispatchEvent(new Event('pah:uca-open-analyzer'));
-      }
+      await setMode('workspace');
       return;
     }
     const config = surfaceConfig(name);
@@ -1313,7 +1300,7 @@
 
   async function openOverleafBib(path) {
     $('overleafSyncDialog')?.close();
-    await setMode('uca');
+    await setMode('workspace');
     await openFile(path);
   }
 
@@ -1388,7 +1375,7 @@
   }
 
   async function setMode(mode) {
-    if (!['workspace', 'uca', 'analysis', 'documents', 'references', 'code_analysis_lab', 'ml_lab'].includes(mode)) return;
+    if (!['workspace', 'analysis', 'documents', 'references', 'ml_lab'].includes(mode)) return;
     closeServiceMenus();
     if (!workspaceModeSelected(mode)) {
       toast('This application is not selected and installed in the current workspace.', true);
@@ -1408,6 +1395,9 @@
       await refreshFullTools();
       if (!workspaceModeSelected(mode)) return;
       const info = state.fullTools[mode];
+      if (mode === 'analysis' && info?.selection_differs) {
+        throw new Error('The hosted Code Analyzer is bound to another repository. Save its work and restart PAH, or open a separate instance.');
+      }
       if (!info?.available) {
         toast(info?.error || `${mode} module is unavailable.`, true);
         return;
@@ -2627,21 +2617,15 @@
   }
 
   function workspaceModeSelected(mode) {
-    // UCA also owns the host editor; it remains reachable through Tools even
-    // when its optional application navigation entry is hidden.
-    if (mode === 'workspace' || mode === 'uca') return true;
-    if (mode === 'code_analysis_lab') return (state.moduleProfile.modules || []).some(item =>
-      navigationModuleSelected(item.module_id) && (item.collections || []).includes('code_analysis_lab'));
+    if (mode === 'workspace') return true;
+    if (mode === 'uca' || mode === 'code_analysis_lab') return false;
     return Boolean(surfaceModuleIds[mode] && navigationModuleSelected(surfaceModuleIds[mode]));
   }
 
   function renderModuleNavigation() {
     const installedEnabled = navigationModuleSelected;
-    const uca = document.querySelector('.mode-button[data-mode="uca"]');
-    if (uca) uca.hidden = !(installedEnabled('code_analyzer') || installedEnabled('pypique'));
-    document.documentElement.dataset.pahUcaPypique = String(installedEnabled('pypique'));
-    document.documentElement.dataset.pahUcaAnalyzer = String(installedEnabled('code_analyzer'));
-    window.dispatchEvent(new Event('pah:workspace-navigation'));
+    const analyzerMode = document.querySelector('.mode-button[data-mode="analysis"]');
+    if (analyzerMode) analyzerMode.hidden = !installedEnabled('code_analyzer');
     const documentsLauncher = document.querySelector('[data-tool-launcher="documents"]');
     const referencesLauncher = document.querySelector('[data-tool-launcher="references"]');
     if (documentsLauncher) documentsLauncher.hidden = !installedEnabled('tech_documents');
@@ -2652,12 +2636,9 @@
     const fullAnalysis = $('openFullAnalysis');
     if (fullAnalysis) fullAnalysis.hidden = !installedEnabled('code_analyzer');
 
-    const codeLabModules = (state.moduleProfile.modules || []).filter(item =>
-      installedEnabled(item.module_id) && (item.collections || []).includes('code_analysis_lab')
-    );
     const codeButton = $('openCodeAnalysisLab');
     const mlButton = $('openMlLab');
-    if (codeButton) codeButton.hidden = codeLabModules.length === 0;
+    if (codeButton) codeButton.hidden = true;
     if (mlButton) mlButton.hidden = !installedEnabled('ml_lab');
     const labsLauncher = document.querySelector('.labs-launcher');
     if (labsLauncher) labsLauncher.hidden = Boolean(codeButton?.hidden && mlButton?.hidden);
@@ -2667,7 +2648,7 @@
     for (const launcher of document.querySelectorAll('.mode-nav .mode-launcher[hidden]')) {
       for (const menu of launcher.querySelectorAll('.service-menu')) setServiceMenuOpen(menu.id, false);
     }
-    if (!workspaceModeSelected(state.mode)) setMode('uca').catch(error => toast(error.message, true));
+    if (!workspaceModeSelected(state.mode)) setMode('workspace').catch(error => toast(error.message, true));
 
     const analyzerButton = $('analyzeButton');
     if (analyzerButton && !installedEnabled('code_analyzer')) {
@@ -6344,13 +6325,13 @@
   $('mlLabRefreshArtifacts')?.addEventListener('click', () => refreshMlLabStatus().catch(error => toast(error.message, true)));
   $('mlLabReload')?.addEventListener('click', () => reloadMlLab().catch(error => toast(error.message, true)));
   $('mlLabOpenWindow')?.addEventListener('click', () => { if (state.mlLab.url) window.open(state.mlLab.url, '_blank', 'noopener'); else openMlLab().catch(error => toast(error.message, true)); });
-  $('mlLabBackWorkspace')?.addEventListener('click', () => setMode('uca').catch(error => toast(error.message, true)));
+  $('mlLabBackWorkspace')?.addEventListener('click', () => setMode('workspace').catch(error => toast(error.message, true)));
   $('refreshCodeAnalysisLab')?.addEventListener('click', () => refreshCodeAnalysisLab().catch(error => toast(error.message, true)));
-  $('codeAnalysisBackWorkspace')?.addEventListener('click', () => setMode('uca').catch(error => toast(error.message, true)));
+  $('codeAnalysisBackWorkspace')?.addEventListener('click', () => setMode('workspace').catch(error => toast(error.message, true)));
   $('codeAnalysisRailToggle')?.addEventListener('click', () => setCodeAnalysisRailCollapsed(!state.codeAnalysisLab.railCollapsed));
 
   document.querySelectorAll('.mode-button[data-mode]').forEach(button => {
-    button.addEventListener('click', () => openWindowSurface(button.dataset.mode).catch(error => toast(error.message, true)));
+    button.addEventListener('click', () => (button.dataset.mode === 'analysis' ? launchRegisteredModule('code_analyzer') : openWindowSurface(button.dataset.mode)).catch(error => toast(error.message, true)));
   });
   document.querySelectorAll('[data-menu-toggle]').forEach(button => {
     button.addEventListener('click', event => {
@@ -6413,7 +6394,7 @@
       focusWorkspaceEditor().catch(error => toast(error.message, true));
     }
   });
-  $('openFullAnalysis').onclick = () => openWindowSurface('analysis').catch(error => toast(error.message, true));
+  $('openFullAnalysis').onclick = () => launchRegisteredModule('code_analyzer').catch(error => toast(error.message, true));
   $('openFullDocuments').onclick = () => openWindowSurface('documents').catch(error => toast(error.message, true));
   $('openFullReferences').onclick = () => openWindowSurface('references').catch(error => toast(error.message, true));
 
