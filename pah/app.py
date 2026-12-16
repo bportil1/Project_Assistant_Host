@@ -1833,7 +1833,7 @@ def create_app(
         try:
             route = runtime_registry.route_instance(instance_id)
         except (ModuleInstanceNotFound, ModuleInstanceConflict):
-            abort(404)
+            abort(404, description="This application instance is no longer registered with this PAH host. Return to Workspace Applications and inspect the process log before launching again.")
         if not scoped_instance(route, workspace_id, instance_runtime.instance_id):
             abort(404)
         if is_shared_infrastructure_module(route.get("module_id")):

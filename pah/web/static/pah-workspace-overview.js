@@ -38,6 +38,24 @@
     if (recovery) recovery.hidden = projects.some(project => project.available);
     updateLaunchButtons();
   }
+  async function waitForCodeAnalyzer(instance) {
+    const identity = instance.module_instance_id;
+    // Reuse the exact-child readiness contract used by the existing Lab.
+    // Slow repository initialization has no arbitrary startup deadline.
+    while (true) {
+      const response = await fetch(`/api/orchestration/instances/${encodeURIComponent(identity)}/code-analyzer-readiness`, {cache:'no-store'});
+      const readiness = await response.json();
+      if (!response.ok || !readiness.ok) {
+        throw new Error(readiness.error || `Code Analyzer readiness failed (${response.status})`);
+      }
+      if (readiness.module_instance_id !== identity) throw new Error('Code Analyzer instance identity changed during startup');
+      if (readiness.ready) {
+        if (!instance.url || readiness.url !== instance.url) throw new Error('Code Analyzer browser target changed during startup');
+        return;
+      }
+      await new Promise(resolve => window.setTimeout(resolve, 750));
+    }
+  }
   for (const launch of document.querySelectorAll('.workspace-project-launch')) {
     launch.elements.namedItem('project_id').addEventListener('change', updateLaunchButtons);
     launch.addEventListener('submit', async event => {
@@ -73,12 +91,19 @@
         const instance = data.instance;
         if (!response.ok || !data.ok) throw new Error(data.error || 'Launch failed');
         if ((launch.dataset.runtimeMode === 'isolated' && instance?.runtime_mode !== 'isolated') || instance?.workspace_id !== home.dataset.workspaceId || instance?.owner_instance_id !== home.dataset.hostId || instance?.workspace_project_id !== project || instance?.launch_session_id !== launchSession || instance?.module_id !== launch.dataset.moduleId || !instance?.module_instance_id) throw new Error('Unconfirmed instance registration');
-        status.textContent = 'Instance registered; browser readiness not verified. ';
+        if (instance.module_id === 'code_analyzer') {
+          // A registered PID is not proof that the child HTTP app initialized.
+          status.textContent = 'Code Analyzer registered; checking browser readiness…';
+          await waitForCodeAnalyzer(instance);
+          status.textContent = 'Code Analyzer is ready. ';
+        } else {
+          status.textContent = 'Instance registered; browser readiness not verified. ';
+        }
         const link = document.createElement('a');
         link.href = `/workspaces/${path[0]}/instances/${encodeURIComponent(instance.module_instance_id)}/open`;
         link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open registered instance';
         status.append(link);
-      } catch (error) { status.textContent = `${error.message}. Check registered activity before retrying.`; }
+      } catch (error) { status.textContent = `${error.message}. Check registered activity and the application process log before retrying.`; }
       finally { delete launch.dataset.pending; pendingLaunches--; updateLaunchButtons(); if (instancesPanel?.open) loadActivity(); }
     });
   }
