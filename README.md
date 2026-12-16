@@ -89,3 +89,14 @@ Remote operations—such as manually enabled Git synchronization or optional ext
 ---
 
 **Attribution.** Prepared and authored by **Bryan Portillo**. PAH provides the orchestration and workspace interfaces described here; the scientific applications and third-party libraries it integrates are separate projects with their own development histories and attribution.
+
+### Shared Lab Workflow Rail (LCF-01)
+
+Code Analysis Lab now consumes PAH_Shared's reusable `lab_workflow_rail`
+assets (introduced in 0.4.2). Install the corresponding PAH_Shared patch in
+the same Python environment before opening the Lab. Core-only/other surfaces
+retain their existing dependency policy; a missing rail fails explicitly at
+Lab launch, without falling back to a duplicate host implementation. No
+installation or repository update is triggered by opening the Lab. Existing
+workflow definitions, provider launches, artifacts and Quality Impact remain
+owned by their current components.

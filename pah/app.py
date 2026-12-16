@@ -780,7 +780,8 @@ def create_app(
     def shared_table_asset(asset: str):
         """Serve explicitly approved shared UI assets from the installed package."""
         if asset not in {"table.css", "table_view.mjs", "table_component.mjs", "table_exports.mjs",
-                         "interactive_graph_view.mjs", "interactive_graph_view.css"}:
+                         "interactive_graph_view.mjs", "interactive_graph_view.css",
+                         "lab_workflow_rail.mjs", "lab_workflow_rail.css"}:
             abort(404)
         mime = "text/css" if asset.endswith(".css") else "text/javascript"
         try:

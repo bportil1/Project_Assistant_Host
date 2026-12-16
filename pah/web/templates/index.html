@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-workspace.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='uca-layout.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-tools.css') }}">
+  <link rel="stylesheet" href="/pah-shared/lab_workflow_rail.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='pah-labs.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='module-instances.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='source-evidence.css') }}">
@@ -441,19 +442,8 @@
   </main>
 
   <main id="codeAnalysisLabMode" class="lab-mode mode-surface hidden">
-    <aside id="codeAnalysisLabRail" class="lab-workflow-rail">
-      <div class="lab-rail-heading">
-        <div>
-          <span class="lab-kicker">CODE ANALYSIS LAB</span>
-          <strong>Research workflow</strong>
-        </div>
-        <button id="codeAnalysisRailToggle" class="pane-toggle" type="button" aria-controls="codeAnalysisLabRail" aria-expanded="true" title="Collapse workflow rail">‹</button>
-      </div>
-      <div id="codeAnalysisWorkflowSummary" class="lab-workflow-summary">Loading workflow…</div>
-      <nav id="codeAnalysisWorkflowSteps" class="lab-workflow-steps" aria-label="Code Analysis Lab workflow"></nav>
-      <div class="lab-rail-footer">
-        <button id="refreshCodeAnalysisLab" type="button">Refresh Status</button>
-      </div>
+    <aside id="codeAnalysisLabRail" class="lab-workflow-rail" aria-label="Code Analysis Lab workflow">
+      <p role="status">Loading shared workflow rail…</p>
     </aside>
 
     <section class="lab-workspace">

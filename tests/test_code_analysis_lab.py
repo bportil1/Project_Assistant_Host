@@ -192,7 +192,7 @@ def test_code_analysis_http_endpoint_exposes_workflow_and_expected_modules(tmp_p
         assert expected_ids == {"code_analyzer", "pypique", "hsqa_dbn"}
 
 
-def test_code_analysis_lab_frontend_contract_is_host_owned_and_collapsible():
+def test_code_analysis_lab_frontend_contract_consumes_shared_collapsible_rail():
     root = Path(__file__).resolve().parents[1]
     template = (root / "pah" / "web" / "templates" / "index.html").read_text(encoding="utf-8")
     css = (root / "pah" / "web" / "static" / "pah-labs.css").read_text(encoding="utf-8")
@@ -200,7 +200,11 @@ def test_code_analysis_lab_frontend_contract_is_host_owned_and_collapsible():
     assert 'id="labsMenu"' in template
     assert 'id="codeAnalysisLabMode"' in template
     assert 'id="codeAnalysisLabRail"' in template
-    assert ".lab-workflow-rail.collapsed" in css
+    assert ".lab-workflow-rail.collapsed" not in css
+    assert '/pah-shared/lab_workflow_rail.css' in template
+    assert "import('/pah-shared/lab_workflow_rail.mjs')" in js
+    assert "codeAnalysisRail.render({steps" in js
+    assert 'id="codeAnalysisWorkflowSteps"' not in template
     assert "/api/orchestration/code-analysis" in js
     assert "/api/orchestration/code-analysis/steps/${encodeURIComponent(stepId)}/launch" in js
     assert "/api/orchestration/code-analysis/steps/representation_analysis/bundles/select" in js

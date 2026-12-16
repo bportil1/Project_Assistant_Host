@@ -1531,16 +1531,51 @@
     return state.codeAnalysisLab.snapshot?.workflow?.steps?.find(step => step.step_id === stepId) || null;
   }
 
+  let codeAnalysisRail = null;
+  let codeAnalysisRailLoad = null;
+
+  async function ensureCodeAnalysisWorkflowRail() {
+    if (codeAnalysisRail) return codeAnalysisRail;
+    if (!codeAnalysisRailLoad) {
+      codeAnalysisRailLoad = (async () => {
+        const root = $('codeAnalysisLabRail');
+        try {
+          const {mountLabWorkflowRail} = await import('/pah-shared/lab_workflow_rail.mjs');
+          if (typeof mountLabWorkflowRail !== 'function') throw new Error('Missing shared rail API');
+          codeAnalysisRail = mountLabWorkflowRail(root, {
+            heading: 'CODE ANALYSIS LAB', navigationLabel: 'Code Analysis Lab workflow',
+            ids: {toggle:'codeAnalysisRailToggle', summary:'codeAnalysisWorkflowSummary',
+                  steps:'codeAnalysisWorkflowSteps', refresh:'refreshCodeAnalysisLab'},
+            collapsed: state.codeAnalysisLab.railCollapsed,
+            onCollapse: collapsed => { state.codeAnalysisLab.railCollapsed = collapsed; },
+            onRefresh: () => refreshCodeAnalysisLab().catch(error => toast(error.message, true)),
+            onSelect: stepId => {
+              if (!codeAnalysisStep(stepId)) return;
+              state.codeAnalysisLab.selectedStep = stepId;
+              renderCodeAnalysisWorkflowRail();
+              renderCodeAnalysisStepDetail(stepId);
+            },
+          });
+          return codeAnalysisRail;
+        } catch (error) {
+          const message = 'Shared Lab Workflow Rail unavailable. Install the patched PAH_Shared (0.4.2 or newer compatible release) in the PAH environment, restart PAH, and reload this page.';
+          if (root) {
+            const notice = document.createElement('p');
+            notice.setAttribute('role', 'alert');
+            notice.textContent = message;
+            root.replaceChildren(notice);
+          }
+          throw new Error(message, {cause: error});
+        }
+      })();
+    }
+    try { return await codeAnalysisRailLoad; }
+    finally { codeAnalysisRailLoad = null; }
+  }
+
   function setCodeAnalysisRailCollapsed(collapsed) {
     state.codeAnalysisLab.railCollapsed = Boolean(collapsed);
-    const rail = $('codeAnalysisLabRail');
-    const toggle = $('codeAnalysisRailToggle');
-    rail?.classList.toggle('collapsed', state.codeAnalysisLab.railCollapsed);
-    if (toggle) {
-      toggle.setAttribute('aria-expanded', state.codeAnalysisLab.railCollapsed ? 'false' : 'true');
-      toggle.textContent = state.codeAnalysisLab.railCollapsed ? '›' : '‹';
-      toggle.title = state.codeAnalysisLab.railCollapsed ? 'Expand workflow rail' : 'Collapse workflow rail';
-    }
+    codeAnalysisRail?.setCollapsed(state.codeAnalysisLab.railCollapsed);
   }
 
   function renderCodeAnalysisModuleHealth() {
@@ -1571,54 +1606,23 @@
 
 
   function renderCodeAnalysisWorkflowRail() {
-    const holder = $('codeAnalysisWorkflowSteps');
-    const summary = $('codeAnalysisWorkflowSummary');
     const snapshot = state.codeAnalysisLab.snapshot;
-    if (!holder || !snapshot) return;
-    holder.replaceChildren();
-    const steps = snapshot.workflow?.steps || [];
-    const completeCount = steps.filter(step => step.state === 'complete').length;
-    if (summary) {
-      const recommended = steps.find(step => step.step_id === snapshot.recommended_step);
-      summary.textContent = recommended
-        ? `${completeCount}/${steps.length} complete · Next: ${recommended.label}`
-        : `${completeCount}/${steps.length} complete`;
-    }
-    for (const [index, step] of steps.entries()) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'lab-step-button';
-      button.classList.toggle('active', step.step_id === state.codeAnalysisLab.selectedStep);
-      button.title = step.step_id === 'mi_informed_analysis'
-        ? `${index + 1}. ${step.label} — Read-only concluded-model inspector`
-        : `${index + 1}. ${step.label} — ${labStateLabels[step.state] || step.state}`;
-
-      const led = document.createElement('span');
-      led.className = step.step_id === 'mi_informed_analysis' ? 'lab-step-led' : `lab-step-led ${step.state}`;
-      led.setAttribute('aria-hidden', 'true');
-
-      const copy = document.createElement('span');
-      copy.className = 'lab-step-copy';
-      const title = document.createElement('strong');
-      title.textContent = `${index + 1}. ${step.label}`;
-      const provider = document.createElement('span');
-      const resolvedProvider = step.resolution?.provider?.display_name;
-      provider.textContent = step.step_id === 'mi_informed_analysis'
-        ? 'PAH · verified pyPIQUE package' : (resolvedProvider || step.provider_module || step.capability);
-      copy.append(title, provider);
-
-      const status = document.createElement('span');
-      status.className = 'lab-step-state';
-      status.textContent = step.step_id === 'mi_informed_analysis' ? 'Select model' : (labStateLabels[step.state] || step.state);
-
-      button.append(led, copy, status);
-      button.addEventListener('click', () => {
-        state.codeAnalysisLab.selectedStep = step.step_id;
-        renderCodeAnalysisWorkflowRail();
-        renderCodeAnalysisStepDetail(step.step_id);
-      });
-      holder.appendChild(button);
-    }
+    if (!codeAnalysisRail || !snapshot) return;
+    const steps = (snapshot.workflow?.steps || []).map((step, index) => {
+      const qualityImpact = step.step_id === 'mi_informed_analysis';
+      const status = labStateLabels[step.state] || step.state;
+      return {
+        id: step.step_id, label: step.label,
+        provider: qualityImpact ? 'PAH · verified pyPIQUE package'
+          : (step.resolution?.provider?.display_name || step.provider_module || step.capability),
+        status: qualityImpact ? 'Select model' : status,
+        indicator: qualityImpact ? null : step.state,
+        complete: step.state === 'complete',
+        tooltip: `${index + 1}. ${step.label} — ${qualityImpact ? 'Read-only concluded-model inspector' : status}`,
+      };
+    });
+    codeAnalysisRail.render({steps, selectedId: state.codeAnalysisLab.selectedStep,
+      recommendedId: snapshot.recommended_step});
   }
 
   function appendLabContractRow(holder, left, right) {
@@ -2526,6 +2530,7 @@
   }
 
   async function refreshCodeAnalysisLab() {
+    await ensureCodeAnalysisWorkflowRail();
     const data = await api('/api/orchestration/code-analysis');
     state.codeAnalysisLab.snapshot = data;
     renderCodeAnalysisLab();
@@ -2535,6 +2540,7 @@
   async function openCodeAnalysisLab() {
     if (!workspaceModeSelected('code_analysis_lab')) return;
     closeServiceMenus();
+    await ensureCodeAnalysisWorkflowRail();
     await setMode('code_analysis_lab');
     await refreshCodeAnalysisLab();
   }
@@ -6326,9 +6332,7 @@
   $('mlLabReload')?.addEventListener('click', () => reloadMlLab().catch(error => toast(error.message, true)));
   $('mlLabOpenWindow')?.addEventListener('click', () => { if (state.mlLab.url) window.open(state.mlLab.url, '_blank', 'noopener'); else openMlLab().catch(error => toast(error.message, true)); });
   $('mlLabBackWorkspace')?.addEventListener('click', () => setMode('workspace').catch(error => toast(error.message, true)));
-  $('refreshCodeAnalysisLab')?.addEventListener('click', () => refreshCodeAnalysisLab().catch(error => toast(error.message, true)));
   $('codeAnalysisBackWorkspace')?.addEventListener('click', () => setMode('workspace').catch(error => toast(error.message, true)));
-  $('codeAnalysisRailToggle')?.addEventListener('click', () => setCodeAnalysisRailCollapsed(!state.codeAnalysisLab.railCollapsed));
 
   document.querySelectorAll('.mode-button[data-mode]').forEach(button => {
     button.addEventListener('click', () => (button.dataset.mode === 'analysis' ? launchRegisteredModule('code_analyzer') : openWindowSurface(button.dataset.mode)).catch(error => toast(error.message, true)));
