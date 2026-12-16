@@ -9,10 +9,10 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 
 from .external_policy import require_external, ExternalPolicyError
-from .source_acquisition import AcquisitionError, _destination, _publish_new
-from .source_locations import (KNOWN_KEYS, SourceLocationError, _env_override,
-                               _settings, _source_candidate, configure_source,
-                               inspect_resolved_source, validate_source_path)
+from .source_acquisition import AcquisitionError, _destination, _prepare_destination, _publish_new
+from .source_locations import (KNOWN_KEYS, SourceLocationError,
+                               _source_candidate, configure_source,
+                               inspect_resolved_source)
 from .source_classification import inspect_source
 
 
@@ -93,17 +93,11 @@ def _remote_selection(root: Path, key: str, *, remote: str | None = None,
 
 def _plan_selected(root: Path, key: str, selection: dict, destination: Path | None,
                    *, register_preview: bool = False) -> dict:
-    if register_preview:
-        if _env_override(key):
-            raise CloneError(f"Environment override for {key} is active; registration would be ineffective.")
-        _settings(root)
     if destination is None:
-        candidate, candidate_origin = _source_candidate(root.resolve(), key)
-        if candidate_origin == "editable_metadata":
-            raise CloneError("Editable-install metadata is not acquisition destination authority; provide --destination explicitly.")
+        candidate, _ = _source_candidate(root.resolve(), key)
     else:
         candidate = destination
-    target = _destination(root, candidate)
+    target = _destination(root, key, candidate)
     return {"schema": "pah-git-acquisition-plan@1", "component_id": key,
             **selection, "destination": str(target),
             "network_required": selection["transport"] != "file", "execution_authorized": False,
@@ -117,10 +111,32 @@ def plan_clone(root: Path, key: str, *, remote: str | None = None,
     return _plan_selected(root, key, selection, destination, register_preview=register_preview)
 
 
+def local_seed_details(path: Path) -> dict:
+    """Inspect an explicitly chosen clean checkout; no fetch or remote contact."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_ALLOW_PROTOCOL="file", GIT_OPTIONAL_LOCKS="0", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    def query(*args, optional=False):
+        result = subprocess.run(["git", "-C", str(path), *args], env=env,
+                                capture_output=True, text=True, check=False)
+        if result.returncode and not optional:
+            raise CloneError("Cannot verify local seed checkout: " + " ".join(args))
+        return result.stdout.strip() if result.returncode == 0 else None
+    if query("-c", "core.fsmonitor=false", "status", "--porcelain", "--untracked-files=normal"):
+        raise CloneError("Local seed has uncommitted or untracked files. Preserve or commit them before cloning; no files were moved.")
+    branch = query("symbolic-ref", "--short", "HEAD")
+    commit = query("rev-parse", "--verify", "HEAD")
+    origin = query("config", "--local", "--get", "remote.origin.url", optional=True)
+    if origin:
+        _, origin = _transport(origin)
+    return {"branch": branch, "commit": commit, "origin": origin}
+
+
 def acquire_git(root: Path, key: str, *, remote: str | None = None,
                 branch: str | None = None, destination: Path | None = None,
                 allow_network: bool = False, register: bool = False,
-                expected_plan: dict | None = None) -> dict:
+                expected_plan: dict | None = None, expected_commit: str | None = None,
+                seed_origin: str | None = None) -> dict:
     plan = plan_clone(root, key, remote=remote, branch=branch, destination=destination)
     if expected_plan is not None and plan != expected_plan:
         raise CloneError("Git acquisition plan changed; review again.")
@@ -136,19 +152,14 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
     restricted = os.environ.get("GIT_ALLOW_PROTOCOL")
     if restricted is not None and transport not in restricted.split(":"):
         raise CloneError("Requested transport is prohibited by GIT_ALLOW_PROTOCOL.")
-    if register:
-        if _env_override(key):
-            raise CloneError(f"Environment override for {key} is active; registration would be ineffective.")
-        _settings(root)
     target = Path(plan["destination"])
     if destination is None:
-        raw_target, candidate_origin = _source_candidate(root.resolve(), key)
-        if candidate_origin == "editable_metadata":
-            raise CloneError("Editable-install metadata is not acquisition destination authority; provide --destination explicitly.")
+        raw_target, _ = _source_candidate(root.resolve(), key)
     else:
         raw_target = destination
-    if _destination(root, raw_target) != target:
+    if _destination(root, key, raw_target) != target:
         raise CloneError("Destination changed after acquisition planning.")
+    _prepare_destination(root, key, raw_target)
     # Avoid inherited repository state, URL rewriting, credential helpers,
     # templates, filters and recursive submodule network access. SSH agent and
     # ordinary OS SSH configuration remain available to the user's Git process.
@@ -172,13 +183,18 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
                 category = ("authentication/access denied" if any(s in detail for s in ("authentication", "permission denied", "access denied", "could not read username", "403", "401"))
                             else "repository, transport or revision unavailable")
                 raise CloneError(f"Git clone failed ({result.returncode}): {category}; destination not published.")
-            validate_source_path(root, key, str(stage))
-            observation = inspect_source(root, key, stage)
-            if observation.source_kind != "git":
-                raise CloneError("Cloned source is not an independent Git checkout.")
+            observation = inspect_source(root, key, stage, managed_staging=True)
+            if not observation.standalone_eligible or observation.source_kind != "git":
+                raise CloneError(observation.diagnostic)
             revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=stage,
                                       env=env, capture_output=True, text=True, check=True).stdout.strip()
-            if _destination(root, raw_target) != target:
+            if expected_commit is not None:
+                if revision != expected_commit:
+                    raise CloneError("Local seed revision changed during clone; destination not published.")
+                # Preserve the seed's actual upstream, not a dependency on the seed directory.
+                args = ["remote", "set-url", "origin", seed_origin] if seed_origin else ["remote", "remove", "origin"]
+                subprocess.run(["git", *args], cwd=stage, env=env, capture_output=True, check=True)
+            if _destination(root, key, raw_target) != target:
                 raise CloneError("Destination changed during acquisition.")
             _publish_new(stage, target)
     except (OSError, subprocess.CalledProcessError, AcquisitionError) as exc:

@@ -1,7 +1,7 @@
 """Local standalone source locations shared by PAH setup, diagnostics, and Git UI.
 
 No discovery invokes Git remotes, downloads source, or modifies module checkouts.
-Locations are saved in PAH's ignored .pah/ state directory, never in modules/.
+Managed sources are fixed under ignored modules/. Legacy pointer records are not used.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 import tempfile
 
 from .components import ECOSYSTEM, GitComponent, PythonComponent
-from .source_classification import SourceObservation, inspect_source
+from .source_classification import SourceObservation, inspect_source, managed_source_path
 
 
 class SourceLocationError(ValueError):
@@ -59,59 +59,14 @@ def _settings(root: Path) -> dict[str, str]:
 
 
 def _env_override(key: str) -> str | None:
-    if key == "pah_shared":
-        return os.environ.get("PAH_SHARED_SOURCE") or os.environ.get("PAH_SOURCE_PAH_SHARED")
-    return os.environ.get("PAH_SOURCE_" + key.upper())
-
-
-def _editable_install_path(root: Path, key: str) -> Path | None:
-    """Find a matching local editable install via PEP 610 metadata only.
-
-    Wheel installs do not identify a source checkout; do not invent one. The
-    current process must use the PAH Python environment for accurate lookup.
-    """
-    from importlib import metadata
-    from urllib.parse import unquote, urlparse
-    dist_name = DISTRIBUTIONS.get(key)
-    if not dist_name:
-        return None
-    try:
-        record = metadata.distribution(dist_name).read_text("direct_url.json")
-        if not record:
-            return None
-        info = json.loads(record)
-        if info.get("dir_info", {}).get("editable") is not True:
-            return None
-        url = urlparse(info.get("url", ""))
-        if url.scheme != "file" or url.netloc not in {"", "localhost"}:
-            return None
-        # Keep the original path, even if stale, nested, or a symlink. The
-        # canonical classifier, not metadata discovery, decides eligibility.
-        return Path(unquote(url.path))
-    except (metadata.PackageNotFoundError, OSError, ValueError, TypeError, AttributeError):
-        return None
+    # Legacy configuration API: external source pointers no longer select runtime sources.
+    return None
 
 
 def _source_candidate(root: Path, key: str, fallback: str | Path | None = None) -> tuple[Path, str]:
-    """Select exactly one candidate; never substitute a lower-priority source
-    after an invalid selection. Fallback is a legacy path-projection argument.
-    """
     if key not in KNOWN_KEYS:
         return (root / fallback if fallback is not None else root).expanduser(), "host_or_fallback"
-    override = _env_override(key)
-    if override:
-        return Path(override).expanduser(), "environment"
-    specified = _settings(root).get(key)
-    if specified:
-        return Path(specified).expanduser(), "saved"
-    if fallback is None:
-        fallback = root.parent / SOURCE_NAMES[key]
-    default = (root / fallback).expanduser()
-    # Existing invalid files and dangling symlinks are evidence, not absence.
-    if default.exists() or default.is_symlink():
-        return default, "default"
-    editable = _editable_install_path(root, key)
-    return (editable, "editable_metadata") if editable is not None else (default, "default")
+    return managed_source_path(root, key), "default"
 
 
 def source_path(root: Path, key: str, fallback: str | Path | None = None) -> Path:
@@ -120,14 +75,12 @@ def source_path(root: Path, key: str, fallback: str | Path | None = None) -> Pat
     Existing consumers migrate in 03B/03C/05. New consumers must use
     resolve_source and require_source rather than checking Path.exists().
     """
-    candidate, origin = _source_candidate(root.resolve(), key, fallback)
-    # Discovery now retains invalid editable candidates for diagnostics. Do not
-    # expose those newly retained paths to legacy install/update consumers.
-    if origin == "editable_metadata":
-        observation = inspect_source(root, key, candidate, origin=origin)
-        if not observation.standalone_eligible:
+    candidate, _ = _source_candidate(root.resolve(), key, fallback)
+    if key in KNOWN_KEYS:
+        observation = resolve_source(root, key)
+        if not observation.standalone_eligible and observation.source_kind != "missing":
             raise SourceLocationError(f"{key}: {observation.diagnostic}")
-    return candidate.resolve()
+    return candidate
 
 
 def resolve_source(root: Path, key: str) -> SourceObservation:
@@ -223,20 +176,6 @@ def validate_editable_entry_point(root: Path, entry_point) -> None:
         raise SourceLocationError(f"{component.key}: editable entry point blocked: {exc}") from exc
 
 
-def _not_embedded(root: Path, path: Path) -> bool:
-    resolved_root = root.resolve()
-    return path != resolved_root and resolved_root not in path.parents and "modules" not in path.parts
-
-
-def _git_top(path: Path) -> Path | None:
-    import subprocess
-    try:
-        result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True, check=False)
-    except (OSError, ValueError):
-        return None
-    return Path(result.stdout.strip()).resolve() if result.returncode == 0 and result.stdout.strip() else None
-
-
 def validate_source_path(root: Path, key: str, raw_path: str) -> Path:
     """Require the canonical static identity and standalone ownership observation."""
     if key not in KNOWN_KEYS:
@@ -245,26 +184,22 @@ def validate_source_path(root: Path, key: str, raw_path: str) -> Path:
         raise SourceLocationError("Provide a nonempty absolute source directory.")
     observation = inspect_source(root, key, raw_path)
     if observation.source_kind == "prohibited":
-        raise SourceLocationError("Source must be outside PAH and outside embedded modules/: " + observation.diagnostic)
+        raise SourceLocationError(observation.diagnostic)
     if not observation.standalone_eligible:
         raise SourceLocationError(observation.diagnostic)
     return Path(observation.resolved_path)
 
 
 def configure_source(root: Path, key: str, path: str | None) -> Path | None:
-    """Persist or clear one location atomically. No files outside host state change."""
+    """Compatibility API: confirm a canonical source, never install external pointers."""
     if key not in KNOWN_KEYS:
         raise SourceLocationError(f"Unrecognized standalone component: {key}")
-    if _env_override(key):
-        raise SourceLocationError(f"Environment override for {key} is active; remove it before editing the saved location.")
-    selected = validate_source_path(root, key, path) if path is not None else None
-    settings = dict(_settings(root))
-    if selected is not None:
-        settings[key] = str(selected)
-    else:
-        settings.pop(key, None)
-    _write_settings(root, settings)
-    return selected
+    if path is None:
+        return None
+    canonical = managed_source_path(root, key)
+    if Path(path).expanduser() != canonical:
+        raise SourceLocationError(f"Managed source is fixed at {canonical}. Clone or import into modules/ through installation setup.")
+    return validate_source_path(root, key, path)
 
 
 def _write_settings(root: Path, settings: dict[str, str]) -> None:
@@ -286,20 +221,14 @@ def _write_settings(root: Path, settings: dict[str, str]) -> None:
 
 def source_configuration(root: Path) -> dict:
     """Read-only configuration view; source validity is not runtime readiness."""
-    try:
-        saved = _settings(root)
-        error = None
-    except SourceLocationError as exc:
-        saved, error = {}, str(exc)
     records = []
     for key, component in ECOSYSTEM.components.items():
         observation = resolve_source(root, key).to_dict()
-        override = _env_override(key) if key in KNOWN_KEYS else None
         records.append({**observation, "label": component.label,
-                        "saved_path": saved.get(key), "environment_override": override,
-                        "editable": key in KNOWN_KEYS and not override and error is None})
+                        "saved_path": None, "environment_override": None,
+                        "editable": False})
     return {"schema": "pah-source-configuration@1", "host_root": str(root.resolve()),
-            "config_path": str(config_file(root)), "configuration_error": error,
+            "config_path": str(root.resolve() / "modules"), "configuration_error": None,
             "components": records, "installation_verified": False,
             "execution_authorized": False}
 
@@ -368,6 +297,8 @@ def import_portable_sources(root: Path, document: dict, base: Path, *, apply: bo
             raise SourceLocationError(f"{key}: portable mapping cannot be resolved: {exc}") from exc
         if resolved == base or not resolved.is_relative_to(base):
             raise SourceLocationError(f"{key}: portable mapping escapes the selected base.")
+        if candidate != managed_source_path(root, key):
+            raise SourceLocationError("Portable source pointers are retired; use managed modules/ acquisition.")
         selected = validate_source_path(root, key, str(candidate))
         if selected != resolved or not selected.is_relative_to(base):
             raise SourceLocationError(f"{key}: source changed during portable mapping validation.")
@@ -421,13 +352,13 @@ def main(argv: list[str] | None = None) -> int:
     inspect_parser.add_argument("key", choices=sorted(set(ECOSYSTEM.components) | set(ECOSYSTEM.aliases)))
     inspect_parser.add_argument("--path", type=Path, help="Inspect an explicit candidate instead of resolving it")
     inspect_parser.add_argument("--bundle-root", type=Path, help="Proposed bundle context; never grants install eligibility")
-    set_parser = actions.add_parser("set", help="Choose an existing standalone source (ZIP or Git)")
+    set_parser = actions.add_parser("set", help="Confirm the canonical managed source")
     set_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     set_parser.add_argument("path")
     archive_parser = actions.add_parser("acquire-zip", help="Validate and extract a local ZIP into a new standalone directory")
     archive_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     archive_parser.add_argument("archive", type=Path)
-    archive_parser.add_argument("--destination", type=Path, required=True)
+    archive_parser.add_argument("--destination", type=Path, help="Defaults to canonical managed module directory")
     archive_parser.add_argument("--register", action="store_true", help="Also save the validated new source location")
     for action in ("plan-clone", "acquire-git"):
         git_parser = actions.add_parser(action, help="Plan or explicitly acquire one Git source")
@@ -438,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
         if action == "acquire-git":
             git_parser.add_argument("--allow-network", action="store_true", help="Deprecated; host external policy controls permission")
             git_parser.add_argument("--register", action="store_true")
-    reset_parser = actions.add_parser("reset", help="Remove a saved source location")
+    reset_parser = actions.add_parser("reset", help="Legacy no-op; managed paths are fixed")
     reset_parser.add_argument("key", choices=sorted(KNOWN_KEYS))
     args = parser.parse_args(argv)
     try:
@@ -466,14 +397,14 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, indent=2, sort_keys=True))
         elif args.action == "acquire-zip":
             from .source_acquisition import acquire_zip
-            result = acquire_zip(args.root, args.key, args.archive, args.destination, register=args.register)
+            result = acquire_zip(args.root, args.key, args.archive, args.destination or managed_source_path(args.root, args.key), register=args.register)
             print(json.dumps(result, indent=2, sort_keys=True))
         elif args.action == "set":
             selected = configure_source(args.root, args.key, args.path)
-            print(f"{args.key}: {selected} (configuration saved; source unchanged)")
+            print(f"{args.key}: {selected} (canonical managed source confirmed; source unchanged)")
         elif args.action == "reset":
             configure_source(args.root, args.key, None)
-            print(f"{args.key}: saved mapping cleared; normal discovery resumes (source unchanged)")
+            print(f"{args.key}: managed path unchanged; legacy mappings are ignored")
         else:
             for key in sorted(KNOWN_KEYS):
                 observation = inspect_resolved_source(args.root, key)

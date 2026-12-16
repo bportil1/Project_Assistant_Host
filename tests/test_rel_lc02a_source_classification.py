@@ -81,8 +81,8 @@ def test_missing_archive_and_invalid_file(host, tmp_path):
 
 def test_prohibited_embedded_and_alias(host, tmp_path):
     path = source(host / 'modules' / 'pyPIQUE')
-    assert inspect_source(host, 'pypique', path).source_kind == 'prohibited'
-    assert inspect_source(host, 'pypique', path, bundle_root=host).source_kind == 'prohibited'
+    assert inspect_source(host, 'pypique', path).source_kind == 'extracted'
+    assert not inspect_source(host, 'pypique', path, bundle_root=host).standalone_eligible
     standalone = source(tmp_path / 'real')
     alias = host / 'modules' / 'alias'
     alias.symlink_to(standalone, target_is_directory=True)
@@ -127,26 +127,24 @@ def test_git_environment_cannot_retarget_ownership(host, tmp_path, monkeypatch):
 
 
 def test_resolver_origins_and_no_silent_fallback(host, tmp_path, monkeypatch):
-    default = source(tmp_path / 'pyPIQUE')
+    default = source(host / 'modules' / 'pyPIQUE')
     assert inspect_resolved_source(host, 'pypique').origin == 'default'
     saved = source(tmp_path / 'saved')
-    configure_source(host, 'pypique', str(saved))
-    assert inspect_resolved_source(host, 'pypique').origin == 'saved'
-    assert source_path(host, 'pypique') == saved
-    wrong = source(tmp_path / 'wrong', 'other')
-    monkeypatch.setenv('PAH_SOURCE_PYPIQUE', str(wrong))
-    result = inspect_resolved_source(host, 'pypique')
-    assert (result.origin, result.status, result.resolved_path) == ('environment', 'invalid', str(wrong))
+    from pah.source_locations import SourceLocationError
+    with pytest.raises(SourceLocationError, match='fixed'):
+        configure_source(host, 'pypique', str(saved))
+    monkeypatch.setenv('PAH_SOURCE_PYPIQUE', str(saved))
+    assert source_path(host, 'pypique') == default
     monkeypatch.setenv('PAH_SOURCE_PYPIQUE', 'relative')
-    assert inspect_resolved_source(host, 'pypique').status == 'invalid'
-    assert default.exists()
+    assert inspect_resolved_source(host, 'pypique').standalone_eligible
 
 
 def test_editable_source_origin(host, tmp_path, monkeypatch):
-    import pah.source_locations as locations
-    path = source(tmp_path / 'editable')
-    monkeypatch.setattr(locations, '_editable_install_path', lambda *_: path)
-    assert inspect_resolved_source(host, 'pypique').origin == 'editable_metadata'
+    from importlib import metadata
+    source(tmp_path / 'editable')
+    monkeypatch.setattr(metadata, 'distribution', lambda *_: pytest.fail('must not discover editable metadata'))
+    result = inspect_resolved_source(host, 'pypique')
+    assert result.origin == 'default' and result.status == 'missing'
 
 
 def test_companion_and_host(host):

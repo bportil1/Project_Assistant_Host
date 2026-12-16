@@ -52,6 +52,14 @@ def test_legacy_projection_parity():
     for row in evidence['python']:
         if row['key'] in ('code_analyzer', 'tech_documents', 'reference_manager'):
             row['pah_entry_points'] = [['pah.runtimes', row['key']]]
+    # PAH-RESET changes installation paths, not scientific owner contracts.
+    for row in evidence['python']:
+        for field in ('path', 'install_spec'):
+            if row[field].startswith('../'):
+                row[field] = 'modules/' + row[field][3:]
+    for row in evidence['git']:
+        if row['path'].startswith('../'):
+            row['path'] = 'modules/' + row['path'][3:]
     assert json.loads(json.dumps([asdict(c) for c in PYTHON_COMPONENTS])) == evidence['python']
     actual_git = []
     for c in GIT_COMPONENTS:

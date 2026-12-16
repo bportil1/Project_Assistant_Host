@@ -11,7 +11,7 @@
 <body>
 <main class="setup-page" aria-labelledby="setupTitle">
   <header><p class="welcome-kicker">Project Assistant Host</p><h1 id="setupTitle">Installation setup</h1>
-    <p>Choose a profile, acquire missing standalone sources, then review installation. Existing projects and workspace selections are unchanged.</p>
+    <p>Choose a profile, acquire missing modules into PAH/modules/, then review installation. Existing projects and workspace selections are unchanged.</p>
     <div class="welcome-actions">{% set navigation_surface = "setup" %}{% include "host_navigation.html" %}<button id="setupRefresh" type="button">Refresh observations</button></div>
   </header>
   <p id="setupStatus" role="status" aria-live="polite">Checking local installation…</p>
@@ -29,10 +29,10 @@
     <ul id="setupSources" aria-label="Selected component observations"></ul>
     <fieldset id="setupAcquisition" hidden disabled>
       <legend id="setupAcquireTitle">Manage source</legend>
-      <label for="setupMethod">Source method</label><select id="setupMethod"><option value="git">Clone Git repository</option><option value="zip">Import local ZIP</option><option value="locate">Register existing directory</option></select>
+      <label for="setupMethod">Source method</label><select id="setupMethod"><option value="git">Clone Git repository</option><option value="zip">Import local ZIP</option><option value="locate">Clone existing local Git repository</option></select>
       <div id="setupGitFields"><label for="setupRemote">Repository remote (blank uses configured remote)</label><input id="setupRemote" autocomplete="off" placeholder="SSH/HTTPS or absolute local Git path"><label for="setupBranch">Branch or tag (optional)</label><input id="setupBranch" autocomplete="off"><button id="setupSaveRemote" type="button">Save remote settings</button></div>
       <div id="setupPathFields" hidden><label for="setupPath">Absolute local source or archive path</label><input id="setupPath" autocomplete="off"></div>
-      <div id="setupDestinationFields"><label for="setupDestination">Destination (blank uses canonical default)</label><input id="setupDestination" autocomplete="off"></div>
+      <div id="setupDestinationFields" hidden><label for="setupDestination">Managed destination (fixed)</label><input id="setupDestination" autocomplete="off"></div>
       <p id="setupConfiguredRemote"></p>
       <button id="setupSourceReview" type="button">Review source action</button><button id="setupSourceClose" type="button">Cancel source action</button>
     </fieldset>
@@ -42,7 +42,7 @@
     <fieldset id="setupInstallation" disabled>
       <label for="setupMode">Dependency mode</label><select id="setupMode"><option value="offline">Offline — existing local dependencies</option><option value="online">Online — authorized dependency downloads</option></select>
       <p>Uses the existing PAH virtual environment. Stop all other PAH sessions and applications first. Installation may modify shared dependencies and requires a host restart.</p>
-      <button id="setupInstallReview" type="button">Review installation</button>
+      <button id="setupInstallReview" type="button">Review / reconcile installation</button>
     </fieldset>
     <pre id="setupJob" role="status" aria-live="polite" hidden></pre>
   </section>

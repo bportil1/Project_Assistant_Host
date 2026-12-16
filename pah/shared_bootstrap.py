@@ -180,7 +180,7 @@ def _sources(root: Path) -> tuple[Path, ...]:
 def _installed_version(python: Path, root: Path) -> str | None:
     # Use the target venv, never the Python interpreter executing this setup.
     result = subprocess.run(
-        [str(python), "-c", "from importlib.metadata import version, PackageNotFoundError; "
+        [str(python), "-I", "-c", "from importlib.metadata import version, PackageNotFoundError; "
          "\ntry: print(version('pah-shared'))\nexcept PackageNotFoundError: pass"],
         cwd=root,
         text=True,
@@ -193,6 +193,35 @@ def _installed_version(python: Path, root: Path) -> str | None:
         )
     return result.stdout.strip() or None
 
+
+
+def installed_source_error(python: Path, root: Path, source: Path, version: str) -> str | None:
+    """Verify the actual target interpreter, not the source pointer or host process."""
+    from .offline_provisioning import _offline_env
+    snippet = """import json
+from importlib.metadata import distribution
+from pathlib import Path
+from urllib.parse import urlparse, unquote
+import pah_shared
+info = json.loads(distribution('pah-shared').read_text('direct_url.json') or '{}')
+url = urlparse(info.get('url', ''))
+path = str(Path(unquote(url.path)).resolve()) if url.scheme == 'file' and url.netloc in ('', 'localhost') else None
+print(json.dumps({'editable': info.get('dir_info', {}).get('editable') is True, 'source': path,
+                  'import': str(Path(pah_shared.__file__).resolve()),
+                  'runtime': getattr(pah_shared, '__version__', None)}))
+"""
+    result = subprocess.run([str(python), "-I", "-c", snippet], cwd=root, env=_offline_env(),
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        return "Cannot import installed PAH_Shared in the configured interpreter; reinstall from managed source."
+    try:
+        data = json.loads(result.stdout)
+        if (not data['editable'] or data['source'] != str(source.resolve())
+                or not Path(data['import']).is_relative_to(source.resolve()) or data['runtime'] != version):
+            return "Installed PAH_Shared does not match the managed source and runtime version; install / reconcile required infrastructure."
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return "Cannot verify installed PAH_Shared source identity; reconcile installation."
+    return None
 
 
 # These two assets are the SU-02 interactive graph-view contract required by
@@ -315,11 +344,14 @@ def bootstrap_pah_shared(
             cwd=root,
         )
         installed = _installed_version(python, root)
-        if installed is None or not satisfies_all(installed, constraints):
+        if installed is None or installed != version or not satisfies_all(installed, constraints):
             raise SharedBootstrapError(
                 "PAH_Shared installation did not satisfy the declared requirements: "
                 f"{', '.join(constraints)}; found {installed or 'none'}."
             )
+        problem = installed_source_error(python, root, source, version)
+        if problem:
+            raise SharedBootstrapError(problem)
         if _graph_assets_required(installed):
             missing = _installed_missing_graph_assets(python, root)
             if missing:
@@ -329,14 +361,6 @@ def bootstrap_pah_shared(
                 )
         return installed
 
-    # An explicit override is authoritative: do not silently accept a wheel
-    # when the user selected an incompatible or missing checkout.
-    if os.environ.get("PAH_SHARED_SOURCE"):
-        raise SharedBootstrapError(
-            "no compatible local source at PAH_SHARED_SOURCE; "
-            f"expected {', '.join(constraints)}, checked {', '.join(candidates) or 'none'}."
-        )
-
     # An installed wheel alone is not evidence of an up-to-date source checkout.
     # Refuse it rather than silently reusing potentially stale browser assets.
     available = ", ".join(candidates) if candidates else "no installable local source found"
@@ -344,6 +368,6 @@ def bootstrap_pah_shared(
         "PAH_Shared has no compatible local source satisfying PAH/pyPIQUE requirements. "
         f"Constraints: {', '.join(constraints)}. Available: {available}; "
         f"installed: {installed or 'none'}. "
-        "Pull a compatible sibling checkout or point PAH_SHARED_SOURCE to one. "
+        "Update or acquire the managed modules/PAH_Shared checkout, then reinstall. "
         "The vendored 0.3 snapshot cannot satisfy the 0.4 graph-view contract."
     )

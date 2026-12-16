@@ -85,9 +85,6 @@ def _environment(plan):
     env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INPUT='1', PIP_DISABLE_PIP_VERSION_CHECK='1', GIT_ALLOW_PROTOCOL='file')
     if plan['mode'] == 'offline':
         env.update(PAH_LOCAL_ONLY='1', PIP_NO_INDEX='1')
-    for source in plan['sources']:
-        if source['key'] != 'pah':
-            env['PAH_SOURCE_' + source['key'].upper()] = source['path']
     return env
 
 

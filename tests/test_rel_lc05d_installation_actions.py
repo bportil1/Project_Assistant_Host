@@ -21,8 +21,8 @@ def host(tmp_path, monkeypatch):
     for key in ('pah', 'pah_shared', 'ml_lab'):
         monkeypatch.delenv('PAH_SOURCE_' + key.upper(), raising=False)
         c = ECOSYSTEM.component(key)
-        path = root if key == 'pah' else tmp_path / c.repository_name
-        path.mkdir()
+        path = root if key == 'pah' else root / "modules" / c.repository_name
+        path.mkdir(parents=True, exist_ok=True)
         (path / 'pyproject.toml').write_text('[build-system]\nrequires=["setuptools>=68"]\nbuild-backend="setuptools.build_meta"\n[project]\nname="'+c.package.distribution+'"\nversion="0.4.0"\n')
     python = actions._venv_python(root)
     python.parent.mkdir(parents=True)
@@ -63,7 +63,7 @@ def test_invalid_review(host,req):
 
 
 def test_missing_shared_blocks_installation(host):
-    shutil.rmtree(host.parent / 'PAH_Shared')
+    shutil.rmtree(host / 'modules/PAH_Shared')
     with pytest.raises(actions.InstallationActionError,match='pah_shared'): actions.review_installation(host, request())
 
 
@@ -71,12 +71,12 @@ def test_missing_venv_and_direct_reference_block(host):
     cfg=host/'.venv/pyvenv.cfg'; cfg.unlink()
     with pytest.raises(actions.InstallationActionError,match='venv'): actions.review_installation(host,request())
     cfg.write_text("include-system-site-packages = false\n")
-    p=host.parent/'ML_Lab/pyproject.toml'; p.write_text(p.read_text()+'dependencies=["bad @ https://invalid.example/w.whl"]\n')
+    p=host/'modules/ML_Lab/pyproject.toml'; p.write_text(p.read_text()+'dependencies=["bad @ https://invalid.example/w.whl"]\n')
     with pytest.raises(actions.InstallationActionError,match='Direct-reference'): actions.review_installation(host,request())
 
 
 def test_stale_review_and_active_instances(host):
-    payload=submit(host); p=host.parent/'ML_Lab/pyproject.toml'; p.write_text(p.read_text()+'# changed\n')
+    payload=submit(host); p=host/'modules/ML_Lab/pyproject.toml'; p.write_text(p.read_text()+'# changed\n')
     jobs=actions.InstallationJobs()
     with pytest.raises(actions.InstallationActionError,match='stale'): jobs.start(host,payload)
     with pytest.raises(actions.InstallationActionError,match='Stop all'): jobs.start(host,submit(host),active_instances=lambda: True)
@@ -133,7 +133,7 @@ def test_installer_invokes_only_selected_setup_and_pip_check(host,monkeypatch,tm
     for _,kw in calls:
         assert kw['env']['PIP_NO_INDEX']=='1' and kw['env']['GIT_ALLOW_PROTOCOL']=='file'
         assert 'PIP_TARGET' not in kw['env'] and 'PIP_INDEX_URL' not in kw['env'] and 'PYTHONPATH' not in kw['env']
-        assert kw['env']['PAH_SOURCE_ML_LAB']==str(host.parent/'ML_Lab')
+        assert 'PAH_SOURCE_ML_LAB' not in kw['env']
 
 
 def test_http_review(host,tmp_path):

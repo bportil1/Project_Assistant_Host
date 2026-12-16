@@ -99,7 +99,7 @@ def setup_snapshot(root, *, registered=(), job=None, restart_required=False):
     missing = [row['key'] for row in rows if not row['source']['standalone_eligible']]
     unregistered = [row['key'] for row in rows if row['role'] == 'application' and
                     (row['installation_status'] != 'metadata_present' or not row['registered'])]
-    observed = shared['ready'] and not unregistered
+    observed = shared['ready'] and not unregistered and not missing
     busy = bool(job and job.get('state') in ('queued', 'running'))
     if busy:
         step = 'installing'

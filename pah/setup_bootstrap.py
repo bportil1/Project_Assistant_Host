@@ -40,7 +40,7 @@ def bootstrap_shared_source(root: Path, *, allow_network=False, remote=None,
     current = resolve_source(root, KEY)
     if current.standalone_eligible:
         if any(x is not None for x in (remote, archive, source)):
-            print('Eligible PAH_Shared source already exists; requested acquisition skipped. Relocate explicitly in Environment if needed.')
+            print('Eligible PAH_Shared source already exists; requested acquisition skipped. Existing managed checkout is preserved.')
         return None
     print('\n== Required infrastructure: PAH_Shared ==')
     print(f'{current.status}: {current.diagnostic}')
@@ -65,7 +65,7 @@ def bootstrap_shared_source(root: Path, *, allow_network=False, remote=None,
                 prompted = True
                 if plan:
                     print(f"Configured remote: {plan['clone']['remote']}")
-                print('Choose a source: [g] Git clone, [z] local ZIP, [l] existing directory, [d] defer.')
+                print('Choose a source: [g] Git clone, [z] local ZIP, [l] clean local Git checkout, [d] defer.')
                 choice = _ask('Source method [d]: ').lower()
                 if choice == 'g':
                     entered = _ask('Exact repository remote (blank uses configured remote): ')
@@ -78,9 +78,6 @@ def bootstrap_shared_source(root: Path, *, allow_network=False, remote=None,
                     request = _request('zip' if choice == 'z' else 'locate', path=path)
                 else:
                     return 'PAH_Shared acquisition deferred.'
-                if request['method'] != 'locate':
-                    destination = _absolute(_ask('Destination (blank uses canonical location): '))
-                    request['destination'] = destination
                 plan = None
         if plan is None:
             plan = review_acquisition(root, request)
@@ -102,6 +99,103 @@ def bootstrap_shared_source(root: Path, *, allow_network=False, remote=None,
         return None
     except (ValueError, OSError, RuntimeError) as exc:
         return f'PAH_Shared acquisition incomplete: {exc}'
+
+
+def import_local_repositories(root: Path, base: Path, keys, *, strict: bool) -> None:
+    """One explicit migration action: clone selected repos, leave originals alone.
+
+    Review all candidates before acquiring any. Each publication is atomic, not
+    the whole set; an interrupted import retains already completed clones.
+    """
+    from .source_locations import SOURCE_NAMES
+    base = base.expanduser().resolve(strict=True)
+    if not base.is_dir():
+        raise SourceLocationError("Local import base must be a directory.")
+    reviewed = []
+    for key in keys:
+        if key not in SOURCE_NAMES:
+            continue
+        existing = resolve_source(root, key)
+        if existing.standalone_eligible:
+            continue
+        if existing.source_kind != 'missing':
+            raise SourceLocationError(f"{key}: {existing.diagnostic}")
+        seed = base / SOURCE_NAMES[key]
+        if not seed.exists() and not seed.is_symlink() and not strict and key != KEY:
+            continue
+        if seed.is_symlink() or not seed.resolve().is_relative_to(base):
+            raise SourceLocationError(f"{key}: local import candidate must not redirect outside the selected base.")
+        request = {'key': key, 'method': 'locate', 'remote': None, 'branch': None,
+                   'path': str(seed), 'destination': None}
+        reviewed.append((request, review_acquisition(root, request)))
+    for request, plan in reviewed:
+        result = execute_acquisition(root, {'request': request, 'plan_token': plan['plan_token'], 'allow_network': False})
+        print(f"{request['key']}: imported independent clone at {result['destination']}")
+
+
+
+def acquire_selected_sources(root: Path, keys, *, shared_remote=None,
+                             shared_zip=None, shared_source=None) -> None:
+    """Acquire only missing selected managed sources using reviewed acquisition.
+
+    Validate all acquisition requests before publishing any clone. A later Git
+    failure can still leave earlier successful clones; no package installation
+    starts until the selected source set is complete. No URL is inferred.
+    """
+    reviewed = []
+    errors = []
+    for key in keys:
+        if key == 'pah':
+            continue
+        current = resolve_source(root, key)
+        if current.standalone_eligible:
+            continue
+        if current.source_kind != 'missing':
+            errors.append(f'{key}: {current.diagnostic}')
+            continue
+        request = dict(key=key, method='git', remote=None, branch=None,
+                       path=None, destination=None)
+        if key == KEY:
+            if shared_source is not None:
+                request.update(method='locate', path=_absolute(shared_source))
+            elif shared_zip is not None:
+                request.update(method='zip', path=_absolute(shared_zip))
+            elif shared_remote is not None:
+                request.update(remote=shared_remote)
+        try:
+            plan = review_acquisition(root, request)
+            if plan['network_blocked']:
+                raise SourceLocationError('Host external communication policy: ' +
+                                          ' '.join(plan['network_policy']['blockers']))
+            reviewed.append((request, plan))
+        except (ValueError, OSError, RuntimeError) as exc:
+            errors.append(f'{key}: {exc}')
+    if errors:
+        raise SourceLocationError('Selected managed source acquisition blocked:\n  - ' + '\n  - '.join(errors))
+    for request, plan in reviewed:
+        result = execute_acquisition(root, {'request': request, 'plan_token': plan['plan_token'],
+                                            'allow_network': plan['network_required']})
+        print(f"{request['key']}: acquired {result['destination']}")
+
+
+def update_selected_sources(root: Path, keys, *, refresh: bool = False) -> None:
+    """Fast-forward existing selected managed clones, then let setup reinstall.
+
+    Plan the complete set before any branch advance. Refresh is an explicit
+    opt-in; repository_updates enforces the universal external policy and safe
+    Git transport. No reset, stash, checkout switching or host update here.
+    """
+    from .repository_updates import plan_update, refresh_upstream, apply_update
+    keys = tuple(key for key in keys if key != 'pah')
+    plans = [plan_update(root, key) for key in keys]
+    if refresh:
+        for key in keys:
+            refresh_upstream(root, key)
+        plans = [plan_update(root, key) for key in keys]
+    for plan in plans:
+        result = apply_update(root, plan['key'], plan_token=plan['plan_token'])
+        print(f"{plan['key']}: {'fast-forwarded' if result['changed'] else 'already current'} "
+              f"({result['new'][:10]}); installation reconciliation follows")
 
 
 def repair_guidance():

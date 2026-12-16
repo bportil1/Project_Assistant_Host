@@ -84,8 +84,42 @@ def _distribution(path: Path) -> tuple[str | None, str]:
     return name, ""
 
 
+def managed_source_path(root: Path, key: str) -> Path:
+    """Single installation location; independent repository ownership."""
+    owner = ECOSYSTEM.component(key)
+    if owner.role not in {"application", "infrastructure"} or not owner.repository_name:
+        raise ValueError(f"{key}: no managed module directory")
+    return root.resolve() / "modules" / owner.repository_name
+
+
+def managed_directory_error(root: Path) -> str | None:
+    """Reject redirects and tracked host contents; never retire gitlinks implicitly."""
+    root = root.resolve()
+    modules = root / "modules"
+    if modules.is_symlink() or (modules.exists() and not modules.is_dir()):
+        return "Managed modules/ must be a real directory, not a link or file."
+    state, top, detail = _git_root(root)
+    if state == "unknown" or (top is not None and top != root):
+        return "Cannot verify host Git ownership: " + detail
+    if state == "git":
+        ignore = root / ".gitignore"
+        if not ignore.is_file() or "/modules/" not in ignore.read_text(encoding="utf-8").splitlines():
+            return "Host .gitignore must contain /modules/ before acquisition."
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_ALLOW_PROTOCOL="file", GIT_OPTIONAL_LOCKS="0")
+        tracked = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", "modules/"],
+                                 env=env, capture_output=True, check=False)
+        if tracked.returncode or tracked.stdout:
+            return "Host index contains modules/ entries or cannot be checked. Retire tracked legacy entries explicitly before acquisition."
+        ignored = subprocess.run(["git", "-C", str(root), "check-ignore", "--no-index", "--", "modules/.pah-ignore-probe"],
+                                 env=env, capture_output=True, check=False)
+        if ignored.returncode != 0:
+            return "Host modules/ must be excluded by .gitignore before acquisition."
+    return None
+
+
 def inspect_source(host_root: Path, component_id: str, candidate: str | Path | None,
-                   *, origin: str = "explicit", bundle_root: Path | None = None) -> SourceObservation:
+                   *, origin: str = "explicit", bundle_root: Path | None = None, managed_staging: bool = False) -> SourceObservation:
     """Classify one candidate without mutating files or running project code.
 
     bundle_root is an explicit proposed distribution context, not a verified
@@ -119,16 +153,27 @@ def inspect_source(host_root: Path, component_id: str, candidate: str | Path | N
         if bundle_root is not None and not bundle_root.expanduser().is_absolute():
             return record("invalid", "invalid", "Proposed bundle root must be absolute.")
         bundle = bundle_root.expanduser().resolve() if bundle_root is not None else None
-        # Never reinterpret embedded install copies as bundle sources.
-        if "modules" in lexical.parts or "modules" in resolved.parts:
-            return record("prohibited", "invalid", "Embedded modules/ paths are prohibited.")
+        managed = False
+        if component.role in {"application", "infrastructure"}:
+            canonical = managed_source_path(host, component.key)
+            managed = lexical == canonical or (managed_staging and lexical.parent.parent == canonical.parent
+                and lexical.name == "source" and lexical.parent.name.startswith((".pah-clone-", ".pah-acquire-")))
+        if managed:
+            problem = managed_directory_error(host)
+            if problem:
+                return record("prohibited", "invalid", problem)
+            if resolved != lexical or lexical.is_symlink():
+                return record("prohibited", "invalid", "Managed source must not be a symbolic link.")
+            marker = lexical / ".git"
+            if marker.is_symlink() or marker.is_file():
+                return record("prohibited", "invalid", "Managed Git sources must be independent clones, not gitlinks or linked worktrees.")
         in_bundle = bundle is not None and (resolved == bundle or bundle in resolved.parents)
         if bundle is not None and not in_bundle:
             return record("invalid", "invalid", "Candidate is outside the proposed bundle root.")
-        if component.role != "host" and (resolved == host or host in resolved.parents
+        if component.role != "host" and not managed and (resolved == host or host in resolved.parents
                                          or lexical == host or host in lexical.parents
                                          or lexical == host_root.absolute() or host_root.absolute() in lexical.parents) and not in_bundle:
-            return record("prohibited", "invalid", "Standalone source must be outside PAH.")
+            return record("prohibited", "invalid", "Use the canonical managed modules/ directory.")
         if not resolved.exists():
             if lexical.is_symlink():
                 return record("invalid", "invalid", "Source symbolic link has no target.")
@@ -142,9 +187,9 @@ def inspect_source(host_root: Path, component_id: str, candidate: str | Path | N
         git_state, git_top, git_detail = _git_root(resolved)
         if git_state == "unknown":
             return record("unknown", "unverified", git_detail)
-        if git_top is not None and git_top != resolved and not (in_bundle and git_top == bundle):
+        if git_top is not None and git_top != resolved and not (in_bundle and git_top == bundle) and not (managed and git_top == host and not (resolved / ".git").exists()):
             return record("nested", "invalid", "Candidate is inside another Git checkout; select the independent root.")
-        kind = "bundled" if in_bundle else "git" if git_state == "git" else "extracted"
+        kind = "bundled" if in_bundle else "git" if git_top == resolved else "extracted"
         if kind not in component.source_kinds:
             return record(kind, "invalid", "Source kind is not declared for this component.")
         observed, detail = _distribution(resolved)

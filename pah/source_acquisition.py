@@ -13,34 +13,32 @@ import tempfile
 import zipfile
 import zlib
 
-from .source_classification import _git_root, inspect_source
-from .source_locations import (KNOWN_KEYS, SourceLocationError, _env_override,
-                               _settings, configure_source, validate_source_path)
+from .source_classification import inspect_source, managed_source_path, managed_directory_error
+from .source_locations import (KNOWN_KEYS, SourceLocationError,
+                               configure_source)
 
 
 class AcquisitionError(SourceLocationError):
     """Local acquisition refused or failed."""
 
 
-def _destination(root: Path, destination: Path) -> Path:
+def _destination(root: Path, key: str, destination: Path) -> Path:
     raw = destination.expanduser()
-    if not raw.is_absolute():
-        raise AcquisitionError("Destination must be an absolute path.")
+    target = managed_source_path(root, key)
+    if raw != target:
+        raise AcquisitionError(f"Acquisition destination is fixed at {target}.")
+    problem = managed_directory_error(root)
+    if problem:
+        raise AcquisitionError(problem)
     if raw.exists() or raw.is_symlink():
         raise AcquisitionError(f"Destination already exists; will not overwrite: {raw}")
-    try:
-        target = raw.resolve()
-        host = root.resolve()
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise AcquisitionError(f"Cannot resolve destination: {exc}") from exc
-    if "modules" in raw.parts or "modules" in target.parts or target == host or host in target.parents or raw == host or host in raw.parents:
-        raise AcquisitionError("Destination must be outside PAH and embedded modules/.")
-    if not target.parent.is_dir():
-        raise AcquisitionError("Destination parent must be an existing directory.")
-    state, _, detail = _git_root(target.parent)
-    if state != "non_git":
-        raise AcquisitionError("Destination parent is inside a Git checkout or ownership is unverified: " + detail)
     return target
+
+
+def _prepare_destination(root: Path, key: str, destination: Path) -> Path:
+    target = _destination(root, key, destination)
+    target.parent.mkdir(exist_ok=True)
+    return _destination(root, key, destination)
 
 
 def _members(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, tuple[str, ...], bool]]:
@@ -123,11 +121,8 @@ def acquire_zip(root: Path, key: str, archive: Path, destination: Path, *, regis
     observation = inspect_source(root, key, archive)
     if observation.source_kind != "archive":
         raise AcquisitionError("Provide an existing absolute local ZIP candidate: " + observation.diagnostic)
-    target = _destination(root, destination)
-    if register:
-        if _env_override(key):
-            raise AcquisitionError(f"Environment override for {key} is active; registration would be ineffective.")
-        _settings(root)  # reject malformed configuration before any extraction
+    target = _destination(root, key, destination)
+    target = _prepare_destination(root, key, destination)
     try:
         with zipfile.ZipFile(observation.resolved_path) as zf:
             members = _members(zf)
@@ -158,8 +153,10 @@ def acquire_zip(root: Path, key: str, archive: Path, destination: Path, *, regis
                         shutil.copyfileobj(reader, writer)
                     if info.create_system == 3 and (info.external_attr >> 16) & 0o111:
                         output.chmod(0o755)
-                validate_source_path(root, key, str(stage))
-                if _destination(root, destination) != target:
+                checked = inspect_source(root, key, stage, managed_staging=True)
+                if not checked.standalone_eligible:
+                    raise AcquisitionError(checked.diagnostic)
+                if _destination(root, key, destination) != target:
                     raise AcquisitionError("Destination changed during extraction.")
                 _publish_new(stage, target)
     except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, zlib.error) as exc:

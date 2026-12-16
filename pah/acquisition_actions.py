@@ -14,10 +14,10 @@ import zipfile
 from .acquisition_settings import preview_clone
 from .core.file_locking import interprocess_lock
 from .source_acquisition import acquire_zip, _destination, _members
-from .source_classification import inspect_source
+from .source_classification import inspect_source, managed_source_path
 from .source_clone import acquire_git
-from .source_locations import (KNOWN_KEYS, SourceLocationError, _env_override,
-                               _settings, _source_candidate, configure_source,
+from .source_locations import (KNOWN_KEYS, SourceLocationError,
+                               _source_candidate, configure_source,
                                resolve_source)
 
 SCHEMA = 'pah-acquisition-review@1'
@@ -55,9 +55,7 @@ def _stream_digest(stream):
 def review_acquisition(root: Path, payload: object) -> dict:
     request = _request(payload)
     key, method = request['key'], request['method']
-    if _env_override(key):
-        raise SourceLocationError('An active source environment override prevents registration.')
-    saved = _settings(root).get(key)
+    saved = None
     current = resolve_source(root, key)
     plan = {'schema': SCHEMA, 'component_id': key, 'method': method,
             'previous_source': current.to_dict(), 'previous_saved_path': saved,
@@ -67,10 +65,19 @@ def review_acquisition(root: Path, payload: object) -> dict:
         clone = preview_clone(root, {k: request[k] for k in ('key','remote','branch','destination')})
         plan.update(clone=clone, destination=clone['destination'], network_required=clone['network_required'])
     elif method == 'locate':
-        observation = inspect_source(root, key, Path(request['path']), origin='explicit_registration')
-        if not observation.standalone_eligible:
-            raise SourceLocationError(observation.diagnostic)
-        plan.update(destination=observation.resolved_path, located=observation.to_dict())
+        # Explicit local seed, not a persistent pointer to another checkout.
+        observation = inspect_source(root, key, Path(request['path']), origin='explicit_local_seed')
+        if not observation.standalone_eligible or observation.source_kind != 'git':
+            raise SourceLocationError('Select an independent local Git checkout; use ZIP import for snapshots. ' + observation.diagnostic)
+        target = managed_source_path(root, key)
+        if Path(observation.resolved_path) == target:
+            plan.update(destination=str(target), located=observation.to_dict())
+        else:
+            from .source_clone import local_seed_details
+            details = local_seed_details(Path(observation.resolved_path))
+            clone = preview_clone(root, {'key': key, 'remote': observation.resolved_path,
+                                         'branch': details['branch'], 'destination': str(target)})
+            plan.update(destination=clone['destination'], located=observation.to_dict(), clone=clone, seed=details)
     else:
         if current.source_kind != 'missing' or current.standalone_eligible:
             raise SourceLocationError('Selected source is present or invalid; reuse it or repair its mapping before importing.')
@@ -78,12 +85,10 @@ def review_acquisition(root: Path, payload: object) -> dict:
         if observation.source_kind != 'archive':
             raise SourceLocationError('Select an existing absolute local ZIP file.')
         if request['destination'] is None:
-            candidate, origin = _source_candidate(root.resolve(), key)
-            if origin == 'editable_metadata':
-                raise SourceLocationError('Stale editable metadata is not destination authority; specify a destination.')
+            candidate, _ = _source_candidate(root.resolve(), key)
         else:
             candidate = Path(request['destination'])
-        target = _destination(root, candidate)
+        target = _destination(root, key, candidate)
         archive = Path(observation.resolved_path)
         # Validate archive names before review; actual extraction validates CRC and identity.
         try:
@@ -122,6 +127,15 @@ def execute_acquisition(root: Path, payload: object) -> dict:
                                  allow_network=allow, register=True, expected_plan=plan['clone'])
         elif method == 'zip':
             result = acquire_zip(root, key, Path(plan['archive']), Path(plan['destination']), register=True)
+        elif 'seed' in plan:
+            from .source_clone import local_seed_details
+            seed = Path(plan['located']['resolved_path'])
+            if local_seed_details(seed) != plan['seed']:
+                raise SourceLocationError('Local seed changed; review again.')
+            result = acquire_git(root, key, remote=str(seed), branch=plan['seed']['branch'],
+                                 destination=Path(plan['destination']), register=True,
+                                 expected_plan=plan['clone'], expected_commit=plan['seed']['commit'],
+                                 seed_origin=plan['seed']['origin'])
         else:
             selected = configure_source(root, key, plan['destination'])
             result = {'destination': str(selected), 'registered': True}

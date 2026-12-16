@@ -41,7 +41,7 @@ def test_real_local_clone_and_saved_remote(host):
     plan = actions.review_acquisition(host,req)
     assert plan['clone']['requested_branch_or_tag']=='main'
     assert not plan['network_required'] and not plan['execution_authorized']
-    assert not config_file(host).exists() and not (host.parent/'ML_Lab').exists()
+    assert not config_file(host).exists() and not (host/'modules/ML_Lab').exists()
     result = run(host,req,plan)
     assert result['registered'] and result['observed_commit'] and not result['installation_verified']
     assert resolve_source(host,'ml_lab').standalone_eligible
@@ -62,7 +62,7 @@ def test_network_requires_explicit_permission_and_offline_wins(host):
     assert plan['network_required']
     with pytest.raises(SourceLocationError,match='disabled'): run(host,req,plan)
     with pytest.raises(SourceLocationError,match='local-only'): run(host,req,plan,True)
-    assert not (host.parent/'ML_Lab').exists()
+    assert not (host/'modules/ML_Lab').exists()
 
 
 def archive(host, name='ml-lab'):
@@ -85,7 +85,7 @@ def test_archive_change_and_wrong_identity(host):
     archive(host,'wrong-owner')
     with pytest.raises(SourceLocationError,match='stale'): run(host,req,plan)
     with pytest.raises(SourceLocationError): run(host,req)
-    assert not (host.parent/'ML_Lab').exists() and not config_file(host).exists()
+    assert not (host/'modules/ML_Lab').exists() and not config_file(host).exists()
 
 
 def test_bad_archive_path_is_rejected_during_review(host):
@@ -95,20 +95,25 @@ def test_bad_archive_path_is_rejected_during_review(host):
 
 
 def test_locate_shared_without_installing(host):
-    source=host.parent/'other-shared'; source.mkdir()
-    (source/'pyproject.toml').write_text('[project]\nname="pah-shared"\n')
+    source = _local_source_remote(host.parent, 'pah_shared')
     req=request('locate',key='pah_shared',path=str(source)); plan=actions.review_acquisition(host,req)
     assert not config_file(host).exists()
     assert run(host,req,plan)['registered']
-    assert resolve_source(host,'pah_shared').resolved_path==str(source)
+    target = host/'modules/PAH_Shared'
+    assert resolve_source(host,'pah_shared').resolved_path==str(target)
+    assert (target/'.git').is_dir() and source.exists()
 
 
 def test_existing_source_preservation_and_override(host,monkeypatch):
-    path=host.parent/'ML_Lab'; path.mkdir(); (path/'pyproject.toml').write_text('[project]\nname="ml-lab"\n')
+    seed = _local_source_remote(host.parent, 'ml_lab')
+    run(host, request(remote=str(seed)))
+    path = host/'modules/ML_Lab'
     with pytest.raises(SourceLocationError,match='reuse'): actions.review_acquisition(host,request(remote='https://example.invalid/repo'))
     with pytest.raises(SourceLocationError): actions.review_acquisition(host,request('zip',path=str(archive(host))))
-    monkeypatch.setenv('PAH_SOURCE_ML_LAB',str(path))
-    with pytest.raises(SourceLocationError,match='override'): actions.review_acquisition(host,request('locate',path=str(path)))
+    monkeypatch.setenv('PAH_SOURCE_ML_LAB',str(seed))
+    assert resolve_source(host,'ml_lab').resolved_path == str(path)
+    with pytest.raises(SourceLocationError): actions.review_acquisition(host,request('locate',path=str(seed)))
+    assert (path/'.git').is_dir()
 
 
 @pytest.mark.parametrize('req',[None,{},request(key='research_search'),request('locate',path='/somewhere',remote='https://example.invalid'),request('zip',path='relative.zip'),request()|{'allow_network':True}])
@@ -166,7 +171,7 @@ def test_acquisition_service_rechecks_expected_git_plan(host):
     configure_remote(host,'ml_lab',str(seed),'another')
     with pytest.raises(SourceLocationError,match='plan changed'):
         acquire_git(host,'ml_lab',register=True,expected_plan=plan)
-    assert not (host.parent/'ML_Lab').exists()
+    assert not (host/'modules/ML_Lab').exists()
 
 
 def test_concurrent_review_execution_never_duplicates_checkout(host):

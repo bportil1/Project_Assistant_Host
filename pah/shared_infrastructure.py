@@ -53,7 +53,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
     """Report installed readiness and source availability independently.
 
     A locally available checkout is *not* proof of an installed package.
-    An installed compatible wheel may be ready without a Git/source checkout.
+    Managed host readiness requires the canonical source and matching editable runtime.
     Probe the intended PAH venv, never an arbitrary module's Python runtime.
     """
     root = Path(root).resolve()
@@ -70,6 +70,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         "constraints": [],
         "missing_assets": [],
         "source_available": False,
+        "source_version": None,
         "source_path": None,
         "source_error": None,
         "detail": None,
@@ -87,6 +88,8 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         return result
 
     try:
+        if observation.standalone_eligible:
+            result["source_version"] = shared_bootstrap._source_version(Path(observation.resolved_path))
         constraints = tuple(dict.fromkeys((*shared_bootstrap.declared_constraints(root),
             *(d.constraint for d in ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
         result["constraints"] = list(constraints)
@@ -96,6 +99,12 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
             result.update(status="missing", detail="PAH_Shared is not installed in the PAH environment")
         elif not shared_bootstrap.satisfies_all(installed, constraints):
             result.update(status="incompatible", detail="Installed version does not satisfy declared requirements")
+        elif not observation.standalone_eligible:
+            result.update(status="source_missing", detail="Acquire the managed modules/PAH_Shared source before installation.")
+        elif installed != result["source_version"]:
+            result.update(status="source_mismatch", detail="Installed version differs from managed source; reconcile installation.")
+        elif (problem := shared_bootstrap.installed_source_error(interpreter, root, Path(observation.resolved_path), installed)):
+            result.update(status="source_mismatch", detail=problem)
         else:
             if shared_bootstrap._graph_assets_required(installed):
                 missing = shared_bootstrap._installed_missing_graph_assets(interpreter, root)

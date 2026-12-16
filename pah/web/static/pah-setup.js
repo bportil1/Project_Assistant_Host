@@ -105,7 +105,7 @@
   };
   function methodFields() {
     const method=$('setupMethod').value;
-    $('setupGitFields').hidden=method!=='git'; $('setupPathFields').hidden=method==='git'; $('setupDestinationFields').hidden=method==='locate';
+    $('setupGitFields').hidden=method!=='git'; $('setupPathFields').hidden=method==='git'; $('setupDestinationFields').hidden=true;
   }
   async function openSource(row) {
     if (blocked() || dirty || review || sourceKey || !snapshot?.selection_saved) return;
@@ -136,10 +136,10 @@
       let lines;
       if (kind==='source') {
         if (plan.schema!=='pah-acquisition-review@1'||plan.component_id!==request.key||plan.method!==request.method||typeof network!=='boolean'||!plan.destination) throw new Error('Invalid source review.');
-        lines=[`Method: ${plan.method}`,`Destination / registered path: ${plan.destination}`,`Previous source: ${plan.previous_source?.candidate || 'none'}`];
+        lines=[`Method: ${plan.method}`,`Managed destination: ${plan.destination}`,`Previous source: ${plan.previous_source?.candidate || 'none'}`];
         if (plan.clone) lines.push(`Remote: ${plan.clone.remote}`,`Branch/tag: ${plan.clone.requested_branch_or_tag || 'remote HEAD'}`);
         if (plan.archive) lines.push(`Archive: ${plan.archive}`,`SHA-256: ${plan.archive_sha256}`);
-        lines.push('Registers source only. No installation.');
+        lines.push('Creates or reuses the managed source. No installation until the installation action.');
       } else {
         if (plan.schema!=='pah-installation-review@1'||plan.profile!==request.profile||plan.mode!==request.mode||!Array.isArray(plan.sources)||JSON.stringify(plan.components)!==JSON.stringify(request.components)) throw new Error('Invalid profile installation review.');
         lines=[`Profile: ${plan.profile}`,`Interpreter: ${plan.interpreter}`,`Dependency mode: ${plan.mode}`,...plan.sources.map(s=>`${s.key}: ${s.path}${s.extra?' ['+s.extra+']':''}`),'Modifies the existing host environment. No Git update or acquisition. Restart required.'];
@@ -152,7 +152,7 @@
   }
   $('setupSourceReview').onclick=()=>{
     const method=$('setupMethod').value;
-    prepare('source',{key:sourceKey,method,remote:method==='git'?nullable('setupRemote'):null,branch:method==='git'?nullable('setupBranch'):null,destination:method==='locate'?null:nullable('setupDestination'),path:method==='git'?null:nullable('setupPath')});
+    prepare('source',{key:sourceKey,method,remote:method==='git'?nullable('setupRemote'):null,branch:method==='git'?nullable('setupBranch'):null,destination:null,path:method==='git'?null:nullable('setupPath')});
   };
   $('setupInstallReview').onclick=()=>{ if (!$('setupInstallation').disabled) prepare('install',{...snapshot.selection,mode:$('setupMode').value}); };
   $('setupCancelReview').onclick=clearReview; $('setupNetwork').onchange=sync;
@@ -165,7 +165,7 @@
       const result=await post(action.kind==='source'?'/api/components/acquisition-execute':'/api/components/installation-start',{request:action.request,plan_token:action.plan.plan_token,allow_network});
       if (action.kind==='source' && (result.schema!=='pah-acquisition-result@1'||result.component_id!==action.request.key||result.destination!==action.plan.destination||result.registered!==true)) throw new Error('Source registration not confirmed.');
       if (action.kind==='install' && (result.schema!=='pah-installation-job@1'||result.job?.key!==action.plan.key)) throw new Error('Installation submission not confirmed.');
-      message=action.kind==='source'?'Source registered. Local state rechecked.':'Installation submitted. Observe job status below.';
+      message=action.kind==='source'?'Managed source ready. Local state rechecked.':'Installation submitted. Observe job status below.';
     } catch(e) {message=`Action failed or uncertain — ${e.message}. Local state rechecked; inspect before retrying.`;}
     busy=false;await refresh(); status(`${message}\n${$('setupStatus').textContent}`);
   };

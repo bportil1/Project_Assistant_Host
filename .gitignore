@@ -43,7 +43,7 @@ htmlcov/
 pah/web/static/vendor/ace/
 pah/web/static/vendor/xterm/
 
-# PAH is only the orchestration host; module source belongs to standalone repos.
+# Independent PAH-managed Git clones (never host-tracked or Git submodules).
 # Tracked legacy gitlinks must also be retired from the index before this ignore applies.
 /modules/
 

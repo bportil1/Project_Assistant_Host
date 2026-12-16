@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Retire PAH-owned Git gitlinks without deleting embedded working-tree data.
 
-Dry-run by default. Explicit --apply moves all legacy module directory entries
+Dry-run by default. Explicit --apply moves only tracked legacy gitlink directory entries
 into a sibling recovery directory, then stages deletion of index gitlinks only.
 The standalone source repositories are never accessed or modified.
 """
@@ -56,7 +56,8 @@ def inspect(root: Path) -> tuple[list[tuple[str, str]], list[str], list[Path]]:
     if (root / ".gitmodules").exists():
         raise RuntimeError("Apply the PAH source-ownership patch before retirement (.gitmodules still exists)")
     links, unexpected = tracked_gitlinks(root)
-    entries = sorted(modules.iterdir()) if modules.is_dir() else []
+    # Never move independent ignored clones. Only a tracked gitlink is legacy.
+    entries = [root / path for path, _ in links if (root / path).exists() or (root / path).is_symlink()]
     if any(p.is_symlink() for p in entries):
         raise RuntimeError("Found symlink inside modules; inspect it manually before retiring the directory")
     return links, unexpected, entries
@@ -75,7 +76,7 @@ def retire(root: Path, *, apply: bool = False) -> Path | None:
     for entry in entries:
         print(f"  {entry.name}/" if entry.is_dir() else f"  {entry.name}")
     if not links and not entries:
-        print("Already retired: no tracked gitlinks or embedded worktrees remain.")
+        print("No tracked legacy gitlinks; independent managed clones are left untouched.")
         return None
     if not apply:
         print("DRY RUN — nothing changed. Use --apply for recovery move and index cleanup.")

@@ -2,7 +2,7 @@
 
 The registry describes integration requirements without taking ownership away from
 standalone modules. Each module still owns its own pyproject and vendor scripts;
-PAH installs from sibling source repositories. No module source belongs under PAH/modules/.
+PAH installs independent repositories under its ignored modules/ directory.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class PythonComponent:
 
 @dataclass(frozen=True)
 class GitComponent:
-    """A standalone source repository adjacent to the PAH host."""
+    """An independent managed source repository under PAH/modules/."""
 
     key: str
     label: str

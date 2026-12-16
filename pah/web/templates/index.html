@@ -615,7 +615,7 @@
           <strong id="pahAcquireTitle">Manage source</strong>
           <span id="pahAcquireCurrent" class="small-muted"></span>
           <label for="pahAcquireMethod">Source method</label>
-          <select id="pahAcquireMethod"><option value="git">Clone Git repository</option><option value="zip">Import local ZIP archive</option><option value="locate">Register existing source directory</option></select>
+          <select id="pahAcquireMethod"><option value="git">Clone Git repository</option><option value="zip">Import local ZIP archive</option><option value="locate">Clone existing local Git repository</option></select>
           <div id="pahAcquireGitFields">
             <label for="pahAcquireRemote">Explicit remote (blank uses saved settings)</label>
             <input id="pahAcquireRemote" type="text" spellcheck="false" placeholder="SSH/HTTPS URL or absolute local Git path">
@@ -658,7 +658,7 @@
       </section>
       <section id="pahEnvInfrastructurePanel" role="tabpanel" aria-labelledby="pahEnvInfrastructureTab" data-env-panel="infrastructure" hidden>
         <h3 id="pahEnvInfrastructureTitle">Required Infrastructure</h3>
-        <p class="small-muted">PAH_Shared is shared infrastructure, required for PAH and not a scientific application. Readiness checks the configured PAH virtual environment, not the selected editor Python or every child interpreter. Source availability is a separate check. A diagnostic Core session may still open while required infrastructure is missing; that does not establish ecosystem readiness.</p>
+        <p class="small-muted">PAH_Shared is shared infrastructure, required for PAH and not a scientific application. Readiness checks the configured PAH virtual environment, not the selected editor Python or every child interpreter. Source is fixed at modules/PAH_Shared. Refresh only observes; Install / reconcile repairs the configured environment. A diagnostic Core session may still open while required infrastructure is missing; that does not establish ecosystem readiness.</p>
         <div class="pah-environment-infrastructure" aria-label="PAH_Shared infrastructure status">
           <strong>PAH_Shared <span class="pah-environment-required">Required</span></strong>
           <span id="pahEnvironmentSharedStatus" role="status" aria-live="polite">Checking installed package…</span>
@@ -673,25 +673,19 @@
       </section>
       <section id="pahEnvSourcesPanel" role="tabpanel" aria-labelledby="pahEnvSourcesTab" data-env-panel="sources" hidden>
         <h3>Sources, versions &amp; compatibility</h3>
-        <p class="pah-environment-scope">Scope: this PAH installation and its standalone source registry.</p>
+        <p class="pah-environment-scope">Scope: independent Git clones under this PAH installation’s ignored modules/ directory.</p>
         <p class="small-muted">A source checkout revision is not proof of the installed package version or runtime compatibility. Open the existing component manager for local inspection, reviewed repository updates and explicit compatibility checks.</p>
         <div class="pah-environment-actions">
           <button id="toolsComponentVersions" type="button"><span>Component Versions &amp; Sources…</span><span id="toolsComponentVersionsStatus" class="service-menu-meta">Check</span></button>
         </div>
-        <h4>Local source configuration</h4>
-        <p class="small-muted">Saved paths are separate from effective candidates. Changing a path does not move source files, reinstall packages or retarget existing instances. Restart PAH after reconciling editable installations.</p>
+        <h4>Managed source locations</h4>
+        <p class="small-muted">Managed source paths are fixed. Use Manage source to clone a repository or import a clean local checkout. Reconcile installed packages and restart PAH after installation.</p>
         <div class="pah-environment-actions">
           <button id="pahEnvironmentSourcesRefresh" type="button">Refresh local source observations</button>
         </div>
         <p id="pahEnvironmentSourcesStatus" role="status" class="small-muted">Source configuration not checked.</p>
         <ul id="pahEnvironmentSourcesList" class="pah-environment-module-list pah-source-list" aria-label="Standalone component sources"></ul>
-        <details>
-          <summary>Portable source configuration (local CLI)</summary>
-          <p class="small-muted">Export explicitly saved paths beneath a common base. On another machine, preview with its local base before applying. Unlisted mappings are preserved. No sources are copied.</p>
-          <pre class="pah-environment-python">python -m pah.source_locations export-portable --base ~/cluster &gt; sources.json
-python -m pah.source_locations import-portable sources.json --base ~/cluster
-python -m pah.source_locations import-portable sources.json --base ~/cluster --apply</pre>
-        </details>
+
         <p class="small-muted">Opening this panel does not fetch, update, install or run compatibility tests. Remote actions in the component manager remain explicit; use local inspection for offline work.</p>
       </section>
       <section id="pahEnvRuntimePanel" role="tabpanel" aria-labelledby="pahEnvRuntimeTab" data-env-panel="runtime" hidden>
@@ -958,11 +952,11 @@ python -m pah.source_locations import-portable sources.json --base ~/cluster --a
       <label class="component-test-toggle" hidden><input id="componentVersionsAllowNetwork" type="checkbox"> Authorize network for this refresh</label>
       <button id="componentVersionsSelectAll" type="button">Select Eligible Updates</button>
       <button id="componentVersionsClear" type="button">Clear</button>
-      <button id="componentVersionsSharedSource" type="button">Locate PAH_Shared</button>
+      <button id="componentVersionsSharedSource" type="button">Manage PAH_Shared source</button>
       <span id="componentVersionsSummary" class="component-versions-summary">Checking…</span>
     </div>
 
-    <p class="component-versions-source-help">Source location and installation are separate from Git updates. Choose <strong>Locate source</strong> for repositories outside PAH’s parent directory or for a source ZIP extraction. Git update requires an independent checkout with a configured remote. Compatibility tests may run against installable source without Git.</p>
+    <p class="component-versions-source-help">Sources are independent clones under PAH/modules/. Use Manage source in Environment to acquire a missing module. Git updates and installed-package reconciliation are separate operations.</p>
     <div class="component-versions-table-wrap">
       <table class="component-versions-table">
         <thead>

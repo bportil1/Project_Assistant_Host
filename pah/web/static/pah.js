@@ -3158,7 +3158,7 @@
     const method = $('pahAcquireMethod').value;
     $('pahAcquireGitFields').hidden = method !== 'git';
     $('pahAcquireLocalFields').hidden = method === 'git';
-    $('pahAcquireDestinationFields').hidden = method === 'locate';
+    $('pahAcquireDestinationFields').hidden = true;
   }
   function setAcquisitionBusy(busy) {
     acquireState.busy = busy;
@@ -3171,7 +3171,7 @@
     const val = id => $(id).value.trim() || null;
     return {key: acquireState.key, method, remote: method === 'git' ? val('pahAcquireRemote') : null,
       branch: method === 'git' ? val('pahAcquireBranch') : null, path: method === 'git' ? null : val('pahAcquirePath'),
-      destination: method === 'locate' ? null : val('pahAcquireDestination')};
+      destination: null};
   }
   const acquisitionPost = (path, body) => api(path, {method:'POST', body: JSON.stringify(body)});
   async function openAcquisitionPanel(key, label) {
@@ -3231,7 +3231,7 @@
       const lines = [`Method: ${plan.method}`, `Previous source: ${plan.previous_source?.candidate || 'none'}`, `Destination / registered path: ${plan.destination}`];
       if (plan.clone) lines.push(`Remote: ${plan.clone.remote}`, `Branch/tag: ${plan.clone.requested_branch_or_tag || 'remote HEAD'}`);
       if (plan.archive) lines.push(`Archive: ${plan.archive}`, `SHA-256: ${plan.archive_sha256}`);
-      lines.push(`Network: ${plan.network_required ? 'subject to host policy' : 'none'}`, 'Registers source only. No package installation or launch.');
+      lines.push(`Network: ${plan.network_required ? 'subject to host policy' : 'none'}`, 'Creates or reuses managed source. No package installation or launch.');
       $('pahAcquirePlan').textContent = lines.join('\n'); $('pahAcquirePlan').hidden = false;
       $('pahAcquireNetworkLabel').hidden = true;
       $('pahAcquireExecute').hidden = false;
@@ -3508,13 +3508,13 @@
       const shared = data.shared || {};
       const labels = {
         ready: 'Ready', missing: 'Not installed', incompatible: 'Incompatible version',
-        missing_assets: 'Installed assets or capabilities missing', interpreter_unavailable: 'PAH Python unavailable',
+        source_missing: 'Managed source missing', source_mismatch: 'Installation needs reconciliation', missing_assets: 'Installed assets or capabilities missing', interpreter_unavailable: 'PAH Python unavailable',
         check_failed: 'Readiness check failed', unavailable: 'Status unavailable',
       };
       const prefix = labels[shared.status] || 'Status unavailable';
       status.textContent = `${prefix}${shared.version ? ` · v${shared.version}` : ''}${shared.detail ? ` — ${shared.detail}` : ''}`;
       status.className = shared.ready ? 'pah-environment-ready' : 'pah-environment-warning';
-      const sourceLabel = shared.source_available ? 'Source located' : 'Standalone source unavailable';
+      const sourceLabel = shared.source_available ? `Managed source${shared.source_version ? ' · v' + shared.source_version : ''}` : 'Managed source unavailable';
       source.textContent = `${sourceLabel}${shared.source_path ? ` — ${shared.source_path}` : ''}${shared.source_error ? ` — ${shared.source_error}` : ''}`;
       source.title = shared.source_path || '';
       assets.textContent = (shared.missing_assets || []).length ? `Missing or inaccessible shared assets/capabilities: ${shared.missing_assets.join(', ')}` : '';
@@ -3536,7 +3536,7 @@
     if (data?.schema !== 'pah-source-configuration@1' || !Array.isArray(data.components)) {
       throw new Error('Unexpected source configuration response.');
     }
-    status.textContent = data.configuration_error || `Registry: ${data.config_path} — local observations only`;
+    status.textContent = data.configuration_error || `Managed modules: ${data.config_path} — local observations only`;
     for (const item of data.components) {
       const row = document.createElement('li');
       const label = document.createElement('strong');
@@ -3549,10 +3549,8 @@
         row.append(span);
       };
       line(`${item.source_kind} · ${item.status}`, item.standalone_eligible ? 'pah-environment-ready' : 'pah-environment-warning');
-      line(`Saved: ${item.saved_path || 'Not explicitly configured'}`);
       line(`Candidate (${item.origin}): ${item.candidate || 'None'}`);
       if (item.resolved_path && item.resolved_path !== item.candidate) line(`Resolved: ${item.resolved_path}`);
-      if (item.environment_override) line(`Environment override: ${item.environment_override}`);
       line(item.diagnostic || '');
       if (item.editable) {
         const actions = document.createElement('div');
@@ -4360,14 +4358,6 @@
       path.className = 'component-path';
       path.textContent = item.resolved_path || item.path;
       name.append(strong, path);
-      const locate = document.createElement('button');
-      locate.type = 'button';
-      locate.textContent = 'Locate source';
-      locate.className = 'component-source-locate';
-      locate.title = `Set the absolute standalone source directory for ${item.label}`;
-      locate.disabled = Boolean(state.componentVersions.busy);
-      locate.addEventListener('click', () => configureComponentSource(item.key, item.resolved_path).catch(error => componentVersionResult(error.message, 'error')));
-      if (item.key !== 'pah') name.appendChild(locate);
       nameCell.appendChild(name);
       row.appendChild(nameCell);
 
@@ -6606,7 +6596,7 @@
     document.querySelectorAll('#componentVersionsRows input[data-component-key]').forEach(input => { input.checked = false; });
     updateComponentVersionControls();
   };
-  $('componentVersionsSharedSource').onclick = () => configureComponentSource('pah_shared').catch(() => {});
+  $('componentVersionsSharedSource').onclick = () => { $('componentVersionsClose').click(); openAcquisitionPanel('pah_shared', 'PAH_Shared'); };
   $('componentVersionsUpdateSelected').onclick = reviewSelectedComponents;
   $('componentVersionsApply').onclick = applyReviewedComponents;
   $('componentVersionsCancelReview').onclick = clearComponentUpdateReview;

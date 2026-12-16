@@ -61,7 +61,7 @@ def test_dry_run_is_non_destructive(legacy_host: Path):
     assert not list(legacy_host.parent.glob("*_embedded_module_recovery_*"))
 
 
-def test_explicit_retirement_backs_up_all_content_and_untracks_only_gitlinks(legacy_host: Path):
+def test_explicit_retirement_backs_up_legacy_gitlinks_and_preserves_other_managed_entries(legacy_host: Path):
     outside = legacy_host.parent / "Code_Repository_Cataloguer"
     outside.mkdir()
     (outside / "separate.py").write_text("do not touch", encoding="utf8")
@@ -69,19 +69,19 @@ def test_explicit_retirement_backs_up_all_content_and_untracks_only_gitlinks(leg
     assert result.returncode == 0, result.stderr
     assert git(legacy_host, "ls-files", "--stage", "--", "modules") == ""
     assert git(legacy_host, "diff", "--cached", "--name-only") == "modules/code_analyzer"
-    assert list((legacy_host / "modules").iterdir()) == []
+    assert {p.name for p in (legacy_host / "modules").iterdir()} == {"hsqa_dbn"}
     copies = list(legacy_host.parent.glob("*_embedded_module_recovery_*"))
     assert len(copies) == 1
     recovered = copies[0]
     assert (recovered / "modules/code_analyzer/new-untracked.dat").read_bytes() == b"valuable local work\n"
     assert "local uncommitted change" in (recovered / "modules/code_analyzer/source.py").read_text()
-    assert (recovered / "modules/hsqa_dbn/scratch.log").read_text() == "retain\n"
+    assert (legacy_host / "modules/hsqa_dbn/scratch.log").read_text() == "retain\n"
     assert (outside / "separate.py").read_text() == "do not touch"
     assert "modules/code_analyzer" not in git(legacy_host, "status", "--porcelain", "--untracked-files=all").split("?? ")
     # Repeated applications are read-only no-ops, not destructive.
     second = run_script(legacy_host, "--apply")
     assert second.returncode == 0
-    assert "Already retired" in second.stdout
+    assert "No tracked legacy gitlinks" in second.stdout
 
 
 def test_apply_rejects_unexpected_tracked_file(legacy_host: Path):

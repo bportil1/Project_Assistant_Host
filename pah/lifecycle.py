@@ -20,7 +20,7 @@ import urllib.request
 from .shared_bootstrap import (
     SharedBootstrapError, _source_version, _installed_version,
     _installed_missing_graph_assets, _graph_assets_required, _sources,
-    bootstrap_pah_shared, declared_constraints, satisfies_all,
+    bootstrap_pah_shared, declared_constraints, satisfies_all, installed_source_error,
 )
 
 from .source_locations import (source_path, resolved_python_component, resolved_git_component,
@@ -158,11 +158,11 @@ def _submodule_state(root: Path) -> dict[str, str]:
 def ensure_submodules(root: Path) -> None:
     """Legacy API: intentionally does not mutate embedded module checkouts.
 
-    The authoritative module sources are sibling repositories. This guard
+    The authoritative module sources are independent managed clones. This guard
     prevents older setup call paths from resetting dirty module worktrees.
     """
     print("\n== Module sources ==")
-    print("PAH embedded submodules are not synchronized; standalone repositories own source.")
+    print("Git submodule sync is disabled; independent clones are managed under modules/.")
 
 
 @dataclass(frozen=True)
@@ -788,7 +788,7 @@ def _entry_point_status(
 
 def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dict:
     venv_python = _venv_python(root)
-    # Installed modules are standalone siblings. Do not query legacy Git
+    # Installed modules are independent managed clones. Do not query legacy Git
     # submodule metadata during setup/doctor, even in an older worktree.
     submodules: dict[str, str] = {}
     report: dict = {
@@ -828,10 +828,23 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
             constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
                 ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
             valid = bool(shared["version"] and satisfies_all(shared["version"], constraints))
+            if valid:
+                source = resolve_source(root, "pah_shared")
+                if not source.standalone_eligible:
+                    valid = False
+                    shared["error"] = "Managed PAH_Shared source unavailable"
+                else:
+                    path = Path(source.resolved_path)
+                    problem = ("Installed PAH_Shared version differs from managed source"
+                               if _source_version(path) != shared["version"] else
+                               installed_source_error(venv_python, root, path, shared["version"]))
+                    if problem:
+                        valid = False
+                        shared["error"] = problem
             if valid and _graph_assets_required(shared["version"]):
                 shared["missing_assets"] = list(_installed_missing_graph_assets(venv_python, root))
             shared["ok"] = valid and not shared["missing_assets"]
-            if not valid:
+            if not valid and not shared["error"]:
                 shared["error"] = ("PAH_Shared is not installed" if not shared["version"]
                                    else "PAH_Shared does not satisfy " + ", ".join(constraints))
         except (SharedBootstrapError, OSError, ValueError) as exc:
@@ -1044,7 +1057,7 @@ def print_doctor(report: dict) -> None:
         if not report.get("shared", {}).get("ok", False):
             print("  PAH_Shared is required; locate or acquire its standalone source, then run setup.")
         print("  Repair: ./scripts/setup.sh")
-        print("  Module source updates are managed in standalone sibling repositories, not PAH submodules.")
+        print("  Module source updates use independent clones under ignored modules/, not Git submodules.")
         print("  Browser assets only: python3 scripts/vendor_assets.py")
 
 
@@ -1234,6 +1247,9 @@ def setup(
     shared_zip: str | None = None,
     shared_source: str | None = None,
     interactive: bool = False,
+    import_local_repos: str | None = None,
+    update_modules: bool = False,
+    refresh_modules: bool = False,
 ) -> int:
     if not _python_ok():
         raise LifecycleError(
@@ -1241,6 +1257,10 @@ def setup(
         )
     print(f"PAH setup: {root}")
     plan = _setup_plan(profile, components)
+    if refresh_modules and not update_modules:
+        raise LifecycleError("--refresh-modules requires --update-modules.")
+    existing_keys = tuple(key for key in plan["component_order"] if key != "pah"
+                          and resolve_source(root, key).standalone_eligible) if update_modules else ()
     if os.environ.get("PAH_CLONE_DRY_RUN") != "1":
         for requested, operation in ((not skip_assets or force_assets, 'browser_asset_download'),
                                      (not skip_system_tools, 'system_tool_download')):
@@ -1255,13 +1275,35 @@ def setup(
     if os.environ.get("PAH_CLONE_DRY_RUN") == "1" and not clone_missing:
         print("Clone dry-run: no acquisition or installation; use --clone-missing to preview configured remotes.")
         return 0
+    if import_local_repos is not None:
+        if clone_missing or explicit_shared or not shared_acquisition:
+            raise LifecycleError("--import-local-repos cannot be combined with other acquisition modes.")
+        from .setup_bootstrap import import_local_repositories
+        try:
+            import_local_repositories(root, Path(import_local_repos), plan["component_order"], strict=profile is not None)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise LifecycleError(f"Local module import incomplete: {exc}") from exc
     if clone_missing:
         keys = tuple(key for key in plan["component_order"] if key != "pah")
         if os.environ.get("PAH_CLONE_DRY_RUN") == "1":
             clone_failures = clone_missing_sources(root, allow_network=allow_network, keys=keys)
             return 1 if clone_failures else 0
         preflight_standalone_sources(root, profile=profile, components=components, allow_missing=True)
-        clone_failures = clone_missing_sources(root, allow_network=allow_network, keys=keys)
+        from .setup_bootstrap import acquire_selected_sources
+        try:
+            acquire_selected_sources(root, keys)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise LifecycleError(f"Managed acquisition incomplete: {exc}") from exc
+    elif shared_acquisition and profile is not None:
+        # Explicit selection is sufficient intent to acquire missing configured
+        # sources. The reviewed GUI installation path disables acquisition.
+        preflight_standalone_sources(root, profile=profile, components=components, allow_missing=True)
+        from .setup_bootstrap import acquire_selected_sources
+        try:
+            acquire_selected_sources(root, plan["component_order"], shared_remote=shared_remote,
+                                     shared_zip=shared_zip, shared_source=shared_source)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise LifecycleError(f"Managed acquisition incomplete: {exc}") from exc
     elif shared_acquisition:
         # Validate all other selected sources before acquiring required Shared.
         # Explicit profiles retain their strict missing-application preflight.
@@ -1282,6 +1324,13 @@ def setup(
                 raise LifecycleError(failure)
             clone_failures.append(failure)
     selection = preflight_standalone_sources(root, profile=profile, components=components)
+    if update_modules:
+        from .setup_bootstrap import update_selected_sources
+        try:
+            update_selected_sources(root, existing_keys, refresh=refresh_modules)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise LifecycleError(f"Managed update incomplete; installation not started: {exc}") from exc
+        selection = preflight_standalone_sources(root, profile=profile, components=components)
     print(f"Installation selection: {profile or 'available standalone sources (legacy)'}")
     python = ensure_venv(root)
     outcome = install_python_components(root, python, selection=selection)
@@ -1371,9 +1420,12 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--profile", default="core", help="Profile ID or custom")
     plan_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
 
-    setup_parser = sub.add_parser("setup", help="Install sibling source repositories, assets, and readiness")
+    setup_parser = sub.add_parser("setup", help="Install managed modules/, assets, and readiness")
     setup_parser.add_argument("--profile", help="Installation profile; omit for legacy available-source setup")
     setup_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
+    setup_parser.add_argument("--import-local-repos", help="Explicit one-time clone of clean local repositories from this directory into modules/; never saves external pointers")
+    setup_parser.add_argument("--update-modules", action="store_true", help="Fast-forward existing selected managed clones to their verified cached upstream, then install")
+    setup_parser.add_argument("--refresh-modules", action="store_true", help="With --update-modules, explicitly refresh upstream first (host external policy applies)")
     setup_parser.add_argument("--skip-submodules", action="store_true", help="Compatibility flag; submodule sync never runs")
     setup_parser.add_argument(
         "--force-download", "--clone-missing", dest="clone_missing", action="store_true",
@@ -1383,8 +1435,8 @@ def _parser() -> argparse.ArgumentParser:
     shared_group = setup_parser.add_mutually_exclusive_group()
     shared_group.add_argument("--shared-remote", help="Exact Git remote for missing PAH_Shared")
     shared_group.add_argument("--shared-zip", help="Local ZIP archive for missing PAH_Shared")
-    shared_group.add_argument("--shared-source", help="Register an existing standalone PAH_Shared directory")
-    shared_group.add_argument("--no-shared-acquisition", action="store_true", help="Do not acquire required Shared during this setup")
+    shared_group.add_argument("--shared-source", help="Clone a clean local PAH_Shared repository into modules/")
+    shared_group.add_argument("--no-shared-acquisition", action="store_true", help="Install existing sources only; disable automatic managed acquisition")
     setup_parser.add_argument("--skip-assets", action="store_true", help="Compatibility flag; assets are skipped by default")
     setup_parser.add_argument("--with-assets", action="store_true", help="Opt in to browser asset provisioning")
     setup_parser.add_argument("--force-assets", action="store_true", help="Reprovision browser assets; implies --with-assets")
@@ -1465,6 +1517,9 @@ def main(argv: list[str] | None = None) -> int:
                 shared_zip=args.shared_zip,
                 shared_source=args.shared_source,
                 interactive=sys.stdin.isatty() and sys.stdout.isatty(),
+                import_local_repos=args.import_local_repos,
+                update_modules=args.update_modules,
+                refresh_modules=args.refresh_modules,
             )
         if args.command == "update":
             return update(

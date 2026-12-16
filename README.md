@@ -8,7 +8,7 @@
 
 PAH brings local source-code work, research documents, analysis applications, references, and project artifacts into one workspace. It provides an editor, terminal, project/resource management, and interfaces for launching independently maintained research tools. The individual tools remain usable without PAH and retain ownership of their own projects, models, datasets, documents, and results.
 
-**PAH is an orchestrator, not a container for the scientific modules' source code.** A clean PAH installation does not require embedded Git submodules or a populated `modules/` directory.
+**PAH is an orchestrator, not the owner of scientific module source code.** Setup manages independent Git clones under ignored `modules/`. No Git submodules or tracked module contents are required.
 
 ## What you can do
 

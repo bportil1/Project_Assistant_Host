@@ -35,7 +35,7 @@ def editable(monkeypatch, path):
 
 
 def test_require_source_and_git_requirement(host):
-    path = source(host.parent / 'pyPIQUE')
+    path = source(host / 'modules' / 'pyPIQUE')
     assert sl.require_source(host, 'pypique') == path
     with pytest.raises(sl.SourceLocationError, match='independent Git checkout required'):
         sl.require_source(host, 'pypique', git_only=True)
@@ -45,7 +45,8 @@ def test_require_source_and_git_requirement(host):
 
 @pytest.mark.parametrize('kind', ['file', 'dangling', 'wrong_identity'])
 def test_invalid_default_never_hides_behind_editable(host, monkeypatch, kind):
-    path = host.parent / 'pyPIQUE'
+    path = host / 'modules' / 'pyPIQUE'
+    path.parent.mkdir(parents=True)
     if kind == 'file':
         path.touch()
     elif kind == 'dangling':
@@ -66,7 +67,7 @@ def test_editable_candidate_classified_not_silently_discarded(host, monkeypatch,
     elif kind == 'missing':
         path = host.parent / 'missing'
     elif kind == 'embedded':
-        path = source(host / 'modules' / 'pyPIQUE')
+        path = source(host / 'nested' / 'pyPIQUE')
     else:
         parent = host.parent / 'other'
         parent.mkdir()
@@ -74,26 +75,28 @@ def test_editable_candidate_classified_not_silently_discarded(host, monkeypatch,
         path = source(parent / 'nested')
     editable(monkeypatch, path)
     obs = sl.resolve_source(host, 'pypique')
-    assert obs.origin == 'editable_metadata'
-    assert obs.candidate == str(path)
+    assert obs.origin == 'default'
+    assert obs.candidate == str(host / 'modules' / 'pyPIQUE')
     assert not obs.standalone_eligible
 
 
-def test_stale_saved_mapping_does_not_fall_back(host):
+def test_stale_saved_mapping_is_ignored(host):
     path = source(host.parent / 'selected')
-    sl.configure_source(host, 'pypique', str(path))
+    config = sl.config_file(host)
+    config.parent.mkdir()
+    config.write_text(json.dumps({'version': 1, 'sources': {'pypique': str(path)}}))
     path.rename(host.parent / 'renamed')
-    source(host.parent / 'pyPIQUE')
+    canonical = source(host / 'modules' / 'pyPIQUE')
     obs = sl.resolve_source(host, 'pypique')
-    assert obs.origin == 'saved' and obs.status == 'missing'
-    with pytest.raises(sl.SourceLocationError, match='missing'):
-        sl.require_source(host, 'pypique')
+    assert obs.origin == 'default' and obs.standalone_eligible
+    assert sl.require_source(host, 'pypique') == canonical
+    assert str(path) in config.read_text()
 
 
-def test_override_revalidated_after_source_changes(host, monkeypatch):
-    source(host.parent / 'pyPIQUE')
-    path = source(host.parent / 'override')
-    monkeypatch.setenv('PAH_SOURCE_PYPIQUE', str(path))
+def test_canonical_source_revalidated_after_changes(host, monkeypatch):
+    path = source(host / 'modules' / 'pyPIQUE')
+    other = source(host.parent / 'override')
+    monkeypatch.setenv('PAH_SOURCE_PYPIQUE', str(other))
     assert sl.require_source(host, 'pypique') == path
     (path / 'pyproject.toml').write_text('[project]\nname="other"\n')
     with pytest.raises(sl.SourceLocationError, match='invalid'):
@@ -102,27 +105,26 @@ def test_override_revalidated_after_source_changes(host, monkeypatch):
 
 def test_host_lexical_symlink_to_external_source_is_prohibited(host, monkeypatch):
     path = source(host.parent / 'outside')
-    alias = host / 'alias'
+    alias = host / 'modules' / 'pyPIQUE'
+    alias.parent.mkdir()
     alias.symlink_to(path, target_is_directory=True)
-    monkeypatch.setenv('PAH_SOURCE_PYPIQUE', str(alias))
     assert sl.resolve_source(host, 'pypique').source_kind == 'prohibited'
 
 
 @pytest.mark.parametrize('raw', ['{bad', '{"version":1,"sources":{"pypique":"/a","pypique":"/b"}}'])
-def test_corrupt_config_is_reported_not_replaced(host, raw):
+def test_corrupt_legacy_config_ignored_and_preserved(host, raw):
     config = sl.config_file(host)
     config.parent.mkdir()
     config.write_text(raw)
-    source(host.parent / 'pyPIQUE')
+    canonical = source(host / 'modules' / 'pyPIQUE')
     obs = sl.resolve_source(host, 'pypique')
-    assert obs.origin == 'resolution_error' and not obs.standalone_eligible
+    assert obs.origin == 'default' and obs.standalone_eligible
     assert config.read_text() == raw
-    with pytest.raises(sl.SourceLocationError):
-        sl.require_source(host, 'pypique')
+    assert sl.require_source(host, 'pypique') == canonical
 
 
 def test_snapshot_and_cli_are_read_only(host, capsys):
-    path = source(host.parent / 'pyPIQUE')
+    path = source(host / 'modules' / 'pyPIQUE')
     before = sorted(host.parent.rglob('*'))
     assert sl.main(['--root', str(host), 'snapshot']) == 0
     result = json.loads(capsys.readouterr().out)
@@ -145,16 +147,15 @@ def test_unknown_and_companion_fail_closed(host):
 
 
 def test_stale_editable_metadata_not_legacy_install_path_or_clone_destination(host, monkeypatch):
-    from pah.source_clone import plan_clone, CloneError
+    from pah.source_clone import plan_clone
     stale = host.parent / 'old-source'
     editable(monkeypatch, stale)
     assert sl.resolve_source(host, 'pypique').status == 'missing'
-    with pytest.raises(sl.SourceLocationError):
-        sl.source_path(host, 'pypique')
+    canonical = host / 'modules' / 'pyPIQUE'
+    assert sl.source_path(host, 'pypique') == canonical
     remote = host.parent / 'local-repository'
-    with pytest.raises(CloneError, match='not acquisition destination authority'):
-        plan_clone(host, 'pypique', remote=str(remote))
-    target = host.parent / 'explicit'
-    result = plan_clone(host, 'pypique', remote=str(remote), destination=target)
-    assert result['destination'] == str(target)
-    assert not target.exists()
+    result = plan_clone(host, 'pypique', remote=str(remote))
+    assert result['destination'] == str(canonical)
+    with pytest.raises(sl.SourceLocationError, match='fixed'):
+        plan_clone(host, 'pypique', remote=str(remote), destination=host.parent / 'explicit')
+    assert not canonical.exists()

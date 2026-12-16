@@ -66,7 +66,7 @@ class ComponentDeclaration:
             return "."
         if self.repository_name is None:
             raise ManifestError(f"{self.key} has no verified source mapping")
-        return "../" + self.repository_name
+        return "modules/" + self.repository_name
 
 
 @dataclass(frozen=True)
