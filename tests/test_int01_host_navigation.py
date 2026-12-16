@@ -140,6 +140,13 @@ def test_uca_optional_panes_follow_workspace_selection_without_rewriting_layout(
     page.evaluate('selectPanes(true,false)')
     assert panes() == ['pypique']
     assert page.evaluate('saved.length') == 0
+    # Explicit in-host launch makes a previously hidden analyzer visible.
+    page.evaluate("selectPanes(true,true);window.dispatchEvent(new Event('pah:uca-open-analyzer'))")
+    assert panes() == ['pypique','analyzer']
+    assert page.evaluate('JSON.parse(saved.at(-1)).visible') == ['pypique','analyzer']
+    page.evaluate("selectPanes(true,false);window.dispatchEvent(new Event('pah:uca-open-analyzer'))")
+    assert panes() == ['pypique']
+    assert page.evaluate('saved.length') == 1
 
 
 def test_indicator_live_observations_and_race_protection(page):

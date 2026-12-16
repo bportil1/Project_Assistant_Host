@@ -210,6 +210,17 @@ if (root) {
   selector?.addEventListener('change', updateScope);
   path?.addEventListener('change', updateScope);
   document.querySelector('[data-mode="uca"]')?.addEventListener('click', () => queueMicrotask(updateScope));
+  // Explicit in-host Code Analyzer access restores its pane even when a
+  // saved layout hid it. Only reattach a local pane window, never stop an
+  // independently supervised Code Analyzer process.
+  window.addEventListener('pah:uca-open-analyzer', () => {
+    if (standalone || !availablePane('analyzer')) return;
+    updateScope();
+    const popup = windows.get('analyzer');
+    if (popup) { popup.close(); windows.delete('analyzer'); }
+    current = withPane(current, 'analyzer', true);
+    save(); render();
+  });
   window.addEventListener('pah:workspace-navigation', render);
   window.addEventListener('pah:uca-mode', event => {ucaActive=event.detail?.active===true;syncDocks();});
   window.addEventListener('beforeunload', () => {

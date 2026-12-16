@@ -826,13 +826,19 @@
     frame.src = `${info.url}${separator}pahDetached=${Date.now()}`;
   }
 
-  async function openWindowSurface(name, {detached = false} = {}) {
+  async function openWindowSurface(name, {detached = false, pane = null} = {}) {
     closeServiceMenus();
     // Workspace is a normal docked PAH mode, not a detachable service surface.
     // Route it directly through setMode so the Workspace button always returns
     // from Analysis/Documents/References to the editor workspace.
     if (name === 'workspace' || name === 'uca') {
+      if (pane === 'analyzer' && !navigationModuleSelected('code_analyzer')) {
+        throw new Error('Code Analyzer is not selected and installed in the current workspace.');
+      }
       await setMode('uca');
+      if (pane === 'analyzer' && state.mode === 'uca' && navigationModuleSelected('code_analyzer')) {
+        window.dispatchEvent(new Event('pah:uca-open-analyzer'));
+      }
       return;
     }
     const config = surfaceConfig(name);
@@ -1425,6 +1431,9 @@
 
   async function launchRegisteredModule(moduleId, {detached = false} = {}) {
     requireWorkspaceModule(moduleId);
+    if (moduleId === 'code_analyzer') {
+      return launchCodeAnalysisStep('repository_analysis', {detached, moduleRoute: true});
+    }
     const data = await api(`/api/orchestration/modules/${encodeURIComponent(moduleId)}/launch`, {
       method: 'POST',
       body: JSON.stringify({detached: Boolean(detached)}),
@@ -1441,7 +1450,7 @@
     return data;
   }
 
-  async function launchCodeAnalysisStep(stepId, {detached = false, fullWorkspace = false} = {}) {
+  async function launchCodeAnalysisStep(stepId, {detached = false, fullWorkspace = false, moduleRoute = false} = {}) {
     // Reserve the browser window in the initiating click, before awaiting the
     // API. Otherwise popup blockers can hide a successfully launched child.
     const managedAnalyzer = stepId === 'repository_analysis' && detached;
@@ -1453,7 +1462,10 @@
       popup.document.body.textContent = 'Starting Code Analyzer and loading the selected repository. Closing this window stops waiting, not the managed instance.';
     }
     try {
-      const data = await api(`/api/orchestration/code-analysis/steps/${encodeURIComponent(stepId)}/launch`, {
+      const route = moduleRoute && stepId === 'repository_analysis'
+        ? '/api/orchestration/modules/code_analyzer/launch'
+        : `/api/orchestration/code-analysis/steps/${encodeURIComponent(stepId)}/launch`;
+      const data = await api(route, {
         method: 'POST',
         body: JSON.stringify({detached: Boolean(detached)}),
       });
@@ -1479,7 +1491,8 @@
         return data;
       }
       if (data.presentation === 'host_surface' && data.surface) {
-        await openWindowSurface(data.surface, {detached: Boolean(detached)});
+        await openWindowSurface(data.surface, {detached: Boolean(detached),
+          pane: stepId === 'repository_analysis' ? 'analyzer' : null});
         return data;
       }
       if (data.url) {
@@ -3437,6 +3450,14 @@
         };
         actions.append(button);
       };
+      if (item.module_id === 'code_analyzer' && profile.workspace_id && item.enabled && item.registered && runtime?.launchable) {
+        action('Open in current PAH', 'Open Code Analyzer in current PAH', async () => {
+          try {
+            await launchRegisteredModule('code_analyzer');
+            $('pahEnvironmentDialog').close();
+          } catch (error) { toast(error.message, true); }
+        });
+      }
       if (item.installation_status !== 'unresolved' && item.module_id !== 'research_search') {
         action(observation.standalone_eligible ? 'Manage source' : 'Acquire / locate source',
           `Manage source for ${label.textContent}`, () => openAcquisitionPanel(item.module_id, label.textContent));

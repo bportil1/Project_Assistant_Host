@@ -195,3 +195,15 @@ HTTPServer(('127.0.0.1', int(os.environ['PAH_MODULE_PORT'])), Handler).serve_for
     finally:
         registry.shutdown_all()
         runtime.stop()
+
+
+def test_generic_module_route_uses_same_scoped_launch_contract():
+    # Flask-free route wiring check; the helper's real managed-child and
+    # repository validation tests above exercise both execution modes.
+    source = (Path(__file__).resolve().parents[1] / 'pah/app.py').read_text()
+    route = source.split('def orchestration_module_launch(module_id: str):', 1)[1].split('def orchestration_module_shutdown', 1)[0]
+    assert 'require_enabled_module(module_id)' in route
+    assert 'launch_code_analyzer_step(' in route
+    assert 'workspaces.workspace_snapshot(context.workspace_id)' in route
+    assert 'set(payload) - {"detached"}' in route
+    assert 'runtime_registry.launch(' in route  # other modules unchanged

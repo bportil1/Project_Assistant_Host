@@ -1123,17 +1123,33 @@ def create_app(
 
     @app.post("/api/orchestration/modules/<module_id>/launch")
     def orchestration_module_launch(module_id: str):
-        payload = request.get_json(silent=True) or {}
+        raw_payload = request.get_json(silent=True)
+        if module_id == "code_analyzer":
+            payload = {} if raw_payload is None else raw_payload
+            if (not isinstance(payload, dict) or set(payload) - {"detached"}
+                    or type(payload.get("detached", False)) is not bool):
+                return error_response(ValueError("Code Analyzer launch accepts only a detached boolean"), 400)
+        else:
+            payload = raw_payload or {}
         try:
             with job_observer.trace(f"Launch module {module_id}") as observed:
                 require_enabled_module(module_id)
-                launch = runtime_registry.launch(
-                    module_id,
-                    orchestration_context().for_module(module_id),
-                    detached=bool(payload.get("detached", False)),
-                )
+                context = orchestration_context().for_module(module_id)
+                if module_id == "code_analyzer":
+                    # Reuse the repository-analysis launch contract, including
+                    # exact workspace/repository validation and supervised detach.
+                    launch = launch_code_analyzer_step(
+                        runtime_registry, context,
+                        workspaces.workspace_snapshot(context.workspace_id),
+                        detached=bool(payload.get("detached", False)),
+                    )
+                else:
+                    launch = runtime_registry.launch(
+                        module_id, context,
+                        detached=bool(payload.get("detached", False)),
+                    )
                 observed.launched(launch)
-        except RuntimeRegistryError as exc:
+        except (RuntimeRegistryError, ValueError, OSError) as exc:
             return error_response(exc, 503)
         return jsonify({"ok": True, **launch.to_dict()})
 
