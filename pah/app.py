@@ -132,7 +132,7 @@ def create_app(
         return context_guard.capture(
             workspace_id=workspaces.active_workspace_id,
             project_root=workspaces.root,
-            resources=workspaces.workspace_snapshot().get("resources", {}),
+            resources=workspaces.effective_resources(),
             enabled_modules=workspaces.enabled_modules(),
         )
 
@@ -268,6 +268,7 @@ def create_app(
             workspace_id=workspaces.active_workspace_id,
             workspace_name=workspaces.active_workspace_name,
             host_project_id=selection.host_project_id,
+            workspace_project_id=workspaces.selected_workspace_project_id,
             context_token=selection.context_token,
             resources=workspaces.resolved_resources(),
             ports={"ml_lab": instance_runtime.port("ml_lab")},
@@ -876,7 +877,7 @@ def create_app(
         if request.method == "POST":
             endpoint = request.endpoint or ""
             launch = endpoint in {"orchestration_launch_new_instance", "orchestration_module_launch",
-                                  "workspace_launch_project_instance", "launcher_open_workspace", "research_search_launch"} or (
+                                  "workspace_launch_project_instance", "workspace_open_embedded_analyzer", "launcher_open_workspace", "research_search_launch"} or (
                     request.path.startswith("/api/orchestration/") and request.path.endswith("/launch"))
             source_change = endpoint in {"component_acquisition_execute",
                                          "component_acquisition_configuration_save",
@@ -1735,6 +1736,30 @@ def create_app(
                                staged_launch_modules=[m for m in staged_project_modules(component_versions.root, PROJECT_LAUNCH_MODULES)
                                                       if m in snapshot.get("enabled_modules", ())])
 
+    @app.post("/api/research-workspaces/<workspace_id>/projects/<project_id>/code-analyzer/open")
+    def workspace_open_embedded_analyzer(workspace_id: str, project_id: str):
+        payload, error = _workspace_session_request()
+        if error is not None:
+            return error
+        if set(payload) != {"session_id"} or not isinstance(payload["session_id"], str) or not payload["session_id"]:
+            return error_response(WorkspaceError("Embedded launch requires the current workspace session"), 400)
+        try:
+            with workspace_sessions.locked_session(workspace_id, payload["session_id"]):
+                workspaces.catalog_snapshot()
+                snapshot = workspaces.workspace_snapshot(workspace_id)
+                if module_registry.get("code_analyzer") is None or runtime_registry.get("code_analyzer") is None:
+                    raise WorkspaceError("Code Analyzer is not installed or registered")
+                context = project_launch_context(snapshot, project_id, "code_analyzer", runtime={})
+                # No process launch: bind the existing host surface to the
+                # explicit project, leaving independent instances untouched.
+                workspaces.select_host_project(workspace_id, project_id, expected_root=context.project_root)
+                lab_artifacts.clear()
+                bind_workspace_services()
+        except (SessionLedgerError, WorkspaceError, OSError, ValueError) as exc:
+            return error_response(exc, 409)
+        return jsonify({"ok": True, "workspace_id": workspace_id, "project_id": project_id,
+                        "host_instance_id": instance_runtime.instance_id, "url": "/host?uca_focus=analyzer"})
+
     @app.post("/api/research-workspaces/<workspace_id>/projects/<project_id>/modules/<module_id>/instances")
     def workspace_launch_project_instance(workspace_id: str, project_id: str, module_id: str):
         payload, error = _workspace_session_request()
@@ -1798,6 +1823,13 @@ def create_app(
         target = local_instance_url(route)
         if not target:
             abort(409, description="The registered instance has no current managed local browser target.")
+        if route.get("module_id") == "code_analyzer":
+            try:
+                readiness = code_analyzer_readiness(runtime_registry, instance_id)
+            except (RuntimeError, ValueError, OSError) as exc:
+                abort(409, description=str(exc))
+            if not readiness.get("ready") or readiness.get("url") != target:
+                abort(409, description="Code Analyzer is registered but not browser-ready. Retry after it starts.")
         response = redirect(target)
         response.headers["Cache-Control"] = "no-store"
         return response

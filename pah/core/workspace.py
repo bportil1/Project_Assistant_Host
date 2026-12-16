@@ -98,6 +98,7 @@ class WorkspaceManager:
         selected = str(initial_workspace_id).strip() if initial_workspace_id else persisted_active
         self._active_workspace_id = str(selected) if selected else None
         self._current_root = self._state.get("current_root")
+        self._host_project: tuple[str, str, Path] | None = None
         if initial_workspace_id and str(initial_workspace_id).strip() != str(persisted_active or ""):
             repository = self.resolve_resource("repository", workspace_id=self._active_workspace_id)
             self._current_root = str(repository) if repository else None
@@ -204,6 +205,7 @@ class WorkspaceManager:
         default. PAH runtime instances opt out so two processes can select
         different workspaces while sharing the same durable workspace catalog.
         """
+        self._host_project = None
         self._active_workspace_id = str(workspace_id) if workspace_id else None
         self._current_root = str(current_root) if current_root else None
         if self._persist_active_workspace:
@@ -319,8 +321,47 @@ class WorkspaceManager:
             "transport_hint": registered.get("transport_hint"),
         }
 
+    def select_host_project(self, workspace_id: str, project_id: str, *, expected_root: Path) -> None:
+        """Explicit instance-local selection; never rewrite catalog resource mappings."""
+        with self._transaction():
+            project = self.require_project(workspace_id, project_id)
+            if not project['available'] or Path(project['path']) != expected_root:
+                raise WorkspaceError('Selected project changed; review the workspace and retry.')
+            self._active_workspace_id = workspace_id
+            self._host_project = (workspace_id, project['id'], expected_root)
+            self._current_root = None
+
+    @property
+    def selected_workspace_project_id(self) -> str | None:
+        return self._host_project[1] if self._host_project else None
+
+    def _host_project_resource(self) -> dict[str, Any] | None:
+        if not self._host_project:
+            return None
+        workspace_id, project_id, root = self._host_project
+        try:
+            project = self.require_project(workspace_id, project_id)
+        except WorkspaceError:
+            return None
+        if not project['available'] or Path(project['path']) != root:
+            return None
+        return {**project, 'role': 'repository'}
+
+    def effective_resources(self) -> dict[str, Any]:
+        if self._host_project:
+            resource = self._host_project_resource()
+            return {'repository': resource} if resource else {}
+        return self.workspace_snapshot().get('resources', {})
+
     def resolve_resource(self, role: str, *, workspace_id: str | None = None) -> Path | None:
-        resource = self._resolved_resource(role, workspace_id)
+        if self._host_project and workspace_id is None:
+            if role not in RESOURCE_ROLES:
+                raise WorkspaceError(f"Unknown workspace resource role: {role}")
+            # Project-specific selection must not inherit another project's
+            # workspace-wide document, output or other resource locations.
+            resource = self._host_project_resource() if role == 'repository' else None
+        else:
+            resource = self._resolved_resource(role, workspace_id)
         if not resource or not resource.get("available") or not resource.get("path"):
             return None
         return Path(resource["path"])
@@ -344,6 +385,8 @@ class WorkspaceManager:
         repository = self.resolve_resource("repository")
         if repository is not None:
             return repository
+        if self._host_project:
+            return None  # Never fall back after the selected project disappears.
         raw = self._current_root
         if not raw:
             return None
@@ -653,6 +696,7 @@ class WorkspaceManager:
                 "relative_path": relative,
             }
             if workspace_id == self.active_workspace_id and role == "repository":
+                self._host_project = None
                 repository = self.resolve_resource("repository", workspace_id=workspace_id)
                 self._current_root = str(repository) if repository else None
                 if self._persist_active_workspace:
@@ -669,6 +713,7 @@ class WorkspaceManager:
             workspace = self._require_workspace(workspace_id)
             workspace.setdefault("resources", {}).pop(role, None)
             if workspace_id == self.active_workspace_id and role == "repository":
+                self._host_project = None
                 self._current_root = None
                 if self._persist_active_workspace:
                     self._state["current_root"] = None
@@ -805,6 +850,7 @@ class WorkspaceManager:
             "environment": self.current_environment(),
             "workspace_id": self.active_workspace_id,
             "workspace_name": self.active_workspace_name,
-            "resources": self.workspace_snapshot().get("resources", {}),
+            "resources": self.effective_resources(),
+            "workspace_project_id": self.selected_workspace_project_id,
             "enabled_modules": list(self.enabled_modules()),
         }

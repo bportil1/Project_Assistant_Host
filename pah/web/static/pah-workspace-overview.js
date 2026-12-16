@@ -6,7 +6,7 @@
   let pendingLaunches = 0;
   const launchButtons = [...document.querySelectorAll('.workspace-project-launch button')];
   function updateLaunchButtons() {
-    for (const button of launchButtons) button.disabled = !interactiveSessionId || sessionClosing || button.dataset.pending === 'true' || !button.closest('form').elements.namedItem('project_id').value;
+    for (const button of launchButtons) button.disabled = !interactiveSessionId || sessionClosing || button.closest('form').dataset.pending === 'true' || !button.closest('form').elements.namedItem('project_id').value;
   }
   updateLaunchButtons();
   // Per-tab, per-workspace, per-host presentation preferences only. Storage
@@ -42,18 +42,32 @@
     launch.elements.namedItem('project_id').addEventListener('change', updateLaunchButtons);
     launch.addEventListener('submit', async event => {
       event.preventDefault();
-      const button = launch.querySelector('button');
+      const button = event.submitter || launch.querySelector('button');
+      if (launch.dataset.pending === 'true') return;
       if (button.disabled || !interactiveSessionId || sessionClosing) return;
       const launchSession = interactiveSessionId;
       const status = launch.querySelector('.launch-status');
       const project = launch.elements.namedItem('project_id').value;
       if (!project || !home) return;
-      button.dataset.pending = 'true';
+      const embedded = launch.dataset.embeddedAnalyzer === 'true' && button.dataset.detached !== 'true';
+      if (embedded && !window.confirm('Open this project in the current PAH host? Save any unsaved editor changes in other host tabs first.')) return;
+      launch.dataset.pending = 'true';
       pendingLaunches++;
       updateLaunchButtons();
-      status.textContent = 'Requesting independent instance…';
+      status.textContent = embedded ? 'Opening selected project in Unified Analysis…' : 'Requesting independent instance…';
       try {
         const path = [home.dataset.workspaceId, project, launch.dataset.moduleId].map(encodeURIComponent);
+        if (embedded) {
+          const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/code-analyzer/open`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:launchSession})});
+          const data = await response.json();
+          if (!response.ok || !data.ok) throw new Error(data.error || 'Embedded launch failed');
+          if (data.workspace_id !== home.dataset.workspaceId || data.project_id !== project || data.host_instance_id !== home.dataset.hostId || data.url !== '/host?uca_focus=analyzer') throw new Error('Unconfirmed embedded project selection');
+          const target = new URL(data.url, window.location.origin);
+          target.searchParams.set("workspace", data.workspace_id);
+          target.searchParams.set("project", data.project_id);
+          window.location.assign(target.href);
+          return;
+        }
         const response = await fetch(`/api/research-workspaces/${path[0]}/projects/${path[1]}/modules/${path[2]}/instances`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:launchSession,...(launch.dataset.runtimeMode === "isolated" ? {runtime_mode:"isolated"} : {})})});
         const data = await response.json();
         const instance = data.instance;
@@ -65,7 +79,7 @@
         link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open registered instance';
         status.append(link);
       } catch (error) { status.textContent = `${error.message}. Check registered activity before retrying.`; }
-      finally { delete button.dataset.pending; pendingLaunches--; updateLaunchButtons(); if (instancesPanel?.open) loadActivity(); }
+      finally { delete launch.dataset.pending; pendingLaunches--; updateLaunchButtons(); if (instancesPanel?.open) loadActivity(); }
     });
   }
   const form = document.getElementById('addProjectForm');

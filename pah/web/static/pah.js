@@ -382,6 +382,14 @@
     // The legacy Workspace surface remains mounted as an editor docking source,
     // but is no longer a top-level navigation destination.
     const detachedPane = new URLSearchParams(window.location.search).get('uca_pane');
+    const focus = new URLSearchParams(window.location.search);
+    if (focus.get('uca_focus') === 'analyzer') {
+      if (focus.get('workspace') !== state.selectedWorkspaceId || focus.get('project') !== state.selectedWorkspaceProject || !state.workspace) {
+        throw new Error('The selected project changed. Reopen Code Analyzer from Workspace Applications.');
+      }
+      await openWindowSurface('uca', {pane: 'analyzer'});
+      return;
+    }
     const mode = ['editor','pypique','analyzer'].includes(detachedPane) ? 'uca'
       : (state.layout.lastMode === 'workspace' ? 'uca' : state.layout.lastMode);
     if (!workspaceModeSelected(mode)) {
@@ -3898,6 +3906,8 @@
   async function loadWorkspaceInfo() {
     const data = await api('/api/workspace');
     state.workspace = data.root;
+    state.selectedWorkspaceId = data.workspace_id;
+    state.selectedWorkspaceProject = data.workspace_project_id;
     if (data.git) state.git = data.git;
     state.overleaf.sync = null;
     if (state.researchWorkspace.catalog) {
