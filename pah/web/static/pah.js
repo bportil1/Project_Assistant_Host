@@ -3187,7 +3187,9 @@
     closeManagerInstallation();
     const seq = ++acquireState.sequence;
     acquireState.key = key;
-    selectEnvironmentPanel('applications', {refresh:false});
+    const panel = key === 'pah_shared' ? 'infrastructure' : 'applications';
+    selectEnvironmentPanel(panel, {refresh:false});
+    $(panel === 'infrastructure' ? 'pahEnvInfrastructurePanel' : 'pahEnvApplicationsPanel').appendChild($('pahAcquirePanel'));
     $('pahAcquirePanel').hidden = false;
     $('pahAcquireTitle').textContent = `Manage source — ${label}`;
     $('pahAcquireCurrent').textContent = 'Checking canonical source and saved acquisition settings…';
@@ -3231,8 +3233,9 @@
     try {
       const plan = await acquisitionPost('/api/components/acquisition-review', request);
       if (plan.schema !== 'pah-acquisition-review@1' || plan.component_id !== request.key || plan.method !== request.method || typeof plan.plan_token !== 'string' || !plan.destination || typeof plan.network_required !== 'boolean') throw new Error('Invalid acquisition review.');
-      if (!$('pahEnvironmentDialog').open || $('pahEnvApplicationsPanel').hidden) {
-        $('pahAcquireStatus').textContent = 'Review discarded after leaving Applications. Review again.';
+      const panel = request.key === 'pah_shared' ? 'pahEnvInfrastructurePanel' : 'pahEnvApplicationsPanel';
+      if (!$('pahEnvironmentDialog').open || $(panel).hidden) {
+        $('pahAcquireStatus').textContent = 'Review discarded after leaving the source panel. Review again.';
         return;
       }
       acquireState.review = {request, plan};
@@ -3323,7 +3326,9 @@
   function openInstallationPanel(key, label) {
     if (managerMutationBlocked()) return;
     closeManagerAcquisition();
-    selectEnvironmentPanel('applications', {refresh:false});
+    const panel = key === 'pah_shared' ? 'infrastructure' : 'applications';
+    selectEnvironmentPanel(panel, {refresh:false});
+    $(panel === 'infrastructure' ? 'pahEnvInfrastructurePanel' : 'pahEnvApplicationsPanel').appendChild($('pahInstallPanel'));
     installState.key = key;
     $('pahInstallPanel').hidden = false;
     $('pahInstallTitle').textContent = `Install / reconcile — ${label}`;
@@ -3338,7 +3343,8 @@
     try {
       const plan = await acquisitionPost('/api/components/installation-review', request);
       if (plan.schema !== 'pah-installation-review@1' || plan.key !== request.key || plan.mode !== request.mode || typeof plan.plan_token !== 'string' || !Array.isArray(plan.sources) || (plan.source_action || 'synchronize') !== source_action) throw new Error('Invalid installation review');
-      if (!$('pahEnvironmentDialog').open || $('pahEnvApplicationsPanel').hidden || $('pahInstallPanel').hidden || installState.key !== request.key) return;
+      const panel = request.key === 'pah_shared' ? 'pahEnvInfrastructurePanel' : 'pahEnvApplicationsPanel';
+      if (!$('pahEnvironmentDialog').open || $(panel).hidden || $('pahInstallPanel').hidden || installState.key !== request.key) return;
       installState.review = {request, plan};
       $('pahInstallPlan').textContent = [`Interpreter: ${plan.interpreter}`, `Python dependency mode: ${plan.mode}`, `Source operation: ${plan.source_action || 'synchronize'}`, ...plan.sources.map(s => `${s.key}: ${s.path}${s.source_version ? ` · v${s.source_version}` : ''}${s.extra ? ` [${s.extra}]` : ''}${s.action==='acquire'?' (acquire)':''}`), ...(plan.acquisitions || []).map(a=>`Acquire ${a.request.key}: ${(a.plan.clone?.remote || a.plan.archive || a.request.path)} → ${a.plan.destination}`), ...(plan.source_plan?.preserved || []).map(p=>`Preserve ${p.key}: ${p.reason}`), ...(plan.updates || []).map(u=>`Update ${u.update.key}: ${u.update.old.slice(0,10)} → ${u.update.target.slice(0,10)}${u.mode==='refresh'?' (cached target; will refresh before applying)':u.refresh_skipped?' (external refresh blocked; cached only)':''}`), 'Existing host environment will be modified. Restart required.'].join('\n');
       $('pahInstallPlan').hidden = false;
@@ -3374,7 +3380,9 @@
     $('pahEnvironmentDialog').addEventListener('close', clearInstallReview);
     $('pahEnvironmentSharedInstall').onclick = () => {
       openInstallationPanel('pah_shared','PAH_Shared');
-      if ($('pahEnvironmentSharedInstall').dataset.sourceAvailable === 'false') $('pahInstallSourceAction').value = 'acquire';
+      if (!installState.key || $('pahInstallPanel').hidden) return;
+      $('pahInstallSourceAction').value = 'synchronize';
+      reviewInstallationAction();
     };
     $('pahManagerSharedOpen').onclick = () => selectEnvironmentPanel('infrastructure', {focus:true});
     $('pahManagerJobOpen').onclick = () => {
@@ -3531,8 +3539,8 @@
         source_missing: 'Managed source missing', source_mismatch: 'Installation needs reconciliation', missing_assets: 'Installed assets or capabilities missing', interpreter_unavailable: 'PAH Python unavailable',
         check_failed: 'Readiness check failed', unavailable: 'Status unavailable',
       };
-      const prefix = labels[shared.status] || 'Status unavailable';
-      status.textContent = `${prefix}${shared.version ? ` · v${shared.version}` : ''}${shared.detail ? ` — ${shared.detail}` : ''}`;
+      const prefix = !shared.source_available ? 'Managed source missing' : (labels[shared.status] || 'Status unavailable');
+      status.textContent = `${prefix}${shared.version ? ` · installed v${shared.version}` : ''}${shared.detail ? ` — ${shared.detail}` : ''}`;
       status.className = shared.ready ? 'pah-environment-ready' : 'pah-environment-warning';
       const sourceLabel = shared.source_available ? `Managed source${shared.source_version ? ' · v' + shared.source_version : ''}` : 'Managed source unavailable';
       source.textContent = `${sourceLabel}${shared.source_path ? ` — ${shared.source_path}` : ''}${shared.source_error ? ` — ${shared.source_error}` : ''}`;
@@ -3594,8 +3602,8 @@
     const tabs = [...document.querySelectorAll('[data-env-tab]')];
     const selected = tabs.find(tab => tab.dataset.envTab === key);
     if (!selected) return;
-    if (key !== 'applications' && !acquireState.busy) closeManagerAcquisition();
-    if (key !== 'applications') closeManagerInstallation();
+    if (key !== (acquireState.key === 'pah_shared' ? 'infrastructure' : 'applications') && !acquireState.busy) closeManagerAcquisition();
+    if (key !== (installState.key === 'pah_shared' ? 'infrastructure' : 'applications')) closeManagerInstallation();
     for (const tab of tabs) {
       const active = tab === selected;
       tab.setAttribute('aria-selected', String(active));

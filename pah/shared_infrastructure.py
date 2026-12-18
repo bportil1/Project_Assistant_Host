@@ -95,12 +95,12 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         result["constraints"] = list(constraints)
         installed = shared_bootstrap._installed_version(interpreter, root)
         result["version"] = installed
-        if not installed:
+        if not observation.standalone_eligible:
+            result.update(status="source_missing", detail="Run setup to acquire the required managed PAH_Shared source.")
+        elif not installed:
             result.update(status="missing", detail="PAH_Shared is not installed in the PAH environment")
         elif not shared_bootstrap.satisfies_all(installed, constraints):
             result.update(status="incompatible", detail="Installed version does not satisfy declared requirements")
-        elif not observation.standalone_eligible:
-            result.update(status="source_missing", detail="Acquire the managed modules/PAH_Shared source before installation.")
         elif installed != result["source_version"]:
             result.update(status="source_mismatch", detail="Installed version differs from managed source; reconcile installation.")
         elif (problem := shared_bootstrap.installed_source_error(interpreter, root, Path(observation.resolved_path), installed)):
