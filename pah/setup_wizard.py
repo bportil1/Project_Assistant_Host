@@ -86,22 +86,29 @@ def setup_snapshot(root, *, registered=(), job=None, restart_required=False):
     shared = shared_infrastructure_snapshot(root)
     catalog = application_catalog(root, registered=registered)
     apps = {row['module_id']: row for row in catalog['modules']}
+    busy = bool(job and job.get('state') in ('queued', 'running'))
+    from .managed_readiness import observe
+    from .lifecycle import _venv_python
+    verification = (observe(root, _venv_python(root), plan['component_order'])
+                    if not busy and not restart_required else None)
+    statuses = verification['components'] if verification else {}
     rows = []
     for key in plan['component_order']:
         owner = ECOSYSTEM.component(key)
         source = resolve_source(root, key).to_dict()
         app = apps.get(key)
+        status = statuses.get(key)
         rows.append({'key': key, 'label': owner.label, 'role': owner.role, 'source': source,
-                     'installation_status': shared['status'] if key == 'pah_shared' else
-                     app['installation_status'] if app else 'running_host',
+                     'installation_status': status['status'] if status else 'verification_pending',
                      'registered': app['registered'] if app else None,
                      'source_version': shared.get('source_version') if key == 'pah_shared' else None,
-                     'installation_diagnostic': app['installation_diagnostic'] if app else shared.get('detail') if key == 'pah_shared' else None})
+                     'installation_diagnostic': status.get('diagnostic') if status else None})
     missing = [row['key'] for row in rows if not row['source']['standalone_eligible']]
     unregistered = [row['key'] for row in rows if row['role'] == 'application' and
-                    (row['installation_status'] != 'metadata_present' or not row['registered'])]
-    observed = shared['ready'] and not unregistered and not missing
-    busy = bool(job and job.get('state') in ('queued', 'running'))
+                    (row['installation_status'] != 'ready' or not row['registered'])]
+    observed = (bool(verification) and not verification['journal_error'] and
+                bool(verification['last_run']) and verification['last_run']['state'] == 'completed' and
+                all(row['ok'] for row in statuses.values()) and not unregistered and not missing)
     if busy:
         step = 'installing'
     elif restart_required:
@@ -116,13 +123,13 @@ def setup_snapshot(root, *, registered=(), job=None, restart_required=False):
         step = 'review_installation'
     return {'schema': 'pah-setup-wizard@1', 'selection': selection, 'selection_saved': saved is not None,
             'selection_diagnostic': diagnostic, 'step': step,
-            'host_state': 'infrastructure_incomplete' if not shared['ready'] else
+            'host_state': 'infrastructure_incomplete' if not statuses.get('pah_shared', {}).get('ok') else
             'applications_present' if any(a['installed'] is True for a in apps.values()) else
             'application_metadata_unknown' if any(a['installed'] is None for a in apps.values() if a['role'] == 'application') else 'core_with_infrastructure',
             'profiles': [{'key': p.key, 'label': p.label, 'applications': list(p.applications)}
                          for p in installation_profiles(ECOSYSTEM)],
             'applications': [{'key': a['module_id'], 'label': a['display_name'],
                               'installation_status': a['installation_status']} for a in apps.values() if a['role'] == 'application'],
-            'rows': rows, 'missing_sources': missing, 'shared_ready': shared['ready'],
+            'rows': rows, 'missing_sources': missing, 'shared_ready': bool(statuses.get('pah_shared', {}).get('ok')),
             'selected_metadata_and_registration_observed': observed, 'restart_required': bool(restart_required),
-            'job': job, 'installation_verified': False, 'execution_authorized': False}
+            'job': job, 'installation_verified': observed, 'execution_authorized': False}

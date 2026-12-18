@@ -48,7 +48,7 @@
   function render(data) {
     if (data.schema !== 'pah-setup-wizard@1' || !Array.isArray(data.rows) || !Array.isArray(data.profiles) || !Array.isArray(data.applications)) throw new Error('Invalid setup status.');
     snapshot = data; dirty = false; uncertain = false; closeSource();
-    $('setupSourceAction').value = data.missing_sources?.length ? 'acquire' : 'reconcile';
+    $('setupSourceAction').value = 'synchronize';
     $('setupProfile').replaceChildren(); $('setupApplicationChoices').replaceChildren();
     for (const p of data.profiles) option($('setupProfile'), p.key, p.label);
     option($('setupProfile'), 'custom', 'Custom applications'); $('setupProfile').value = data.selection.profile;
@@ -68,7 +68,7 @@
     }
     renderJob(data.job);
     const labels = {infrastructure_incomplete:'Required infrastructure incomplete',core_with_infrastructure:'Core and required infrastructure observed; no application package metadata found',applications_present:'Existing application package metadata observed',application_metadata_unknown:'Application metadata inspection incomplete'};
-    const next = {select_profile:'Select and save a profile.',acquire_sources:'Acquire missing sources, or review an acquire-and-install operation.',review_installation:'Review the selected profile installation.',installing:'Installation is running; observe its job status.',restart_required:'Restart PAH before continuing.',observed_available:'Selected metadata and registration are observed; continue or explicitly reconcile.'};
+    const next = {select_profile:'Select and save a profile.',acquire_sources:'Acquire missing sources, or review an acquire-and-install operation.',review_installation:'Review the selected profile installation.',installing:'Installation is running; observe its job status.',restart_required:'Restart PAH before continuing.',observed_available:'Selected installed source, dependency and startup evidence verified; continue or explicitly reconcile.'};
     status(`${labels[data.host_state] || data.host_state}. ${data.selection_saved ? 'Saved profile restored.' : 'Choose and save a profile to resume later.'}\nNext: ${next[data.step] || 'Inspect observations.'}${data.selection_diagnostic ? '\n'+data.selection_diagnostic : ''}`);
     $('setupFinish').textContent = data.restart_required ? 'Restart PAH, then return to this page. The profile is retained.' : data.selected_metadata_and_registration_observed && data.selection_saved ? 'Required infrastructure and selected application metadata/registration are observed. This is not a full runtime or dependency audit; launch acceptance is separate. You may continue or explicitly reconcile.' : 'Selected installation is not yet observed available. Acquire missing sources and review installation, or return for diagnostics.';
     sync(); schedulePoll();
@@ -144,10 +144,11 @@
         lines.push('Creates or reuses the managed source. No installation until the installation action.');
       } else {
         const scopeMatches=request.key ? plan.key===request.key : plan.profile===request.profile && JSON.stringify(plan.components)===JSON.stringify(request.components);
-        if (plan.schema!=='pah-installation-review@1'||!scopeMatches||plan.mode!==request.mode||!Array.isArray(plan.sources)||(plan.source_action || 'reconcile')!==(request.source_action || 'reconcile')) throw new Error('Invalid installation review.');
-        lines=[`Profile: ${plan.profile}`,`Interpreter: ${plan.interpreter}`,`Python dependency mode: ${plan.mode}`,`Source operation: ${plan.source_action || 'reconcile'}`,...plan.sources.map(s=>`${s.key}: ${s.path}${s.source_version?' · v'+s.source_version:''}${s.extra?' ['+s.extra+']':''}${s.action==='acquire'?' (acquire)':''}`)];
-        for(const a of plan.acquisitions || []) lines.push(`Acquire ${a.request.key}: ${a.plan.clone.remote} → ${a.plan.destination}`);
-        for(const u of plan.updates || []) lines.push(`Update ${u.update.key}: ${u.update.old.slice(0,10)} → ${u.update.target.slice(0,10)}${plan.source_action==='update_refresh'?' (cached target; will refresh before applying)':''}`);
+        if (plan.schema!=='pah-installation-review@1'||!scopeMatches||plan.mode!==request.mode||!Array.isArray(plan.sources)||(plan.source_action || 'synchronize')!==(request.source_action || 'synchronize')) throw new Error('Invalid installation review.');
+        lines=[`Profile: ${plan.profile}`,`Interpreter: ${plan.interpreter}`,`Python dependency mode: ${plan.mode}`,`Source operation: ${plan.source_action || 'synchronize'}`,...plan.sources.map(s=>`${s.key}: ${s.path}${s.source_version?' · v'+s.source_version:''}${s.extra?' ['+s.extra+']':''}${s.action==='acquire'?' (acquire)':''}`)];
+        for(const a of plan.acquisitions || []) lines.push(`Acquire ${a.request.key}: ${(a.plan.clone?.remote || a.plan.archive || a.request.path)} → ${a.plan.destination}`);
+        for(const p of plan.source_plan?.preserved || []) lines.push(`Preserve ${p.key}: ${p.reason}`);
+        for(const u of plan.updates || []) lines.push(`Update ${u.update.key}: ${u.update.old.slice(0,10)} → ${u.update.target.slice(0,10)}${u.mode==='refresh'?' (cached target; will refresh before applying)':u.refresh_skipped?' (external refresh blocked; cached only)':''}`);
         lines.push('Modifies the existing host environment. Restart required.');
       }
       lines.push(`Network: ${network?'subject to host external communication policy':'none'}`);
@@ -162,15 +163,12 @@
   };
   function installRequest(scope) {
     const source_action=$('setupSourceAction').value;
-    return {...scope,mode:$('setupMode').value,...(source_action==='reconcile'?{}:{source_action})};
+    return {...scope,mode:$('setupMode').value,source_action};
   }
   $('setupInstallReview').onclick=()=>{ if (!$('setupInstallation').disabled) prepare('install',installRequest(snapshot.selection)); };
   $('setupSharedRepair').onclick=()=>{
     if ($('setupInstallation').disabled) return;
     const request=installRequest({key:'pah_shared'});
-    const sharedMissing=snapshot.missing_sources?.includes('pah_shared');
-    if (!sharedMissing && request.source_action==='acquire') delete request.source_action;
-    if (sharedMissing && !request.source_action) request.source_action='acquire';
     prepare('install',request);
   };
   $('setupCancelReview').onclick=clearReview; $('setupNetwork').onchange=sync;

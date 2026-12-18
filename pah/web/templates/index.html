@@ -631,7 +631,7 @@
         </div>
         <div id="pahInstallPanel" class="pah-environment-infrastructure pah-acquire-panel" hidden>
           <strong id="pahInstallTitle">Install selected application</strong>
-          <label for="pahInstallSourceAction">Managed source operation</label><select id="pahInstallSourceAction"><option value="reconcile">Reinstall from current managed sources</option><option value="acquire">Acquire missing configured sources and install</option><option value="update_cached">Apply cached fast-forward updates and install</option><option value="update_refresh">Refresh upstream, fast-forward and install</option></select>
+          <label for="pahInstallSourceAction">Managed source operation</label><select id="pahInstallSourceAction"><option value="synchronize">Synchronize selected sources and reconcile installation</option><option value="reconcile">Reinstall from current managed sources</option><option value="acquire">Acquire missing configured sources and install</option><option value="update_cached">Apply cached fast-forward updates and install</option><option value="update_refresh">Refresh upstream, fast-forward and install</option></select>
           <label for="pahInstallMode">Dependency mode</label>
           <select id="pahInstallMode"><option value="offline">Local Python dependencies only</option><option value="online">Allow Python dependency downloads (host policy)</option></select>
           <span class="small-muted">Uses the existing PAH virtual environment. Stop all applications and other PAH sessions first. Setup reconciles Core and PAH_Shared as well. Restart PAH after installation.</span>

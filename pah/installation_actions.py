@@ -29,8 +29,8 @@ class InstallationActionError(ValueError):
 def review_installation(root: Path, payload: object) -> dict:
     if not isinstance(payload, dict) or payload.get('mode') not in ('offline', 'online'):
         raise InstallationActionError('Select an installation scope and offline or online dependency mode.')
-    source_action = payload.get('source_action', 'reconcile')
-    if source_action not in ('reconcile', 'acquire', 'update_cached', 'update_refresh'):
+    source_action = payload.get('source_action', 'synchronize')
+    if source_action not in ('synchronize', 'reconcile', 'acquire', 'update_cached', 'update_refresh'):
         raise InstallationActionError('Unknown managed source action.')
     fields = set(payload) - {'source_action'}
     if fields == {'key', 'mode'} and isinstance(payload['key'], str):
@@ -60,39 +60,40 @@ def review_installation(root: Path, payload: object) -> dict:
     if settings.get('include-system-site-packages') != 'false':
         raise InstallationActionError('Managed installation requires a venv without system site-packages.')
     try:
-        selection = preflight_standalone_sources(root, profile=profile, components=components,
-                                                 allow_missing=source_action != 'reconcile')
-        from .setup_bootstrap import review_selected_acquisitions, review_selected_updates
-        acquisitions = (review_selected_acquisitions(root, selection.order)
-                        if source_action != 'reconcile' else [])
-        pending = {req['key']: acq for req, acq in acquisitions}
+        from .managed_sources import review_sources, network_decisions
+        from .installation_profiles import plan_installation
+        from .managed_lifecycle import selected_scope
+        # One shared environment: adding an application must also reconcile
+        # existing installed managed owners, not leave their requirements stale.
+        requested = plan_installation(profile, components=components)
+        current = selected_scope(root)
+        apps = sorted(set(requested["selected_component_ids"]) | set(current["selected_component_ids"]))
+        scope = requested if apps == requested["selected_component_ids"] else plan_installation("custom" if apps else "core", components=apps)
+        source_plan = review_sources(root, scope["component_order"], action=source_action)
+        pending = {a["request"]["key"]: a["plan"] for a in source_plan["acquisitions"]}
         sources = []
-        for component_id in selection.order:
+        from .managed_environment import source_record
+        for component_id in scope["component_order"]:
             owner = ECOSYSTEM.component(component_id)
             if component_id in pending:
                 sources.append({'key': component_id, 'path': pending[component_id]['destination'],
                                 'distribution': owner.package.distribution, 'extra': owner.package.default_extra,
                                 'metadata_sha256': None, 'action': 'acquire'})
-                continue
-            path = selection.paths[component_id]
-            project, _ = project_metadata(path)
-            sources.append({'key': component_id, 'path': str(path), 'distribution': project['name'],
-                            'extra': owner.package.default_extra, 'metadata_sha256': sha256(path / 'pyproject.toml'),
-                            'source_version': project.get('version')})
-        updates = (review_selected_updates(root, [k for k in selection.order if k not in pending],
-                                           refresh=source_action == 'update_refresh')
-                   if source_action in ('update_cached', 'update_refresh') else [])
-    except (LifecycleError, ValueError, OSError, KeyError, RuntimeError) as exc:
+            else:
+                row = source_record(root, component_id)
+                sources.append({**row, "source_version": row["version"]})
+    except (ValueError, OSError, RuntimeError) as exc:
         raise InstallationActionError(f'Installation preflight failed: {exc}') from exc
     from .external_policy import external_decision
     decision = external_decision(root, 'dependency_download') if payload['mode'] == 'online' else None
-    decisions = [d for d in [decision, *(acq['network_policy'] for _, acq in acquisitions),
-                             *(update['network_policy'] for update in updates)] if d is not None]
+    decisions = [*network_decisions(source_plan)] + ([decision] if decision else [])
     blockers = [reason for d in decisions if not d['permitted'] for reason in d['blockers']]
     plan = {'schema': 'pah-installation-review@1', 'key': key, 'mode': payload['mode'],
             'profile': profile, 'components': components, 'sources': sources,
-            'source_action': source_action, 'acquisitions': [{'request': req, 'plan': acq} for req, acq in acquisitions],
-            'updates': updates, 'network_required': bool(decisions),
+            'scope': scope, 'source_plan': source_plan, 'source_action': source_action,
+            'acquisitions': source_plan['acquisitions'],
+            'updates': [{**x['review'], 'mode': x['mode'], 'refresh_skipped': x.get('refresh_skipped')} for x in source_plan['updates']],
+            'network_required': bool(decisions),
             'interpreter': str(python), 'venv_config_sha256': sha256(config), 'interpreter_resolved': str(python.resolve()),
             'network_blocked': bool(blockers), 'network_policy': {'blockers': blockers, 'decisions': decisions} if decisions else None,
             'restart_required': True, 'execution_authorized': False}
@@ -100,53 +101,32 @@ def review_installation(root: Path, payload: object) -> dict:
     return plan
 
 
-def _environment(plan):
-    # Do not inherit pip targets, index credentials, Python path or clone dry-run
-    # settings. Preserve source bindings explicitly, and respect existing offline policy.
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('PIP_', 'PYTHON', 'PAH_', 'CONDA', 'LD_', 'DYLD_', 'GIT_'))
-           and k.upper() not in {'VIRTUAL_ENV', '__PYVENV_LAUNCHER__'}}
-    env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INPUT='1', PIP_DISABLE_PIP_VERSION_CHECK='1', GIT_ALLOW_PROTOCOL='file')
-    if plan['mode'] == 'offline':
-        env.update(PAH_LOCAL_ONLY='1', PIP_NO_INDEX='1')
-    return env
+def execute_reviewed(root, payload):
+    from .managed_lifecycle import execute, remember_scope, installation_lock
+    with installation_lock(root):
+        plan = review_installation(root, payload['request'])
+        if plan['plan_token'] != payload['plan_token'] or plan['network_blocked']:
+            raise InstallationActionError("Installation review changed or policy blocks execution; review again.")
+        remember_scope(root, plan['scope'])
+        return execute(root, plan['scope'], plan['source_plan'], offline=plan['mode'] == 'offline')
 
 
-def _install(root, plan, log):
-    cmd = [plan['interpreter'], '-u', '-m', 'pah.lifecycle', '--root', str(root),
-           'setup', '--no-shared-acquisition', '--profile', plan['profile']]
-    for key in plan['components']:
-        cmd.extend(['--component', key])
-    if plan['mode'] == 'online':
-        from .external_policy import require_external
-        require_external(root, 'dependency_download')
-    env = _environment(plan)
+def _install(root, request, plan, log):
+    # The child takes the same cross-process lock as terminal setup and
+    # repeats the full review immediately before modifying sources or packages.
+    # Retain policy restrictions and explicit source overrides across review.
+    # -I deliberately excludes cwd. Use the caller's trusted host code, not
+    # an arbitrary installed PAH copy or Python path.
+    entry = ("import sys; sys.path.insert(0,sys.argv.pop(1)); "
+             "from pah.lifecycle import main; sys.exit(main())")
+    cmd = [plan['interpreter'], '-I', '-u', '-c', entry, str(root), '--root', str(root),
+           'run-reviewed-installation']
+    env = dict(os.environ)
     with log.open('ab') as stream:
-        # Execute the reviewed managed-source actions using the same owners as
-        # CLI setup. Do not rediscover external checkouts or reread unreviewed remotes.
-        from .setup_bootstrap import execute_selected_acquisitions, execute_selected_updates
-        reviewed = [(a['request'], a['plan']) for a in plan['acquisitions']]
-        for result in execute_selected_acquisitions(root, reviewed):
-            stream.write(f"Acquired {result['component_id']}: {result['destination']}\n".encode()); stream.flush()
-        for result in execute_selected_updates(root, plan['updates'], refresh=plan['source_action'] == 'update_refresh'):
-            stream.write(f"Updated {result['key']}: {result['new']}\n".encode()); stream.flush()
-        # Newly acquired and advanced sources must satisfy the same static
-        # validation as already present sources before any pip invocation.
-        selection = preflight_standalone_sources(root, profile=plan['profile'], components=plan['components'])
-        for key in selection.order:
-            project_metadata(selection.paths[key])
-        result = subprocess.run(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
+        result = subprocess.run(cmd, cwd=root, env=env,
+                                input=json.dumps({'request': request, 'plan_token': plan['plan_token']}).encode(),
                                 stdout=stream, stderr=subprocess.STDOUT, check=False)
-        if result.returncode:
-            return result.returncode
-        result = subprocess.run([plan['interpreter'], '-I', '-m', 'pip', 'check'], cwd=root, env=env,
-                                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, check=False)
-        if result.returncode:
-            return result.returncode
-        requirements = [source['distribution'] + ('[' + source['extra'] + ']' if source['extra'] else '')
-                        for source in plan['sources']]
-        verify_local_requirements(plan['interpreter'], requirements, cwd=root)
-        stream.write(b'Selected installed dependency closure verified.\n')
-        return 0
+    return result.returncode
 
 
 class InstallationJobs:
@@ -218,17 +198,16 @@ class InstallationJobs:
         terminal = {'state': 'failed', 'restart_required': False,
                     'message': 'Installation aborted; inspect the local diagnostic log.'}
         try:
-            with interprocess_lock(root / '.pah' / 'installation-execution.lock'):
-                if review_installation(root, request) != plan or active_instances():
-                    raise InstallationActionError('Source review or active instance state changed before installation.')
-                with self._lock:
-                    self._job.update(state='running', message='Running selected setup and dependency consistency checks.')
-                started = True
-                code = _install(root, plan, log)
-                terminal = {'state': 'completed' if code == 0 else 'failed', 'exit_code': code,
-                            'restart_required': True,
-                            'message': 'Selected setup and pip check passed; restart PAH to discover applications.' if code == 0 else
-                            'Installation or readiness check failed. Environment may be partially changed; inspect the local log before retrying.'}
+            if review_installation(root, request) != plan or active_instances():
+                raise InstallationActionError('Source review or active instance state changed before installation.')
+            with self._lock:
+                self._job.update(state='running', message='Running selected setup and dependency consistency checks.')
+            started = True
+            code = _install(root, request, plan, log)
+            terminal = {'state': 'completed' if code == 0 else 'failed', 'exit_code': code,
+                        'restart_required': True,
+                        'message': 'Selected sources, installed packages and native startup checks passed; restart PAH to discover applications.' if code == 0 else
+                        'Installation or readiness check failed. Environment may be partially changed; inspect the local log before retrying.'}
         except Exception as exc:
             terminal['restart_required'] = started
             try:

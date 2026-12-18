@@ -110,8 +110,7 @@ def acquisition_configuration(root: Path) -> dict:
         effective = None
         error = None
         try:
-            if override or saved:
-                effective = _remote_selection(root, key, settings=entries)
+            effective = _remote_selection(root, key, settings=entries)
         except (SourceLocationError, OSError, RuntimeError):
             error = "Invalid effective remote or branch configuration."
         plan = None

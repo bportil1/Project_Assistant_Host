@@ -32,7 +32,7 @@ class GitComponent:
     path: str
     repository_url: str | None = None
     remote: str = "origin"
-    default_branch: str = "main"
+    default_branch: str | None = "main"
     required: bool = True
 
 

@@ -3096,7 +3096,7 @@ def create_app(
         return jsonify({
             "ok": True,
             "service": "PAH",
-            "version": "0.9.15",
+            "version": "0.9.16",
             "analyzer": analyzer.status(),
             "documents": documents.status(),
             "references": references.status(),

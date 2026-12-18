@@ -40,7 +40,7 @@
   <section class="setup-section" aria-labelledby="setupInstallTitle">
     <h2 id="setupInstallTitle">3. Review and install selected profile</h2>
     <fieldset id="setupInstallation" disabled>
-      <label for="setupSourceAction">Managed source operation</label><select id="setupSourceAction"><option value="reconcile">Reinstall from current managed sources</option><option value="acquire">Acquire missing configured sources and install</option><option value="update_cached">Apply cached fast-forward updates and install</option><option value="update_refresh">Refresh upstream, fast-forward and install</option></select>
+      <label for="setupSourceAction">Managed source operation</label><select id="setupSourceAction"><option value="synchronize">Synchronize selected sources and reconcile installation</option><option value="reconcile">Reinstall from current managed sources</option><option value="acquire">Acquire missing configured sources and install</option><option value="update_cached">Apply cached fast-forward updates and install</option><option value="update_refresh">Refresh upstream, fast-forward and install</option></select>
       <label for="setupMode">Python dependency mode</label><select id="setupMode"><option value="offline">Local Python dependencies only</option><option value="online">Allow Python dependency downloads (host policy)</option></select>
       <p>Uses the existing PAH virtual environment. Stop all other PAH sessions and applications first. Installation may modify shared dependencies and requires a host restart. External Git operations and dependency downloads are governed by host policy.</p>
       <button id="setupInstallReview" type="button">Review / reconcile installation</button>

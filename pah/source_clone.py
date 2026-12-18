@@ -1,4 +1,4 @@
-"""Explicit source acquisition; no inferred remotes or implicit network access."""
+"""Release-registry and explicit-override acquisition; no implicit network permission."""
 from __future__ import annotations
 
 import os
@@ -24,9 +24,13 @@ def _clone_url(key: str) -> tuple[str, str]:
     if key not in KNOWN_KEYS:
         raise CloneError(f"Unknown standalone component: {key}")
     override = os.environ.get(f"PAH_CLONE_URL_{key.upper()}", "").strip()
-    if not override:
-        raise CloneError(f"{key}: no explicit remote configured; provide --remote, PAH_CLONE_URL_{key.upper()}, or saved acquisition settings. Owner and manifest URL hints are not acquisition authority.")
-    return override, "explicit URL override"
+    if override:
+        return override, "explicit URL override"
+    from .components import ECOSYSTEM
+    declared = ECOSYSTEM.component(key).acquisition_repository
+    if declared is None:
+        raise CloneError(f"{key}: no release repository or explicit remote configured; provide an acquisition override.")
+    return declared.repository_url, "release repository registry"
 
 
 def _transport(remote: str) -> tuple[str, str]:
@@ -77,7 +81,10 @@ def _remote_selection(root: Path, key: str, *, remote: str | None = None,
             from .acquisition_settings import read_settings
             saved = (read_settings(root) if settings is None else settings).get(key)
             if saved is None:
-                remote, origin = _clone_url(key)  # fail: no implicit defaults
+                remote, origin = _clone_url(key)
+                from .components import ECOSYSTEM
+                declared = ECOSYSTEM.component(key).acquisition_repository
+                saved_branch = declared.default_branch if declared else None
             else:
                 remote, origin = saved["remote"], "saved acquisition settings"
                 saved_branch = saved["branch"]
@@ -210,7 +217,7 @@ def acquire_git(root: Path, key: str, *, remote: str | None = None,
 
 def clone_missing_sources(root: Path, *, allow_network: bool = False, dry_run: bool = False,
                           keys: tuple[str, ...] | None = None) -> list[str]:
-    """Legacy bulk entry point; only explicitly configured missing sources qualify."""
+    """Bulk missing-source acquisition uses the same release registry and overrides."""
     failures = []
     dry_run = dry_run or os.environ.get("PAH_CLONE_DRY_RUN") == "1"
     for key in sorted(KNOWN_KEYS if keys is None else keys):

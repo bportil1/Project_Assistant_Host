@@ -47,6 +47,12 @@ def application_catalog(root: Path, *, enabled: Iterable[str] = (),
         staged = {c['component_id']: c['staged'] is not None for c in configuration(root)['components']}
     except ComponentEnvironmentError:
         staged, staged_error = {}, True
+    from .managed_installation_state import read_state
+    try:
+        journal = read_state(root)
+        receipts = journal["receipts"]
+    except (ValueError, OSError):
+        receipts = {}
     rows = []
     for c in declarations:
         source = resolve_source(root, c.key).to_dict()
@@ -59,6 +65,7 @@ def application_catalog(root: Path, *, enabled: Iterable[str] = (),
             'registered': c.key in registered, 'enabled': c.key in enabled,
             'staged': None if staged_error else staged.get(c.key, False),
             'runtime': None, 'runtime_observation': 'not_checked',
+            'managed_verification': 'not_observed',
         }
         if c.package is None or c.owner_contract != 'archive_metadata':
             item['installation_diagnostic'] = 'Managed installation contract is not yet available.'
@@ -82,6 +89,29 @@ def application_catalog(root: Path, *, enabled: Iterable[str] = (),
                     if not set(c.package.entry_points).issubset(entries):
                         item.update(installation_status='entry_points_missing',
                                     installation_diagnostic='Expected owner entry-point metadata is missing.')
+                    elif source['standalone_eligible'] and c.role == 'application':
+                        # Do not treat mere package metadata or registration as
+                        # proof of a reconciled installation. Compare the receipt
+                        # to the current local owner. Doctor performs full
+                        # target-interpreter dependency evidence checks.
+                        from .managed_environment import source_record
+                        receipt = receipts.get(c.key, {})
+                        if (receipt.get('source') != source_record(root, c.key)
+                                or receipt.get('startup_verified') is not True
+                                or receipt.get('identity', {}).get('version') != item['version']):
+                            item.update(installation_status='reconciliation_required',
+                                        installation_diagnostic='Installed package lacks matching managed source/startup evidence; run setup.',
+                                        managed_verification='reconciliation_required')
+                        else:
+                            item['managed_verification'] = 'matching_source_startup_receipt'
+                        if not item['registered'] and item['installation_status'] == 'metadata_present':
+                            item['installation_diagnostic'] = 'Source receipt present; owner not registered in running host. Restart or inspect discovery errors.'
+                        elif item['registered'] and runtime_status is not None:
+                            try:
+                                item['runtime'] = runtime_status(c.key)
+                                item['runtime_observation'] = 'observed'
+                            except Exception:
+                                item['runtime_observation'] = 'failed'
                     elif not item['registered']:
                         item['installation_diagnostic'] = 'Package metadata present; owner not registered in running host. Restart or inspect discovery errors.'
                     elif runtime_status is not None:

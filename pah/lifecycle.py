@@ -311,7 +311,7 @@ def preserve_legacy_code_analyzer_shadow(root: Path) -> Path | None:
     raise LifecycleError("Could not choose a unique Code Analyzer recovery path.")
 
 
-def ensure_build_tools(root: Path, python: Path) -> None:
+def ensure_build_tools(root: Path, python: Path, *, offline: bool = False) -> None:
     """Do not contact package indexes just to upgrade tools already in the venv.
 
     In offline mode missing build tools require explicit local provisioning.
@@ -326,16 +326,16 @@ def ensure_build_tools(root: Path, python: Path) -> None:
         "version('pip'); version('wheel'); import packaging.requirements; "
         "from packaging.version import Version; assert Version(version('packaging')) >= Version('23')"
     )
-    result = _run([python, "-c", probe], cwd=root, check=False, capture=True)
+    result = _run([python, "-I", "-c", probe], cwd=root, check=False, capture=True)
     if result.returncode == 0:
         print("Build tooling already available in PAH .venv (pip, setuptools>=68, wheel, packaging).")
         return
     decision = external_decision(root, 'dependency_download')
-    if not decision['permitted']:
+    if offline or not decision['permitted']:
         raise LifecycleError("Offline setup needs locally prepared pip, setuptools>=68, wheel and packaging>=23; no automatic acquisition attempted. " + ' '.join(decision['blockers']))
     print("Installing required Python build tooling in PAH .venv.")
-    command = [python, "-m", "pip", "install", "--upgrade", "pip", "setuptools>=68", "wheel", "packaging>=23"]
-    attempt = _run(command, cwd=root, check=False)
+    from .managed_environment import _pip_environment
+    attempt = subprocess.run([python, "-I", "-m", "pip", "--disable-pip-version-check", "--no-input", "install", "--upgrade", "pip", "setuptools>=68", "wheel", "packaging>=23"], cwd=root, env=_pip_environment(False), check=False)
     if attempt.returncode != 0:
         raise LifecycleError(
             "PAH's virtual environment lacks required build tools (setuptools>=68/wheel/packaging>=23), "
@@ -792,89 +792,38 @@ def doctor_report(root: Path, *, selection: SetupSelection | None = None) -> dic
     if not report["python"]["ok"] or not report["venv"]["ok"]:
         report["ok"] = False
 
-    # Explicit shared-runtime readiness. Installed version metadata alone does
-    # not guarantee the graph renderer is present in this interpreter.
-    # Core may be usable for repairs, but ecosystem readiness requires Shared.
-    shared = {"ok": False, "required": ECOSYSTEM.component("pah_shared").required_in_all_profiles, "version": None, "missing_assets": [], "error": None}
-    if venv_python.is_file():
-        try:
-            shared["version"] = _installed_version(venv_python, root)
-            constraints = (declared_constraints(root) if selection is None else _selected_constraints(root, venv_python, selection.paths))
-            constraints = tuple(dict.fromkeys((*constraints, *(d.constraint for d in
-                ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
-            valid = bool(shared["version"] and satisfies_all(shared["version"], constraints))
-            if valid:
-                source = resolve_source(root, "pah_shared")
-                if not source.standalone_eligible:
-                    valid = False
-                    shared["error"] = "Managed PAH_Shared source unavailable"
-                else:
-                    path = Path(source.resolved_path)
-                    problem = ("Installed PAH_Shared version differs from managed source"
-                               if _source_version(path) != shared["version"] else
-                               installed_source_error(venv_python, root, path, shared["version"]))
-                    if problem:
-                        valid = False
-                        shared["error"] = problem
-            if valid and _graph_assets_required(shared["version"]):
-                shared["missing_assets"] = list(_installed_missing_graph_assets(venv_python, root))
-            shared["ok"] = valid and not shared["missing_assets"]
-            if not valid and not shared["error"]:
-                shared["error"] = ("PAH_Shared is not installed" if not shared["version"]
-                                   else "PAH_Shared does not satisfy " + ", ".join(constraints))
-        except (SharedBootstrapError, OSError, ValueError) as exc:
-            shared["error"] = str(exc)
-    shared["source_observation"] = resolve_source(root, "pah_shared").to_dict()
+    from .managed_lifecycle import selected_scope
+    from .managed_readiness import observe
+    selected_keys = set(selection.order if selection else selected_scope(root)["component_order"])
+    readiness = observe(root, venv_python, sorted(selected_keys))
+    report["managed_installation"] = readiness
+    if readiness["journal_error"] or (readiness["last_run"] and readiness["last_run"].get("state") != "completed"):
+        report["ok"] = False
+    statuses = readiness["components"]
+    shared_observation = resolve_source(root, "pah_shared")
+    checked = statuses["pah_shared"]
+    shared = {"ok": checked["ok"], "required": True, "version": checked.get("version"),
+              "missing_assets": [], "error": checked.get("diagnostic"),
+              "source_observation": shared_observation.to_dict()}
     report["shared"] = shared
     report["host_python_prerequisites_ok"] = bool(report["python"]["ok"] and report["venv"]["ok"])
-    if shared["required"] and not shared["ok"]:
+    if not shared["ok"]:
         report["ok"] = False
-
-    for original in PYTHON_COMPONENTS:
-        if selection is not None:
-            if original.key not in selection.paths:
-                continue
-            component = _selected_component(root, original, _recheck_source(root, selection, original.key))
-            present = True
-        else:
-            component = original
-            present = False
-        observation = resolve_source(root, original.key)
-        if selection is None:
-            present = observation.standalone_eligible
-            if observation.resolved_path:
-                component = replace(original, path=observation.resolved_path)
-        item = {
-            "key": component.key,
-            "label": component.label,
-            "path": component.path,
-            "required": component.required,
-            "source_present": present,
-            "source_observation": observation.to_dict(),
-            "submodule_state": submodules.get(component.path),
-            "python_ok": False,
-            "missing_imports": [],
-            "module_api_ok": True,
-            "module_api_error": None,
-            "entry_points_ok": not component.pah_entry_points,
-            "missing_entry_points": [],
-        }
-        if present and venv_python.is_file():
-            item["python_ok"], item["missing_imports"] = _import_status(
-                venv_python, component.imports, root=root
-            )
-            item["entry_points_ok"], item["missing_entry_points"] = _entry_point_status(
-                venv_python, component.pah_entry_points, root=root
-            )
-            if component.key == "code_analyzer" and item["python_ok"]:
-                item["module_api_ok"], item["module_api_error"] = _code_analyzer_api_status(
-                    venv_python, root=root
-                )
-        item["ok"] = bool(
-            present and item["python_ok"] and item["entry_points_ok"] and item["module_api_ok"]
-        )
-        if (component.required and not item["ok"]) or (not present and not (
-                observation.status == "missing" and observation.origin == "default")):
+    for component in PYTHON_COMPONENTS:
+        observation = resolve_source(root, component.key)
+        selected = component.key in selected_keys
+        if selection is not None and not selected:
+            continue
+        checked = statuses.get(component.key, {"ok": False, "status": "not_selected", "diagnostic": "Not selected for managed installation."})
+        item = {"key": component.key, "label": component.label,
+                "path": observation.resolved_path or component.path,
+                "required": selected, "source_present": observation.standalone_eligible,
+                "source_observation": observation.to_dict(), "submodule_state": None,
+                "python_ok": checked["ok"], "missing_imports": [],
+                "module_api_ok": checked["ok"], "module_api_error": checked.get("diagnostic"),
+                "entry_points_ok": checked["ok"], "missing_entry_points": [],
+                "ok": checked["ok"], "readiness": checked}
+        if selected and not checked["ok"]:
             report["ok"] = False
         report["components"].append(item)
 
@@ -959,6 +908,14 @@ def print_doctor(report: dict) -> None:
           f"{'Required' if required else 'Optional (legacy doctor)'} PAH_Shared "
           f"{shared.get('version') or 'not installed'}" + (f" — {detail}" if detail else ""))
 
+    installation = report.get("managed_installation", {})
+    last = installation.get("last_run")
+    if last:
+        print(f"Managed installation: {last['state']} ({last['phase']})")
+        if last.get("error"):
+            print("  " + last["error"])
+    if installation.get("journal_error"):
+        print("  " + installation["journal_error"])
     print("\nCOMPONENTS")
     for item in report["components"]:
         mark = _status_mark(item["ok"], optional=not item["required"])
@@ -968,11 +925,13 @@ def print_doctor(report: dict) -> None:
             detail.append(f"source {observation.get('status', 'unavailable')} at {item['path']}: {observation.get('diagnostic', '')}")
         elif not report["venv"]["ok"]:
             detail.append("virtual environment not ready")
+        elif not item["python_ok"] and item.get("readiness"):
+            detail.append(item["readiness"]["status"])
         elif not item["python_ok"]:
             detail.append("missing Python: " + ", ".join(item["missing_imports"]))
         if not item.get("module_api_ok", True):
             detail.append("public API: " + str(item["module_api_error"]))
-        if not item.get("entry_points_ok", True):
+        if not item.get("entry_points_ok", True) and item["missing_entry_points"]:
             detail.append("PAH discovery: " + ", ".join(item["missing_entry_points"]))
         if item.get("submodule_state") in {"uninitialized", "conflict", "different_commit"}:
             detail.append(f"submodule={item['submodule_state']}")
@@ -1227,121 +1186,54 @@ def setup(
     refresh_modules: bool = False,
 ) -> int:
     if not _python_ok():
-        raise LifecycleError(
-            f"Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer is required; found {sys.version.split()[0]}."
-        )
-    print(f"PAH setup: {root}")
-    plan = _setup_plan(profile, components)
+        raise LifecycleError("Python 3.10 or newer is required.")
+    from .managed_lifecycle import selected_scope, remember_scope, execute, installation_lock
+    from .managed_sources import review_sources, blockers
+    from .core.file_locking import interprocess_lock
+    from .external_policy import policy_snapshot, configure_policy
+    root = root.resolve()
     if refresh_modules and not update_modules:
         raise LifecycleError("--refresh-modules requires --update-modules.")
-    existing_keys = tuple(key for key in plan["component_order"] if key != "pah"
-                          and resolve_source(root, key).standalone_eligible) if update_modules else ()
-    if os.environ.get("PAH_CLONE_DRY_RUN") != "1":
-        for requested, operation in ((not skip_assets or force_assets, 'browser_asset_download'),
-                                     (not skip_system_tools, 'system_tool_download')):
-            if requested:
-                decision = external_decision(root, operation)
-                if not decision['permitted']:
-                    raise LifecycleError("Offline setup cannot provision browser assets or system tools automatically. " + ' '.join(decision['blockers']))
-    clone_failures: list[str] = []
-    explicit_shared = any(x is not None for x in (shared_remote, shared_zip, shared_source))
-    if explicit_shared and (not shared_acquisition or clone_missing):
-        raise LifecycleError("Shared source options cannot be combined with --no-shared-acquisition or --clone-missing.")
-    if os.environ.get("PAH_CLONE_DRY_RUN") == "1" and not clone_missing:
-        print("Clone dry-run: no acquisition or installation; use --clone-missing to preview configured remotes.")
+    if not shared_acquisition and any((clone_missing, import_local_repos, shared_remote, shared_zip, shared_source, update_modules)):
+        raise LifecycleError("Local-only reconciliation cannot be combined with source acquisition/update options.")
+    if import_local_repos and any((shared_remote, shared_zip, shared_source, clone_missing)):
+        raise LifecycleError("Specify one explicit import strategy.")
+    action = ("reconcile" if not shared_acquisition else "update_refresh" if refresh_modules
+              else "update_cached" if update_modules else "synchronize")
+    def prepare():
+        scope = selected_scope(root, profile, components, all_missing=clone_missing, import_base=import_local_repos)
+        plan = review_sources(root, scope["component_order"], action=action, shared_remote=shared_remote,
+                              shared_zip=shared_zip, shared_source=shared_source, import_base=import_local_repos)
+        return scope, plan
+    print(f"PAH setup: {root}")
+    if os.environ.get("PAH_CLONE_DRY_RUN") == "1":
+        scope, plan = prepare()
+        print(json.dumps(plan, indent=2))
         return 0
-    if import_local_repos is not None:
-        if clone_missing or explicit_shared or not shared_acquisition:
-            raise LifecycleError("--import-local-repos cannot be combined with other acquisition modes.")
-        from .setup_bootstrap import import_local_repositories
+    with installation_lock(root):
+        scope, plan = prepare()
+        # Setup remembers an explicitly chosen scope even when acquisition
+        # cannot proceed. No missing app is silently dropped on the next run.
+        remember_scope(root, scope)
+        policy = policy_snapshot(root)
+        if interactive and blockers(plan) and policy["valid"] and not policy["configured_allow_external"] and not policy["hard_offline_overrides"]:
+            print("Selected sources need external Git communication. Enabling it permits all host-managed external communication, including dependency acquisition, until disabled.")
+            print("Selected destinations: " + ", ".join(x["plan"]["destination"] for x in plan["acquisitions"]))
+            if input("Enable host-wide external communication? Type YES to authorize: ").strip() == "YES":
+                configure_policy(root, allow_external=True, expected_revision=policy["revision"], acknowledge_risk=True)
+                scope, plan = prepare()
+        if blockers(plan):
+            raise LifecycleError("Selected sources require authorized acquisition. " + " ".join(blockers(plan)) +
+                " Enable the host-wide external communication setting, or use explicitly selected local repositories/archives. No packages were changed.")
+        print("Installation selection: " + ", ".join(scope["component_order"]))
+        for item in plan["acquisitions"]:
+            print("Acquire " + item["request"]["key"] + " -> " + item["plan"]["destination"])
         try:
-            import_local_repositories(root, Path(import_local_repos), plan["component_order"], strict=profile is not None)
-        except (ValueError, OSError, RuntimeError) as exc:
-            raise LifecycleError(f"Local module import incomplete: {exc}") from exc
-    if clone_missing:
-        keys = tuple(key for key in plan["component_order"] if key != "pah")
-        if os.environ.get("PAH_CLONE_DRY_RUN") == "1":
-            clone_failures = clone_missing_sources(root, allow_network=allow_network, keys=keys)
-            return 1 if clone_failures else 0
-        preflight_standalone_sources(root, profile=profile, components=components, allow_missing=True)
-        from .setup_bootstrap import acquire_selected_sources
-        try:
-            acquire_selected_sources(root, keys)
-        except (ValueError, OSError, RuntimeError) as exc:
-            raise LifecycleError(f"Managed acquisition incomplete: {exc}") from exc
-    elif shared_acquisition and profile is not None:
-        # Explicit selection is sufficient intent to acquire missing configured
-        # sources. The reviewed GUI installation path disables acquisition.
-        preflight_standalone_sources(root, profile=profile, components=components, allow_missing=True)
-        from .setup_bootstrap import acquire_selected_sources
-        try:
-            acquire_selected_sources(root, plan["component_order"], shared_remote=shared_remote,
-                                     shared_zip=shared_zip, shared_source=shared_source)
-        except (ValueError, OSError, RuntimeError) as exc:
-            raise LifecycleError(f"Managed acquisition incomplete: {exc}") from exc
-    elif shared_acquisition:
-        # Validate all other selected sources before acquiring required Shared.
-        # Explicit profiles retain their strict missing-application preflight.
-        preliminary = preflight_standalone_sources(root, profile=profile, components=components,
-                                                   allow_missing=True)
-        if any(o.component_id != "pah_shared" and not o.standalone_eligible
-               and (profile is not None or o.origin != "default") for o in preliminary.observations):
-            preflight_standalone_sources(root, profile=profile, components=components)
-        from .setup_bootstrap import bootstrap_shared_source
-        failure = bootstrap_shared_source(root, allow_network=allow_network, remote=shared_remote,
-                                          archive=shared_zip, source=shared_source, interactive=interactive)
-        if failure:
-            print(f"! {failure}")
-            # The diagnostic legacy path can still install Core. Explicit
-            # profiles remain strict. The acquisition diagnostic is retained
-            # as a setup failure even if the host itself installs successfully.
-            if profile is not None or resolve_source(root, "pah_shared").source_kind != "missing":
-                raise LifecycleError(failure)
-            clone_failures.append(failure)
-    selection = preflight_standalone_sources(root, profile=profile, components=components)
-    if update_modules:
-        from .setup_bootstrap import update_selected_sources
-        try:
-            update_selected_sources(root, existing_keys, refresh=refresh_modules)
-        except (ValueError, OSError, RuntimeError) as exc:
-            raise LifecycleError(f"Managed update incomplete; installation not started: {exc}") from exc
-        selection = preflight_standalone_sources(root, profile=profile, components=components)
-    print(f"Installation selection: {profile or 'available managed sources'}")
-    python = ensure_venv(root)
-    outcome = install_python_components(root, python, selection=selection)
-    if not skip_assets or force_assets:
-        asset_selection = replace(selection, observations=tuple(o for o in selection.observations
-                                  if o.component_id in outcome["pip_completed"]))
-        failures = provision_assets(root, python, force=force_assets, selection=asset_selection)
-        if failures:
-            print("\nAsset provisioning reported problems; optional features may be unavailable.")
-    else:
-        print("\n== Browser assets ==\nOptional provisioning skipped (use --with-assets).")
-    if not skip_system_tools:
-        provision_system_tools(root)
-    else:
-        print("\n== System tools ==\nOptional installation skipped (use --with-system-tools).")
-    print("\n== Readiness ==")
-    report = doctor_report(root, selection=selection)
-    print_doctor(report)
-    incomplete = list(outcome["failures"]) + clone_failures
-    incomplete.extend(f"{item['key']}: runtime readiness check failed" for item in report.get("components", []) if not item["ok"])
-    if not report.get("shared", {}).get("ok", False):
-        incomplete.append("pah_shared: installed readiness not verified")
-    if incomplete or not report["ok"]:
-        print("\nSetup incomplete (source checkouts preserved):")
-        for message in incomplete:
-            print(f"! {message}")
-        if not report.get("shared", {}).get("ok", False) or not outcome.get("shared_ready", True) or any("PAH_Shared acquisition" in f for f in clone_failures):
-            from .setup_bootstrap import repair_guidance
-            repair_guidance()
-        return 1
-    print("\nSelected source installation checks passed; full environment/asset parity remains pending.")
-    print("Start PAH with:")
-    print("  source .venv/bin/activate")
-    print("  python run.py /path/to/project")
-    return 0
-
+            return execute(root, scope, plan, offline=not external_decision(root, "dependency_download")["permitted"],
+                           with_assets=not skip_assets or force_assets, force_assets=force_assets,
+                           with_tools=not skip_system_tools)
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            raise LifecycleError(f"Setup incomplete; managed sources preserved. {exc}") from exc
 
 
 def advance_shared_checkout(root: Path) -> None:
@@ -1358,31 +1250,11 @@ def update(
     skip_tests: bool = False,
     skip_system_tools: bool = False,
 ) -> int:
-    if not no_pull or latest_modules or latest_shared:
-        from .offline_source_builds import offline_requested
-        detail = " Offline mode prohibits repository network operations." if offline_requested() else ""
-        raise LifecycleError("Repository mutation is separate from installation. Use python -m pah.repository_updates refresh, plan and apply; then run update --no-pull for local reconciliation." + detail)
-    print(f"PAH local installation reconciliation: {root}")
-
-    setup_command = [
-        sys.executable,
-        "-m",
-        "pah.lifecycle",
-        "--root",
-        str(root),
-        "setup",
-        "--skip-submodules",
-        "--no-shared-acquisition",
-    ]
-    if skip_assets:
-        setup_command.append("--skip-assets")
-    if skip_system_tools:
-        setup_command.append("--skip-system-tools")
-    setup_result = _run(setup_command, cwd=root, check=False)
-    if setup_result.returncode != 0:
-        return setup_result.returncode
-
-    return 0
+    if no_pull and (latest_modules or latest_shared):
+        raise LifecycleError("--no-pull cannot be combined with managed updates.")
+    return setup(root, shared_acquisition=not no_pull,
+                 skip_assets=True, skip_system_tools=True,
+                 interactive=sys.stdin.isatty() and sys.stdout.isatty())
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1390,13 +1262,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", type=Path, default=ROOT, help="PAH repository root")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("run-reviewed-installation", help=argparse.SUPPRESS)
     sub.add_parser("profiles", help="List declared installation profiles (JSON; read-only)")
     plan_parser = sub.add_parser("plan", help="Resolve an installation profile (JSON; never installs)")
     plan_parser.add_argument("--profile", default="core", help="Profile ID or custom")
     plan_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
 
     setup_parser = sub.add_parser("setup", help="Install managed modules/, assets, and readiness")
-    setup_parser.add_argument("--profile", help="Installation profile; omit to reconcile available managed sources")
+    setup_parser.add_argument("--profile", help="Installation profile; omit to synchronize saved and available managed sources")
     setup_parser.add_argument("--component", action="append", default=[], help="Component ID (repeat for custom profile)")
     setup_parser.add_argument("--import-local-repos", help="Explicit one-time clone of clean local repositories from this directory into modules/; never saves external pointers")
     setup_parser.add_argument("--update-modules", action="store_true", help="Fast-forward existing selected managed clones to their verified cached upstream, then install")
@@ -1422,7 +1295,7 @@ def _parser() -> argparse.ArgumentParser:
         help="Do not attempt automatic installation of recommended Graphviz/Quarto tools",
     )
 
-    update_parser = sub.add_parser("update", help="Reconcile local installation after separately reviewed repository updates")
+    update_parser = sub.add_parser("update", help="Synchronize selected managed sources and reconcile installed packages; never pulls the host itself")
     update_parser.add_argument("--no-pull", action="store_true", help="Do not contact the PAH remote; reconcile the current checkout only")
     update_parser.add_argument("--skip-assets", action="store_true")
     update_parser.add_argument(
@@ -1476,6 +1349,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     root = args.root.expanduser().resolve()
     try:
+        if args.command == "run-reviewed-installation":
+            from .installation_actions import execute_reviewed
+            return execute_reviewed(root, json.load(sys.stdin))
         if args.command == "setup":
             return setup(
                 root,
@@ -1530,7 +1406,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print_doctor(report)
             return 0 if report["ok"] else 1
-    except (LifecycleError, SourceLocationError, SharedBootstrapError, subprocess.CalledProcessError, OSError) as exc:
+    except (LifecycleError, SourceLocationError, SharedBootstrapError, ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     return 2

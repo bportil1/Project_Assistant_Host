@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "components": {
     "pah": {
       "role": "host",
@@ -12,7 +12,12 @@
         "extracted",
         "bundled"
       ],
-      "git_hint": null,
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "main",
+        "repository_url": "git@github.com:bportil1/Project_Assistant_Host.git",
+        "provenance": "release_registry"
+      },
       "package": {
         "distribution": "project-assistant-host",
         "identity_evidence": "archive_metadata",
@@ -29,9 +34,9 @@
       "dependencies": [
         {
           "component": "pah_shared",
-          "constraint": ">=0.4.1,<0.5",
+          "constraint": ">=0.4.2,<0.5",
           "when_extra": null,
-          "evidence": "host pyproject.toml graph extra",
+          "evidence": "host graph extra and LCF-01 workflow rail asset contract",
           "basis": "required_infrastructure_policy"
         }
       ],
@@ -48,7 +53,12 @@
         "extracted",
         "bundled"
       ],
-      "git_hint": null,
+      "git_hint": {
+        "remote": "origin",
+        "default_branch": "main",
+        "repository_url": "git@github.com:bportil1/PAH_Shared.git",
+        "provenance": "release_registry"
+      },
       "package": {
         "distribution": "pah-shared",
         "identity_evidence": "archive_metadata",
@@ -78,8 +88,8 @@
       "git_hint": {
         "remote": "origin",
         "default_branch": "main",
-        "repository_url": null,
-        "provenance": "legacy_host_declaration_unverified"
+        "repository_url": "git@github.com:bportil1/Code_Repository_Cataloguer.git",
+        "provenance": "release_registry"
       },
       "package": {
         "distribution": "code-repository-cataloguer",
@@ -126,7 +136,7 @@
         "remote": "origin",
         "default_branch": "main",
         "repository_url": "git@github.com:bportil1/pyPIQUE.git",
-        "provenance": "legacy_host_declaration_unverified"
+        "provenance": "release_registry"
       },
       "package": {
         "distribution": "pyPIQUE",
@@ -177,7 +187,7 @@
         "remote": "origin",
         "default_branch": "refactor",
         "repository_url": "git@github.com:bportil1/HSQA_DBN.git",
-        "provenance": "legacy_host_declaration_unverified"
+        "provenance": "release_registry"
       },
       "package": {
         "distribution": "hsqa-dbn",
@@ -229,8 +239,8 @@
       "git_hint": {
         "remote": "origin",
         "default_branch": "main",
-        "repository_url": null,
-        "provenance": "legacy_host_declaration_unverified"
+        "repository_url": "git@github.com:bportil1/ML_Lab.git",
+        "provenance": "release_registry"
       },
       "package": {
         "distribution": "ml-lab",
@@ -279,8 +289,8 @@
       "git_hint": {
         "remote": "origin",
         "default_branch": "main",
-        "repository_url": null,
-        "provenance": "legacy_host_declaration_unverified"
+        "repository_url": "git@github.com:bportil1/Research_Document_Workbench.git",
+        "provenance": "release_registry"
       },
       "package": {
         "distribution": "research-document-workbench",
@@ -329,8 +339,8 @@
       "git_hint": {
         "remote": "origin",
         "default_branch": "main",
-        "repository_url": null,
-        "provenance": "legacy_host_declaration_unverified"
+        "repository_url": "git@github.com:bportil1/Research_Paper_Repository_Manager.git",
+        "provenance": "release_registry"
       },
       "package": {
         "distribution": "research-paper-repository-manager",
@@ -376,5 +386,15 @@
       "dependencies": [],
       "owner_contract": "pending_owner_verification"
     }
-  }
+  },
+  "required_shared_assets": [
+    "table.css",
+    "table_view.mjs",
+    "table_component.mjs",
+    "table_exports.mjs",
+    "interactive_graph_view.mjs",
+    "interactive_graph_view.css",
+    "lab_workflow_rail.mjs",
+    "lab_workflow_rail.css"
+  ]
 }

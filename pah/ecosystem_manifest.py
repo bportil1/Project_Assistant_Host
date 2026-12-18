@@ -13,6 +13,7 @@ import json
 import re
 from types import MappingProxyType
 from typing import Mapping
+from urllib.parse import urlsplit
 
 
 class ManifestError(ValueError):
@@ -32,7 +33,7 @@ class PackageDeclaration:
 @dataclass(frozen=True)
 class GitHint:
     remote: str
-    default_branch: str
+    default_branch: str | None
     repository_url: str | None
     provenance: str
 
@@ -61,6 +62,11 @@ class ComponentDeclaration:
     owner_contract: str
 
     @property
+    def acquisition_repository(self) -> GitHint | None:
+        """Only release-owned declarations, never old hints, authorize a target."""
+        return self.git_hint if self.git_hint and self.git_hint.provenance == "release_registry" else None
+
+    @property
     def legacy_path(self) -> str:
         if self.role == "host":
             return "."
@@ -74,6 +80,7 @@ class EcosystemManifest:
     schema_version: int
     components: Mapping[str, ComponentDeclaration]
     aliases: Mapping[str, str]
+    required_shared_assets: tuple[str, ...] = ()
 
     def component(self, key: str) -> ComponentDeclaration:
         return self.components[self.aliases.get(key, key)]
@@ -145,14 +152,34 @@ def _package(raw, where: str) -> PackageDeclaration | None:
     )
 
 
-def _git(raw, where: str) -> GitHint | None:
+def _git(raw, where: str, schema: int) -> GitHint | None:
     if raw is None:
         return None
     data = _object(raw, set(GitHint.__dataclass_fields__), where)
-    return GitHint(_string(data["remote"], where, pattern=_NAME),
-                   _string(data["default_branch"], where, pattern=r"[A-Za-z0-9][A-Za-z0-9_./-]*"),
-                   _optional(data["repository_url"], where),
-                   _choice(data["provenance"], {"legacy_host_declaration_unverified"}, where))
+    branch = (_optional(data["default_branch"], where, pattern=r"[A-Za-z0-9][A-Za-z0-9_./-]*")
+              if schema == 2 else _string(data["default_branch"], where, pattern=r"[A-Za-z0-9][A-Za-z0-9_./-]*"))
+    remote = _string(data["remote"], where, pattern=_NAME)
+    address = _optional(data["repository_url"], where)
+    provenance = _choice(data["provenance"],
+                         {"release_registry"} if schema == 2 else {"legacy_host_declaration_unverified"}, where)
+    if schema == 2:
+        # Release registry URLs are literal credential-free SSH/HTTPS addresses.
+        # Local mirrors and archive imports belong to per-installation overrides.
+        if remote != "origin" or address is None:
+            _fail(where, "release repository requires an exact origin address")
+        if not re.fullmatch(r"(?:[A-Za-z0-9_.-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9_./~+-]+", address):
+            try:
+                url = urlsplit(address)
+                valid = (url.scheme in {"https", "ssh"} and bool(url.hostname and url.path)
+                         and url.password is None and not url.query and not url.fragment
+                         and (url.scheme != "https" or url.username is None)
+                         and not any(c.isspace() for c in address))
+                _ = url.port
+            except ValueError:
+                valid = False
+            if not valid:
+                _fail(where, "invalid release repository address")
+    return GitHint(remote, branch, address, provenance)
 
 
 def _dependency(raw, where: str) -> Dependency:
@@ -165,7 +192,7 @@ def _dependency(raw, where: str) -> Dependency:
 
 
 def parse_manifest(raw: str) -> EcosystemManifest:
-    """Validate schema v1 strictly; reject duplicate JSON keys before projection."""
+    """Validate release registry v2 and read legacy v1 declarations strictly."""
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -178,11 +205,17 @@ def parse_manifest(raw: str) -> EcosystemManifest:
         data = json.loads(raw, object_pairs_hook=unique)
     except (ValueError, TypeError) as exc:
         raise ManifestError(f"Invalid ecosystem JSON: {exc}") from exc
-    data = _object(data, {"schema_version", "components"}, "manifest")
-    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in {1, 2}:
         _fail("manifest", "unsupported schema version")
+    schema = data["schema_version"]
+    data = _object(data, {"schema_version", "components"} | ({"required_shared_assets"} if schema == 2 else set()), "manifest")
+    assets = (_strings(data["required_shared_assets"], "shared asset contract", pattern=r"[A-Za-z0-9_.-]+\.(?:css|mjs)")
+              if schema == 2 else ("interactive_graph_view.mjs", "interactive_graph_view.css"))
+    if schema == 2 and not assets:
+        _fail("manifest", "required shared asset contract is empty")
     if not isinstance(data["components"], dict) or not data["components"]:
         _fail("manifest", "expected nonempty components object")
+    schema = data["schema_version"]
     components = {}
     aliases = {}
     distributions = set()
@@ -199,14 +232,16 @@ def parse_manifest(raw: str) -> EcosystemManifest:
         if set(kinds) - {"git", "extracted", "bundled"}:
             _fail(key, "unsupported source kind")
         package = _package(c["package"], key)
-        git = _git(c["git_hint"], key)
+        git = _git(c["git_hint"], key, schema)
         if role == "companion":
             if repository is not None or kinds or package is not None or git is not None:
                 _fail(key, "companion source/package contract is not established in schema v1")
         elif repository is None or package is None or not kinds:
             _fail(key, "missing source/package declaration")
-        if (role == "application") != (git is not None):
+        if schema == 1 and (role == "application") != (git is not None):
             _fail(key, "legacy Git projection must be defined only for applications")
+        if schema == 2 and role != "companion" and git is None:
+            _fail(key, "managed release repository declaration required")
         if repository is not None:
             normalized = repository.casefold()
             if normalized in repositories:
@@ -253,7 +288,7 @@ def parse_manifest(raw: str) -> EcosystemManifest:
         visited.add(key)
     for key in components:
         visit(key)
-    return EcosystemManifest(1, MappingProxyType(components), MappingProxyType(aliases))
+    return EcosystemManifest(schema, MappingProxyType(components), MappingProxyType(aliases), assets)
 
 
 def load_manifest() -> EcosystemManifest:

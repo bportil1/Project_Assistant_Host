@@ -3327,20 +3327,20 @@
     installState.key = key;
     $('pahInstallPanel').hidden = false;
     $('pahInstallTitle').textContent = `Install / reconcile — ${label}`;
-    $('pahInstallMode').value = 'offline'; $('pahInstallSourceAction').value = 'reconcile'; clearInstallReview();
+    $('pahInstallMode').value = 'offline'; $('pahInstallSourceAction').value = 'synchronize'; clearInstallReview();
     installState.busy = true; syncInstallControls(); checkInstallationStatus();
   }
   async function reviewInstallationAction() {
     if (managerMutationBlocked() || !installState.key) return;
     const source_action = $('pahInstallSourceAction').value;
-    const request = {key:installState.key, mode:$('pahInstallMode').value, ...(source_action==='reconcile'?{}:{source_action})};
+    const request = {key:installState.key, mode:$('pahInstallMode').value, source_action};
     clearInstallReview(); installState.busy = true; installState.submitting = true; syncInstallControls();
     try {
       const plan = await acquisitionPost('/api/components/installation-review', request);
-      if (plan.schema !== 'pah-installation-review@1' || plan.key !== request.key || plan.mode !== request.mode || typeof plan.plan_token !== 'string' || !Array.isArray(plan.sources) || (plan.source_action || 'reconcile') !== source_action) throw new Error('Invalid installation review');
+      if (plan.schema !== 'pah-installation-review@1' || plan.key !== request.key || plan.mode !== request.mode || typeof plan.plan_token !== 'string' || !Array.isArray(plan.sources) || (plan.source_action || 'synchronize') !== source_action) throw new Error('Invalid installation review');
       if (!$('pahEnvironmentDialog').open || $('pahEnvApplicationsPanel').hidden || $('pahInstallPanel').hidden || installState.key !== request.key) return;
       installState.review = {request, plan};
-      $('pahInstallPlan').textContent = [`Interpreter: ${plan.interpreter}`, `Python dependency mode: ${plan.mode}`, `Source operation: ${plan.source_action || 'reconcile'}`, ...plan.sources.map(s => `${s.key}: ${s.path}${s.source_version ? ` · v${s.source_version}` : ''}${s.extra ? ` [${s.extra}]` : ''}${s.action==='acquire'?' (acquire)':''}`), ...(plan.acquisitions || []).map(a=>`Acquire ${a.request.key}: ${a.plan.clone.remote} → ${a.plan.destination}`), ...(plan.updates || []).map(u=>`Update ${u.update.key}: ${u.update.old.slice(0,10)} → ${u.update.target.slice(0,10)}${plan.source_action==='update_refresh'?' (cached target; will refresh before applying)':''}`), 'Existing host environment will be modified. Restart required.'].join('\n');
+      $('pahInstallPlan').textContent = [`Interpreter: ${plan.interpreter}`, `Python dependency mode: ${plan.mode}`, `Source operation: ${plan.source_action || 'synchronize'}`, ...plan.sources.map(s => `${s.key}: ${s.path}${s.source_version ? ` · v${s.source_version}` : ''}${s.extra ? ` [${s.extra}]` : ''}${s.action==='acquire'?' (acquire)':''}`), ...(plan.acquisitions || []).map(a=>`Acquire ${a.request.key}: ${(a.plan.clone?.remote || a.plan.archive || a.request.path)} → ${a.plan.destination}`), ...(plan.source_plan?.preserved || []).map(p=>`Preserve ${p.key}: ${p.reason}`), ...(plan.updates || []).map(u=>`Update ${u.update.key}: ${u.update.old.slice(0,10)} → ${u.update.target.slice(0,10)}${u.mode==='refresh'?' (cached target; will refresh before applying)':u.refresh_skipped?' (external refresh blocked; cached only)':''}`), 'Existing host environment will be modified. Restart required.'].join('\n');
       $('pahInstallPlan').hidden = false;
       $('pahInstallNetworkLabel').hidden = true;
       $('pahInstallStart').hidden = false;

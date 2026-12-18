@@ -142,18 +142,20 @@ def review_refresh(root: Path, key: str) -> dict:
 
 @contextmanager
 def _operation_lock(repo: Path):
+    from .core.file_locking import interprocess_lock
     common = Path(_value(repo, "rev-parse", "--git-common-dir"))
     if not common.is_absolute():
         common = repo / common
-    lock = common / "pah-repository-update.lock"
-    try:
-        lock.mkdir()
-    except OSError as exc:
-        raise RepositoryUpdateError("Cannot acquire PAH repository update lock; check for another operation or stale lock.") from exc
-    try:
+    legacy = common / "pah-repository-update.lock"
+    if legacy.exists() or legacy.is_symlink():
+        raise RepositoryUpdateError("Legacy repository update lock exists; verify no older operation is running before removing it.")
+    # Advisory OS locks are released on normal exit and process death. Keep
+    # the lock file; unlinking a held lock would permit another inode/owner.
+    lock = common / "pah-repository-update.advisory.lock"
+    if lock.is_symlink() or (lock.exists() and not lock.is_file()):
+        raise RepositoryUpdateError("Invalid repository update lock path.")
+    with interprocess_lock(lock):
         yield
-    finally:
-        lock.rmdir()
 
 
 def _execute_git(repo: Path, *args: str, transport: str = "") -> str:

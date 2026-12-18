@@ -16,10 +16,13 @@ def raw():
 def test_identities_and_policy():
     m = load_manifest()
     assert m == ECOSYSTEM
+    assert m.schema_version == 2
+    assert 'lab_workflow_rail.mjs' in m.required_shared_assets
+    assert all(c.acquisition_repository is not None for c in m.components.values() if c.role != 'companion')
     assert len(m.components) == 9
     assert {c.key for c in m.components.values() if c.required_in_all_profiles} == {'pah', 'pah_shared'}
     dep, = m.component('pah').dependencies
-    assert (dep.component, dep.constraint, dep.when_extra, dep.basis) == ('pah_shared', '>=0.4.1,<0.5', None, 'required_infrastructure_policy')
+    assert (dep.component, dep.constraint, dep.when_extra, dep.basis) == ('pah_shared', '>=0.4.2,<0.5', None, 'required_infrastructure_policy')
     for key, extra in [('pypique', 'full'), ('hsqa_dbn', 'visual'), ('ml_lab', 'ui'), ('code_analyzer', 'web')]:
         edge, = m.component(key).dependencies
         assert (edge.component, edge.constraint, edge.when_extra, edge.basis) == ('pah_shared', '>=0.4.1,<0.5' if key == 'pypique' else '>=0.4,<0.5', extra, 'archive_metadata')
@@ -60,6 +63,8 @@ def test_legacy_projection_parity():
     for row in evidence['git']:
         if row['path'].startswith('../'):
             row['path'] = 'modules/' + row['path'][3:]
+        row['repository_url_declared'] = True
+        row['default_branch'] = 'refactor' if row['key'] == 'hsqa_dbn' else 'main'
     assert json.loads(json.dumps([asdict(c) for c in PYTHON_COMPONENTS])) == evidence['python']
     actual_git = []
     for c in GIT_COMPONENTS:
@@ -74,7 +79,7 @@ def test_legacy_projection_parity():
 
 
 @pytest.mark.parametrize('change', [
-    lambda p: p.update(schema_version=2),
+    lambda p: p.update(schema_version=3),
     lambda p: p.update(schema_version=True),
     lambda p: p.update(extra='unexpected'),
     lambda p: p['components'].pop('pah_shared'),
@@ -107,7 +112,7 @@ def test_invalid_declaration(change):
 
 def test_duplicate_keys():
     with pytest.raises(ManifestError, match='duplicate JSON key'):
-        parse_manifest(raw().replace('"schema_version": 1', '"schema_version": 99, "schema_version": 1'))
+        parse_manifest(raw().replace('"schema_version": 2', '"schema_version": 99, "schema_version": 2'))
     with pytest.raises(ManifestError, match='duplicate JSON key'):
         parse_manifest(raw().replace('"role": "host"', '"role": "application", "role": "host"'))
 

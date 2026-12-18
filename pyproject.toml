@@ -4,16 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-assistant-host"
-version = "0.9.15"
+version = "0.9.16"
 description = "Local host workspace for modular Python project assistance"
 requires-python = ">=3.10"
-dependencies = ["Flask>=3.0,<4", "packaging>=23", "tomli>=2; python_version < '3.11'"]
+dependencies = ["Flask>=3.0,<4", "packaging>=23", "tomli>=2; python_version < '3.11'", "pah-shared>=0.4.2,<0.5"]
 
 [project.scripts]
 pah = "pah.cli:main"
 
 [project.optional-dependencies]
-graph = ["pah-shared>=0.4.1,<0.5"]
+graph = ["pah-shared>=0.4.2,<0.5"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]

@@ -24,7 +24,7 @@ def _unavailable_public_graph_assets(python: Path, root: Path) -> tuple[str, ...
     A stale 0.4.0 wheel may contain both files but reject their public names.
     Keep this UI readiness check separate from P1 setup enforcement.
     """
-    names = ("interactive_graph_view.mjs", "interactive_graph_view.css")
+    names = ECOSYSTEM.required_shared_assets
     snippet = """import json
 from pah_shared import static_asset
 missing = []
@@ -49,7 +49,7 @@ print(json.dumps(missing))
     return tuple(missing)
 
 
-def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = None) -> dict:
+def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = None, source_paths=None) -> dict:
     """Report installed readiness and source availability independently.
 
     A locally available checkout is *not* proof of an installed package.
@@ -90,7 +90,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
     try:
         if observation.standalone_eligible:
             result["source_version"] = shared_bootstrap._source_version(Path(observation.resolved_path))
-        constraints = tuple(dict.fromkeys((*shared_bootstrap.declared_constraints(root),
+        constraints = tuple(dict.fromkeys((*shared_bootstrap.declared_constraints(root, source_paths=source_paths),
             *(d.constraint for d in ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
         result["constraints"] = list(constraints)
         installed = shared_bootstrap._installed_version(interpreter, root)
@@ -107,7 +107,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
             result.update(status="source_mismatch", detail=problem)
         else:
             if shared_bootstrap._graph_assets_required(installed):
-                missing = shared_bootstrap._installed_missing_graph_assets(interpreter, root)
+                missing = shared_bootstrap._installed_missing_graph_assets(interpreter, root, ECOSYSTEM.required_shared_assets)
                 public_missing = _unavailable_public_graph_assets(interpreter, root)
                 result["missing_assets"] = list(dict.fromkeys((*missing, *public_missing)))
             if result["missing_assets"]:

@@ -234,12 +234,12 @@ def _graph_assets_required(version: str) -> bool:
     return _numbers(version) >= _numbers("0.4.0")
 
 
-def _source_missing_graph_assets(source: Path) -> tuple[str, ...]:
+def _source_missing_graph_assets(source: Path, assets=_GRAPH_ASSETS) -> tuple[str, ...]:
     static = source / "src" / "pah_shared" / "static"
-    return tuple(name for name in _GRAPH_ASSETS if not (static / name).is_file())
+    return tuple(name for name in assets if not (static / name).is_file())
 
 
-def _installed_missing_graph_assets(python: Path, root: Path) -> tuple[str, ...]:
+def _installed_missing_graph_assets(python: Path, root: Path, assets=_GRAPH_ASSETS) -> tuple[str, ...]:
     """Check graph assets and runtime policy capability against selected source.
 
     Works for legacy editable installs as well as wheels. Independent
@@ -251,7 +251,7 @@ def _installed_missing_graph_assets(python: Path, root: Path) -> tuple[str, ...]
     expected = {}
     if source.standalone_eligible:
         static = Path(source.resolved_path) / "src/pah_shared/static"
-        for name in _GRAPH_ASSETS:
+        for name in assets:
             path = static / name
             expected[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
     from .shared_policy_probe import CAPABILITY, PROBE, contract_expectation
@@ -283,7 +283,7 @@ print(json.dumps(missing))
     if source.standalone_eligible:
         policy_file = Path(source.resolved_path) / 'src/pah_shared/runtime_policy.py'
         policy_hash = hashlib.sha256(policy_file.read_bytes()).hexdigest() if policy_file.is_file() else 'missing'
-    result = subprocess.run([str(python), "-I", "-c", snippet, json.dumps([_GRAPH_ASSETS, expected, contract_expectation(), policy_hash, CAPABILITY])],
+    result = subprocess.run([str(python), "-I", "-c", snippet, json.dumps([assets, expected, contract_expectation(), policy_hash, CAPABILITY])],
                             cwd=root, env=_offline_env(), capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise SharedBootstrapError(
@@ -291,7 +291,7 @@ print(json.dumps(missing))
         )
     try:
         missing = json.loads(result.stdout)
-        if not isinstance(missing, list) or any(item not in (*_GRAPH_ASSETS, CAPABILITY) for item in missing):
+        if not isinstance(missing, list) or any(item not in (*assets, CAPABILITY) for item in missing):
             raise ValueError("invalid static asset probe")
     except (ValueError, TypeError) as exc:
         raise SharedBootstrapError("Invalid PAH_Shared static asset probe output") from exc
