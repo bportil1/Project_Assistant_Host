@@ -2645,7 +2645,14 @@
     const codeButton = $('openCodeAnalysisLab');
     const mlButton = $('openMlLab');
     if (codeButton) codeButton.hidden = !workspaceModeSelected('code_analysis_lab');
-    if (mlButton) mlButton.hidden = !installedEnabled('ml_lab');
+    if (mlButton) {
+      const item = workspaceModule('ml_lab');
+      const selected = Boolean(item?.enabled && activeResearchWorkspace()?.enabled_modules?.includes('ml_lab'));
+      mlButton.hidden = !selected;
+      mlButton.disabled = !installedEnabled('ml_lab');
+      mlButton.title = mlButton.disabled ? 'Install or reconcile ML Lab in Workspace modules, then restart PAH.' : 'Open ML Lab';
+      $('mlLabMenuStatus').textContent = mlButton.disabled ? 'Registration required' : 'Open';
+    }
     const labsLauncher = document.querySelector('.labs-launcher');
     if (labsLauncher) labsLauncher.hidden = Boolean(codeButton?.hidden && mlButton?.hidden);
 
@@ -2664,6 +2671,8 @@
   }
 
   function moduleStateLabel(item) {
+    if (!item.installed && item.managed_installation?.source_available) return item.enabled
+      ? 'Enabled · source available · registration required' : 'Source available · registration required';
     if (!item.installed && item.enabled) return 'Enabled · not installed';
     if (!item.installed) return 'Not installed';
     if (!item.enabled) return 'Installed · disabled';
@@ -3009,12 +3018,14 @@
       heading.textContent = categories[category] || items[0]?.metadata?.category_label || category.replaceAll('_', ' ');
       group.appendChild(heading);
       for (const item of items) {
-        const row = document.createElement('label');
+        const row = document.createElement('div');
         row.className = `workspace-module-row${item.installed ? '' : ' unavailable'}`;
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = Boolean(item.enabled);
         checkbox.dataset.moduleId = item.module_id;
+        checkbox.disabled = !item.installed && !item.enabled;
+        checkbox.setAttribute('aria-label', `Enable ${item.display_name || item.module_id}`);
         checkbox.addEventListener('change', () => saveWorkspaceModule(item.module_id, checkbox.checked).catch(error => {
           checkbox.checked = !checkbox.checked;
           toast(error.message, true);
@@ -3030,6 +3041,26 @@
         status.className = 'workspace-module-status';
         status.textContent = moduleStateLabel(item);
         row.append(checkbox, text, status);
+        if (!item.installed && item.managed_installation?.repairable) {
+          const errors = item.managed_installation.discovery_errors || [];
+          if (errors.length) {
+            const detail = document.createElement('small');
+            detail.textContent = errors.map(e => `${e.entry_point}: ${e.error}`).join(' · ');
+            text.appendChild(detail);
+          }
+          const repair = document.createElement('button');
+          repair.type = 'button';
+          repair.textContent = 'Install / reconcile…';
+          repair.addEventListener('click', event => {
+            event.preventDefault();
+            if (managerMutationBlocked()) return;
+            $('workspaceResourcesDialog').close();
+            openHostEnvironmentDialog('applications');
+            openInstallationPanel(item.module_id, item.display_name || item.module_id);
+            reviewInstallationAction();
+          });
+          row.appendChild(repair);
+        }
         group.appendChild(row);
       }
       holder.appendChild(group);

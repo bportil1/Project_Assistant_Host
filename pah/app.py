@@ -304,6 +304,9 @@ def create_app(
         manifests = {item.module_id: item for item in module_registry.all()}
         all_ids = sorted(set(manifests) | enabled_ids)
         modules = []
+        discovery_errors = list(module_registry.snapshot()["discovery_errors"])
+        from .source_locations import KNOWN_KEYS, resolve_source
+        from .components import ECOSYSTEM
         for module_id in all_ids:
             manifest = manifests.get(module_id)
             installed = manifest is not None
@@ -324,7 +327,20 @@ def create_app(
                 "interfaces": [],
                 "metadata": {"category": "data_research_utilities", "category_label": "Data / Research Utilities"},
             }
+            managed = None
+            if module_id in KNOWN_KEYS:
+                source = resolve_source(component_versions.root, module_id)
+                owner = ECOSYSTEM.component(module_id)
+                errors = [e for e in discovery_errors if e.get("entry_point") in
+                          {name for _, name in owner.package.entry_points}]
+                managed = {"source_available": source.standalone_eligible,
+                           "source_path": source.resolved_path,
+                           "discovery_errors": errors,
+                           "repairable": owner.role == "application"}
+                if not installed:
+                    payload["display_name"] = owner.label
             payload.update({
+                "managed_installation": managed,
                 "installed": installed,
                 "enabled": module_id in enabled_ids,
                 "running": bool(runtime.get("running", False)),
