@@ -2671,6 +2671,12 @@
   }
 
   function moduleStateLabel(item) {
+    if (item.lifecycle && !item.lifecycle.ready) {
+      const labels = {source_unavailable: 'Source unavailable', environment_missing: 'PAH environment missing',
+        reconciliation_required: 'Reconcile installation', registration_failed: 'Restart / registration failed',
+        host_environment_mismatch: 'Restart with PAH environment'};
+      return labels[item.lifecycle.status] || item.lifecycle.status.replaceAll('_', ' ');
+    }
     if (!item.installed && item.managed_installation?.source_available) return item.enabled
       ? 'Enabled · source available · registration required' : 'Source available · registration required';
     if (!item.installed && item.enabled) return 'Enabled · not installed';
@@ -3040,6 +3046,14 @@
         const status = document.createElement('span');
         status.className = 'workspace-module-status';
         status.textContent = moduleStateLabel(item);
+        if (item.lifecycle?.detail) {
+          status.title = item.lifecycle.detail;
+          if (!item.lifecycle.ready) {
+            const detail = document.createElement('small');
+            detail.textContent = item.lifecycle.detail;
+            text.appendChild(detail);
+          }
+        }
         row.append(checkbox, text, status);
         if (!item.installed && item.managed_installation?.repairable) {
           const errors = item.managed_installation.discovery_errors || [];
@@ -3568,10 +3582,10 @@
       const labels = {
         ready: 'Ready', missing: 'Not installed', incompatible: 'Incompatible version',
         source_missing: 'Managed source missing', source_mismatch: 'Installation needs reconciliation', missing_assets: 'Installed assets or capabilities missing', interpreter_unavailable: 'PAH Python unavailable',
-        check_failed: 'Readiness check failed', unavailable: 'Status unavailable',
+        check_failed: 'Readiness check failed', host_environment_mismatch: 'Restart with PAH environment', unavailable: 'Status unavailable',
       };
       const prefix = !shared.source_available ? 'Managed source missing' : (labels[shared.status] || 'Status unavailable');
-      status.textContent = `${prefix}${shared.version ? ` · installed v${shared.version}` : ''}${shared.detail ? ` — ${shared.detail}` : ''}`;
+      status.textContent = `${prefix}${shared.version ? ` · installed v${shared.version}` : ''}${shared.detail ? ` — ${shared.detail}` : ''}${shared.constraints?.length ? ` · requires ${shared.constraints.join(' and ')}` : ''}`;
       status.className = shared.ready ? 'pah-environment-ready' : 'pah-environment-warning';
       const sourceLabel = shared.source_available ? `Managed source${shared.source_version ? ' · v' + shared.source_version : ''}` : 'Managed source unavailable';
       source.textContent = `${sourceLabel}${shared.source_path ? ` — ${shared.source_path}` : ''}${shared.source_error ? ` — ${shared.source_error}` : ''}`;

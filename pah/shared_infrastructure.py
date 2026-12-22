@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 from . import shared_bootstrap
@@ -83,6 +84,7 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         result["source_error"] = observation.diagnostic
 
     interpreter = Path(python) if python is not None else _venv_python(root)
+    result["interpreter"] = str(interpreter)
     if not interpreter.is_file():
         result.update(status="interpreter_unavailable", detail="PAH virtual environment Python is missing")
         return result
@@ -90,8 +92,24 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
     try:
         if observation.standalone_eligible:
             result["source_version"] = shared_bootstrap._source_version(Path(observation.resolved_path))
-        constraints = tuple(dict.fromkeys((*shared_bootstrap.declared_constraints(root, source_paths=source_paths),
-            *(d.constraint for d in ECOSYSTEM.component("pah").dependencies if d.component == "pah_shared"))))
+        # Match the managed installer's selected dependency closure. Scanning
+        # requirements.txt and every checkout also includes inactive extras,
+        # development requirements and unselected applications.
+        if source_paths is None:
+            from .managed_lifecycle import selected_scope
+            source_paths = {}
+            for key in selected_scope(root)["component_order"]:
+                if key == "pah":
+                    continue
+                source = resolve_source(root, key)
+                if source.standalone_eligible:
+                    source_paths[key] = Path(source.resolved_path)
+        selected = {"pah", *source_paths}
+        constraints = tuple(dict.fromkeys((
+            *shared_bootstrap.declared_constraints(root, source_paths=source_paths),
+            *(d.constraint for key in sorted(selected) for d in ECOSYSTEM.component(key).dependencies
+              if d.component == "pah_shared" and d.when_extra in (None, ECOSYSTEM.component(key).package.default_extra))
+        )))
         result["constraints"] = list(constraints)
         installed = shared_bootstrap._installed_version(interpreter, root)
         result["version"] = installed
@@ -100,7 +118,8 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
         elif not installed:
             result.update(status="missing", detail="PAH_Shared is not installed in the PAH environment")
         elif not shared_bootstrap.satisfies_all(installed, constraints):
-            result.update(status="incompatible", detail="Installed version does not satisfy declared requirements")
+            result.update(status="incompatible", detail=(
+                f"Installed {installed} does not satisfy selected requirements: " + ", ".join(constraints)))
         elif installed != result["source_version"]:
             result.update(status="source_mismatch", detail="Installed version differs from managed source; reconcile installation.")
         elif (problem := shared_bootstrap.installed_source_error(interpreter, root, Path(observation.resolved_path), installed)):
@@ -112,6 +131,9 @@ def shared_infrastructure_snapshot(root: str | Path, *, python: Path | None = No
                 result["missing_assets"] = list(dict.fromkeys((*missing, *public_missing)))
             if result["missing_assets"]:
                 result.update(status="missing_assets", detail="Required shared graph assets or runtime policy capability are missing, stale or unavailable")
+            elif python is None and Path(sys.prefix).resolve() != (root / ".venv").resolve():
+                result.update(status="host_environment_mismatch",
+                              detail="PAH is running outside its managed .venv; restart using .venv Python.")
             else:
                 result.update(status="ready", ready=True, detail="Compatible installed package, graph assets and runtime policy capability detected")
     except (shared_bootstrap.SharedBootstrapError, OSError, ValueError) as exc:

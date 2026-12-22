@@ -114,31 +114,14 @@ def _numbers(value: str) -> tuple[int, ...]:
 
 
 def satisfies_all(version: str, constraints: tuple[str, ...]) -> bool:
-    """Evaluate the stable numeric version comparisons used by PAH packaging."""
-    actual = _numbers(version)
-    for spec in constraints:
-        for item in spec.split(","):
-            item = item.strip()
-            if not item:
-                continue
-            match = _CONSTRAINT.fullmatch(item)
-            if match is None:
-                raise SharedBootstrapError(
-                    f"Unsupported pah-shared requirement {spec!r}; refusing to guess a compatible version."
-                )
-            op, expected_str = match.groups()
-            expected = _numbers(expected_str)
-            matched = {
-                ">=": actual >= expected,
-                "<=": actual <= expected,
-                "==": actual == expected,
-                "!=": actual != expected,
-                ">": actual > expected,
-                "<": actual < expected,
-            }[op]
-            if not matched:
-                return False
-    return True
+    """Evaluate Python packaging version constraints consistently with pip."""
+    from packaging.specifiers import InvalidSpecifier, SpecifierSet
+    from packaging.version import InvalidVersion, Version
+    try:
+        actual = Version(version)
+        return all(SpecifierSet(spec).contains(actual, prereleases=True) for spec in constraints)
+    except (InvalidSpecifier, InvalidVersion) as exc:
+        raise SharedBootstrapError(f"Invalid PAH_Shared version or requirement: {exc}") from exc
 
 
 def _source_version(source: Path) -> str | None:
@@ -270,7 +253,8 @@ for name in names:
         missing.append(name)
 # Legacy graph-only callers can still inspect old versions. Supported
 # host readiness separately rejects versions below 0.4.1.
-if tuple(int(part) for part in version('pah-shared').split('.')) >= (0, 4, 1):
+from packaging.version import Version
+if Version(version('pah-shared')) >= Version('0.4.1'):
     try:
         path = Path(verify_runtime_policy(policy_expected))
         if policy_hash is not None and hashlib.sha256(path.read_bytes()).hexdigest() != policy_hash:

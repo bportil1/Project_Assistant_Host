@@ -38,8 +38,9 @@ def test_version_checks_and_unsupported_specs():
     assert not satisfies_all("0.2.9", (">=0.3,<0.4",))
     assert not satisfies_all("0.4.0", (">=0.3,<0.4",))
     assert satisfies_all("0.3.1", (">=0.3,<0.4", "!=0.3.0"))
-    with pytest.raises(SharedBootstrapError, match="Unsupported"):
-        satisfies_all("0.3.0", ("~=0.3",))
+    assert satisfies_all("0.3.0", ("~=0.3",))
+    with pytest.raises(SharedBootstrapError, match="Invalid"):
+        satisfies_all("0.3.0", ("invalid",))
 
 
 def test_vendor_snapshot_is_actual_0_3_package():

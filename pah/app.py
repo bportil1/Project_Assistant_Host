@@ -287,7 +287,28 @@ def create_app(
     def active_module_registry():
         return module_registry.subset(workspaces.enabled_modules())
 
+    from .application_readiness import application_readiness, native_runtime_ids, managed_application_keys
+
+    def application_states(keys=None):
+        return application_readiness(
+            component_versions.root, managed_application_keys() if keys is None else keys,
+            manifest_ids=(m.module_id for m in module_registry.all()),
+            native_runtime_ids=native_runtime_ids(runtime_registry),
+        )
+
+    def ready_manifests():
+        states = application_states()
+        return {m.module_id: m for m in module_registry.all()
+                if m.module_id not in states or states[m.module_id]["ready"]}
+
+    def require_application_ready(module_id):
+        if module_id in managed_application_keys():
+            state = application_states([module_id])[module_id]
+            if not state["ready"]:
+                raise RuntimeRegistryError(f'{state["label"]}: {state["status"]}. {state["detail"]}')
+
     def require_enabled_module(module_id: str) -> None:
+        require_application_ready(module_id)
         manifest = module_registry.get(module_id)
         if manifest is None:
             raise RuntimeRegistryError(f"Module {module_id!r} is not installed with PAH.")
@@ -302,20 +323,22 @@ def create_app(
         context = orchestration_context()
         enabled_ids = {item for item in workspaces.enabled_modules() if not is_shared_infrastructure_module(item)}
         manifests = {item.module_id: item for item in module_registry.all()}
-        all_ids = sorted(set(manifests) | enabled_ids)
+        all_ids = sorted(set(manifests) | enabled_ids | set(managed_application_keys()))
         modules = []
+        lifecycle_states = application_states()
         discovery_errors = list(module_registry.snapshot()["discovery_errors"])
         from .source_locations import KNOWN_KEYS, resolve_source
         from .components import ECOSYSTEM
         for module_id in all_ids:
             manifest = manifests.get(module_id)
-            installed = manifest is not None
+            lifecycle = lifecycle_states.get(module_id)
+            installed = lifecycle["ready"] if lifecycle else manifest is not None
             runtime = runtime_registry.status(module_id, context.for_module(module_id)).to_dict() if installed else {
                 "module_id": module_id,
                 "available": False,
                 "running": False,
                 "launchable": False,
-                "message": "Enabled in this workspace but not installed on this PAH installation.",
+                "message": lifecycle["detail"] if lifecycle else "Enabled in this workspace but not installed on this PAH installation.",
             }
             payload = manifest.to_dict() if manifest is not None else {
                 "module_id": module_id,
@@ -340,6 +363,8 @@ def create_app(
                 if not installed:
                     payload["display_name"] = owner.label
             payload.update({
+                "lifecycle": lifecycle,
+                "registered": lifecycle["registered"] if lifecycle else manifest is not None,
                 "managed_installation": managed,
                 "installed": installed,
                 "enabled": module_id in enabled_ids,
@@ -363,7 +388,7 @@ def create_app(
 
     def workspace_initialization_snapshot() -> dict:
         """Describe everything needed by the New Research Workspace flow."""
-        installed = [item for item in module_registry.all()
+        installed = [item for item in ready_manifests().values()
                      if not is_shared_infrastructure_module(item.module_id)]
         modules = []
         for manifest in installed:
@@ -1147,7 +1172,13 @@ def create_app(
 
     @app.get("/api/orchestration/modules/<module_id>/runtime")
     def orchestration_module_runtime(module_id: str):
-        return jsonify({"ok": True, **runtime_registry.status(module_id, orchestration_context().for_module(module_id)).to_dict()})
+        status = runtime_registry.status(module_id, orchestration_context().for_module(module_id)).to_dict()
+        if module_id in managed_application_keys():
+            lifecycle = application_states([module_id])[module_id]
+            status["lifecycle"] = lifecycle
+            if not lifecycle["ready"]:
+                status.update(available=False, launchable=False, message=lifecycle["detail"])
+        return jsonify({"ok": True, **status})
 
     @app.post("/api/orchestration/modules/<module_id>/launch")
     def orchestration_module_launch(module_id: str):
@@ -1431,6 +1462,7 @@ def create_app(
                     if launch.presentation == "host_surface":
                         open_native_analyzer(context.resource("repository", context.project_root))
                 else:
+                    require_application_ready(module_id)
                     launch = runtime_registry.launch(
                         module_id,
                         context.for_module(module_id),
@@ -1755,7 +1787,7 @@ def create_app(
                 continue
         host_id = instance_runtime.instance_id
         home = workspace_home_inventory(
-            snapshot, {m.module_id: m for m in module_registry.all()}, routes,
+            snapshot, ready_manifests(), routes,
             host_id=host_id, adapter_ids=runtime_registry.module_ids(),
         )
         artifact_count = len(published_artifacts_for_workspace(
@@ -1778,6 +1810,7 @@ def create_app(
             with workspace_sessions.locked_session(workspace_id, payload["session_id"]):
                 workspaces.catalog_snapshot()
                 snapshot = workspaces.workspace_snapshot(workspace_id)
+                require_application_ready("code_analyzer")
                 if module_registry.get("code_analyzer") is None or runtime_registry.get("code_analyzer") is None:
                     raise WorkspaceError("Code Analyzer is not installed or registered")
                 context = project_launch_context(snapshot, project_id, "code_analyzer", runtime={})
@@ -1814,6 +1847,11 @@ def create_app(
         snapshot = workspaces.workspace_snapshot(workspace_id)
         if not snapshot:
             abort(404)
+        if mode == "legacy":
+            try:
+                require_application_ready(module_id)
+            except RuntimeRegistryError as exc:
+                return error_response(exc, 409)
         if mode == "legacy" and (module_registry.get(module_id) is None or not runtime_registry.can_launch_instance(module_id)):
             return error_response(RuntimeRegistryError("No installed independent application runtime"), 409)
         if mode == "isolated" and module_id not in staged_project_modules(component_versions.root, PROJECT_LAUNCH_MODULES):

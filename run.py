@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 import os
 import signal
+import sys
 import webbrowser
 from threading import Timer
 
@@ -52,7 +53,20 @@ def _install_signal_handlers(app) -> None:
         signal.signal(signal.SIGINT, handle_stop)
 
 
+def _use_managed_host_python() -> None:
+    """Run the host with its own environment when that environment exists."""
+    root = Path(__file__).resolve().parent
+    environment = root / ".venv"
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if (environment.is_symlink() or not (environment / "pyvenv.cfg").is_file()
+            or not python.is_file()):
+        return
+    if Path(sys.prefix).resolve() != environment.resolve():
+        os.execv(str(python), [str(python), str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
 def main() -> None:
+    _use_managed_host_python()
     parser = argparse.ArgumentParser(description="Run Project Assistant Host")
     parser.add_argument("project", nargs="?", help="Optional project directory to open")
     parser.add_argument("--host", default="127.0.0.1")
